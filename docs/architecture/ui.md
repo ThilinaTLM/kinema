@@ -153,7 +153,8 @@ accessible names.
   kill the player. Cleanup reports freed and protected bytes.
 - The **Settings window** has the sections General, Accounts, Playback,
   Keyboard & Mouse, Storage, Appearance and About. Theme, poster size and motion
-  apply live. **Playback** holds the ordered subtitle language list (add menu
+  apply live. With "Reduce animations" off, motion follows the OS setting, and
+  the copy says when the OS currently asks for less motion. **Playback** holds the ordered subtitle language list (add menu
   offering only unchosen languages, move up/down, remove; the last one cannot be
   removed). **Accounts** lists OpenSubtitles API key and OpenSubtitles login as ordinary
   credential rows (Add/Replace, Remove, Test) in the Credentials list; the login

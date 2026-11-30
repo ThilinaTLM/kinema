@@ -12,8 +12,7 @@ it grows.
 
 The screens and Settings sections are described in [UI](../architecture/ui.md),
 and the tokens and motion rules in the
-[design system](../architecture/design-system.md). The reduced-motion setting's
-"System" option cannot read the OS preference.
+[design system](../architecture/design-system.md).
 
 ## Options
 
@@ -27,9 +26,6 @@ These are independent candidates, not alternatives:
 3. **Integrated titlebar on Windows and Linux.** Client-side decorations so the
    floating toolbar reaches the top edge, as it already does on macOS. Needs
    native drag regions and window controls, and must work on Wayland.
-4. **OS reduced-motion signal.** GPUI does not expose it, so "System" currently
-   means "not reduced". Add it through a small vendored patch, or a
-   platform query when the app starts.
 5. **Clearer busy and toggle affordances.** Check that the busy markers on
    `Button` read clearly at 1×, and that `Switch` and checkbox-like toggles
    look different from each other.

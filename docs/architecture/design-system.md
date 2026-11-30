@@ -335,9 +335,17 @@ preset to the test's `ALL` list.**
   makes the glide yield. Reduced motion applies the same distance at once.
   `ScrollArea`, `Carousel`, `Menu`, the Browse grid and Settings use it; new
   scrollers should too.
-- Reduced motion comes from Settings (`theme::apply_preferences`). GPUI does not
-  expose the OS preference, so `System` currently means "not reduced". Do not
-  claim OS-level support.
+- Reduced motion is `Always` from Settings, or the OS preference under `System`
+  (`theme::resolve_reduce_motion`). GPUI does not expose the OS preference, so
+  `theme::watch_os_motion` (started once in `main`, never in tests) reads it on
+  the background executor through `desktop_integration::reduced_motion` and
+  applies readings on the UI thread with `theme::set_os_reduce_motion`. Linux
+  asks the XDG desktop portal (`org.freedesktop.appearance` `reduced-motion`,
+  or GNOME `enable-animations` = false) and follows `SettingChanged` live.
+  Windows (`UISettings.AnimationsEnabled`) and macOS
+  (`accessibilityDisplayShouldReduceMotion`) are read once at startup and are
+  compile-checked only, not qualified. A failed or missing reading means "not
+  reduced" and is logged once at debug level.
 
 ## Component conventions
 
@@ -389,7 +397,7 @@ Known GPUI limits are documented, not worked around:
 - There is no `disabled` attribute and no `aria-modal`. Disabled controls drop
   their tab stop and click action instead.
 - Tests cannot read the accessibility tree.
-- There is no OS reduced-motion signal.
+- The OS reduced-motion signal is qualified only on Linux (portal); see Motion.
 
 This checklist is not a screen-reader certification.
 

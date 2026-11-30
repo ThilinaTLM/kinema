@@ -101,8 +101,42 @@ pub fn resolve_mode(
 struct AppearancePreference(crate::settings::ThemeChoice);
 impl Global for AppearancePreference {}
 
-/// gpui-pre 0.3.9 exposes no OS reduced-motion preference. System therefore
-/// resolves to false; Always still settles running widget animations instantly.
+/// The Settings motion choice and the last OS reduced-motion reading. The OS
+/// value stays false until [`watch_os_motion`] reads it, or when it cannot.
+#[derive(Clone, Copy, Default)]
+struct MotionPreference {
+    choice: crate::settings::MotionChoice,
+    os_reduced: bool,
+}
+impl Global for MotionPreference {}
+
+/// Effective reduced motion: Always forces it; System follows the OS reading.
+pub fn resolve_reduce_motion(choice: crate::settings::MotionChoice, os_reduced: bool) -> bool {
+    match choice {
+        crate::settings::MotionChoice::Always => true,
+        crate::settings::MotionChoice::System => os_reduced,
+    }
+}
+
+/// True when the last OS reading asked for reduced motion.
+pub fn os_reduce_motion(cx: &App) -> bool {
+    cx.try_global::<MotionPreference>()
+        .is_some_and(|preference| preference.os_reduced)
+}
+
+fn apply_motion(preference: MotionPreference, cx: &mut App) {
+    cx.set_global(preference);
+    let reduce = resolve_reduce_motion(preference.choice, preference.os_reduced);
+    if cx
+        .try_global::<Theme>()
+        .is_none_or(|current| current.reduce_motion != reduce)
+    {
+        set_reduce_motion(reduce, cx);
+    }
+}
+
+/// Apply the Settings appearance choices. Motion System uses the OS reading
+/// from [`watch_os_motion`]; Always also settles running widget animations.
 pub fn apply_preferences(
     theme: crate::settings::ThemeChoice,
     motion: crate::settings::MotionChoice,
@@ -116,13 +150,49 @@ pub fn apply_preferences(
     {
         set_mode(mode, cx);
     }
-    let reduce = motion == crate::settings::MotionChoice::Always;
-    if cx
-        .try_global::<Theme>()
-        .is_none_or(|current| current.reduce_motion != reduce)
-    {
-        set_reduce_motion(reduce, cx);
+    let os_reduced = os_reduce_motion(cx);
+    apply_motion(
+        MotionPreference {
+            choice: motion,
+            os_reduced,
+        },
+        cx,
+    );
+}
+
+/// Record an OS reduced-motion reading and re-resolve the effective value.
+pub fn set_os_reduce_motion(reduced: bool, cx: &mut App) {
+    let mut preference = cx
+        .try_global::<MotionPreference>()
+        .copied()
+        .unwrap_or_default();
+    preference.os_reduced = reduced;
+    apply_motion(preference, cx);
+}
+
+/// Hold for the app's lifetime; dropping it stops watching.
+struct OsMotionWatch {
+    _task: gpui::Task<()>,
+}
+impl Global for OsMotionWatch {}
+
+/// Start following the OS reduced-motion preference (once per app). Reading
+/// and watching run on the background executor; results apply on the UI
+/// thread. Not started by tests, which stay deterministic.
+pub fn watch_os_motion(cx: &mut App) {
+    if cx.has_global::<OsMotionWatch>() {
+        return;
     }
+    let (sender, receiver) = smol::channel::bounded(1);
+    let task = cx.spawn(async move |cx| {
+        let _watch = cx
+            .background_executor()
+            .spawn(crate::desktop_integration::reduced_motion::watch(sender));
+        while let Ok(reduced) = receiver.recv().await {
+            cx.update(|cx| set_os_reduce_motion(reduced, cx));
+        }
+    });
+    cx.set_global(OsMotionWatch { _task: task });
 }
 
 /// Keep this subscription for the lifetime of a native window. Register on the
@@ -169,5 +239,47 @@ mod tests {
         assert_eq!(dark.palette.background, Palette::dark().background);
         assert_eq!(light.palette.background, Palette::light().background);
         assert!(light.reduce_motion && !dark.reduce_motion);
+    }
+
+    #[test]
+    fn system_motion_follows_the_os_and_always_overrides_it() {
+        use crate::settings::MotionChoice;
+        assert!(!resolve_reduce_motion(MotionChoice::System, false));
+        assert!(resolve_reduce_motion(MotionChoice::System, true));
+        assert!(resolve_reduce_motion(MotionChoice::Always, false));
+        assert!(resolve_reduce_motion(MotionChoice::Always, true));
+    }
+}
+
+#[cfg(all(test, feature = "ui-probe-test"))]
+mod motion_tests {
+    use super::*;
+
+    #[gpui::test]
+    fn os_readings_apply_only_while_motion_follows_the_system(cx: &mut gpui::TestAppContext) {
+        use crate::settings::{MotionChoice, ThemeChoice};
+        cx.update(|cx| {
+            init(cx);
+            apply_preferences(ThemeChoice::Dark, MotionChoice::System, cx);
+            assert!(!theme(cx).reduce_motion);
+            set_os_reduce_motion(true, cx);
+            assert!(theme(cx).reduce_motion && os_reduce_motion(cx));
+            // A later Settings change keeps the OS reading.
+            apply_preferences(ThemeChoice::Light, MotionChoice::System, cx);
+            assert!(theme(cx).reduce_motion);
+            apply_preferences(ThemeChoice::Light, MotionChoice::Always, cx);
+            set_os_reduce_motion(false, cx);
+            assert!(theme(cx).reduce_motion);
+            apply_preferences(ThemeChoice::Light, MotionChoice::System, cx);
+            assert!(!theme(cx).reduce_motion);
+        });
+    }
+
+    #[gpui::test]
+    fn an_os_reading_before_settings_load_uses_the_system_default(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            set_os_reduce_motion(true, cx);
+            assert!(theme(cx).reduce_motion);
+        });
     }
 }

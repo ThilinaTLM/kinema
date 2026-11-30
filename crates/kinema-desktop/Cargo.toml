@@ -79,7 +79,9 @@ gpui_wgpu = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui_apple = { workspace = true, optional = true }
+objc2-app-kit = { workspace = true, features = ["std", "NSAccessibility", "NSWorkspace"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winreg.workspace = true
+windows = { workspace = true, features = ["UI_ViewManagement"] }
 gpui_windows = { workspace = true, optional = true, features = ["gpu-video-experiment"] }
