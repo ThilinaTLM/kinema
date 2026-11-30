@@ -135,7 +135,7 @@ design. Remove an item once it ships and its rules are in `architecture/`.
 
 **UI**
 
-- [ ] Redesign Streams and Settings, and polish the player chrome:
+- [ ] Redesign Settings, and polish the player chrome:
   [UI refinements](ui-refinements.md)
 - [ ] A title-responsive backdrop on Browse:
   [title backdrop](browse-backdrop.md)

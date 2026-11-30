@@ -23,16 +23,16 @@ shortcuts are fixed and come from one catalog. Subtitle clearance moves
    planned. First qualify the default bindings on Windows and macOS and on
    non-US layouts. Ctrl+arrow conflicts with macOS system shortcuts, and symbol
    keys are logical, not physical.
-4. **Remember added subtitles** (a local file or a download) per title and
+3. **Remember added subtitles** (a local file or a download) per title and
    reload them on resume. Local files and online search are implemented (see
    [playback](../architecture/playback.md#external-subtitles)); this would make
    them persisted state, likely a SQLite change (High risk).
-5. **Minimize and occlusion suppression.** Stop rendering while the window is
+4. **Minimize and occlusion suppression.** Stop rendering while the window is
    hidden. This must not imply that the download is suspended (see
    [media storage options](media-storage-options.md)).
-6. **4K and hardware decoding qualification** on real hardware. This includes
+5. **4K and hardware decoding qualification** on real hardware. This includes
    checking that decoding is sustained and that frames don't drop.
-7. **ASS subtitle clearance** that works with styled subtitles.
+6. **ASS subtitle clearance** that works with styled subtitles.
 
 ## Open questions
 

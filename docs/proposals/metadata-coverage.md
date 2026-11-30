@@ -28,9 +28,9 @@ sections get no data even when a provider could supply it.
 2. **More providers** (TVmaze, OMDb, …) behind the existing capability
    interface. Only add them if their terms suit a desktop app where users
    bring their own key.
-4. **Named catalogs** where the backend supports them, such as Cinemeta
+3. **Named catalogs** where the backend supports them, such as Cinemeta
    catalogs or TMDB lists.
-5. **Fill in the missing facts** for each provider (votes, certification,
+4. **Fill in the missing facts** for each provider (votes, certification,
    creators, studios), and add "Show all N" for long lists.
 
 ## Open questions
