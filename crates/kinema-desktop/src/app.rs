@@ -9,7 +9,7 @@ use crate::{
     paths::AppPaths,
     player,
     providers::{
-        DebridClient, DebridError, PreparedTorrent, ResolvedMedia,
+        CachedDebrid, DebridApi, DebridCaches, DebridClient, DebridError, PreparedTorrent,
         opensubtitles::{OpenSubtitlesClient, OpenSubtitlesError, default_user_agent},
     },
     settings::{Settings, SettingsError, SettingsStore},
@@ -676,40 +676,6 @@ fn credential_state(result: Result<bool, CredentialError>) -> CredentialState {
 // Three playback boundary seams: secure read, provider client, external launch.
 // The production composition below remains the only orchestration path; tests
 // replace these boundaries while retaining the actual worker and MediaService.
-trait DebridApi: Send + Sync {
-    fn prepare(
-        &self,
-        source: &kinema_core::sources::TorrentSource,
-        cancel: &AtomicBool,
-    ) -> Result<PreparedTorrent, DebridError>;
-    fn resolve_file(
-        &self,
-        prepared: &PreparedTorrent,
-        file_id: &str,
-        cancel: &AtomicBool,
-    ) -> Result<ResolvedMedia, DebridError>;
-    fn check_account(&self, cancel: &AtomicBool) -> Result<(), DebridError>;
-}
-impl DebridApi for DebridClient {
-    fn prepare(
-        &self,
-        source: &kinema_core::sources::TorrentSource,
-        cancel: &AtomicBool,
-    ) -> Result<PreparedTorrent, DebridError> {
-        DebridClient::prepare(self, source, cancel)
-    }
-    fn resolve_file(
-        &self,
-        prepared: &PreparedTorrent,
-        file_id: &str,
-        cancel: &AtomicBool,
-    ) -> Result<ResolvedMedia, DebridError> {
-        DebridClient::resolve_file(self, prepared, file_id, cancel)
-    }
-    fn check_account(&self, cancel: &AtomicBool) -> Result<(), DebridError> {
-        DebridClient::check_account(self, cancel)
-    }
-}
 type CredentialRead = dyn Fn(DebridKind) -> Result<SecretString, CredentialError> + Send;
 type ClientFactory =
     dyn Fn(DebridKind, SecretString) -> Result<Arc<dyn DebridApi>, DebridError> + Send;
@@ -753,6 +719,9 @@ struct Application {
     kept: Vec<Preparation>,
     sessions: Vec<SessionRecord>,
     children: Vec<std::process::Child>,
+    /// In-memory debrid validity caches; reset with every credential change
+    /// and account rotation.
+    debrid_cache: Arc<DebridCaches>,
 }
 struct SessionRecord {
     id: String,
@@ -822,6 +791,7 @@ impl Application {
             .ok_or_else(|| "Media unavailable".into())
     }
     fn invalidate(&mut self) -> Vec<String> {
+        self.debrid_cache.reset();
         self.prepared = None;
         self.kept.clear();
         let mut released = Vec::new();
@@ -944,13 +914,19 @@ impl Application {
                     self.snapshot_warning(warning)
                 }
                 AppAction::SetCredential { provider, value } => {
-                    CredentialStore::new()
-                        .set(provider, value)
-                        .map_err(|e| e.to_string())?;
+                    // Reset before and after the write: any scope read before a
+                    // token is then never newer than that token (see CachedDebrid::new).
+                    self.debrid_cache.reset();
+                    let result = CredentialStore::new().set(provider, value);
+                    self.debrid_cache.reset();
+                    result.map_err(|e| e.to_string())?;
                     self.snapshot()
                 }
                 AppAction::DeleteCredential(provider) => {
-                    match CredentialStore::new().delete(provider) {
+                    self.debrid_cache.reset();
+                    let result = CredentialStore::new().delete(provider);
+                    self.debrid_cache.reset();
+                    match result {
                         Ok(()) | Err(CredentialError::Missing) => {}
                         Err(e) => return Err(e.to_string()),
                     }
@@ -1011,11 +987,19 @@ impl Application {
                     tracing::Span::current()
                         .record("provider", tracing::field::debug(settings.debrid));
                     validate(settings.debrid)?;
+                    // Invariant: capture the cache scope before reading the token, so
+                    // a credential change in between pairs a new token with an old
+                    // scope (results dropped), never an old token with a new scope.
+                    let scope = self.debrid_cache.scope();
                     let token = (self.io.credential)(settings.debrid).map_err(|e| e.to_string())?;
                     check(&cancel)?;
                     check(&account)?;
-                    let client =
-                        (self.io.client)(settings.debrid, token).map_err(|e| e.to_string())?;
+                    let client: Arc<dyn DebridApi> = Arc::new(CachedDebrid::new(
+                        (self.io.client)(settings.debrid, token).map_err(|e| e.to_string())?,
+                        settings.debrid,
+                        scope,
+                        self.debrid_cache.clone(),
+                    ));
                     let prepared = client
                         .prepare(&candidate.torrent, &cancel)
                         .map_err(|e| e.to_string())?;
@@ -1192,13 +1176,17 @@ impl Application {
         check(&account)?;
         validate(prepared.provider)?;
         let file_name = resolved.file_name.clone();
+        let identity = resolved.identity.clone();
         let renew = Arc::new(move || {
             if account.load(Ordering::Acquire) {
                 return Err(MediaError::Canceled);
             }
+            // Renewal means the current URL is stale or rejected: never reuse it.
+            client.forget_file(&identity);
             match client.resolve_file(&prepared, &file.id, &account) {
                 Ok(resolved) => Ok(resolved),
                 Err(DebridError::FileNotFound | DebridError::Failed) => {
+                    client.forget_torrent(&prepared.source.hash);
                     let refreshed = client
                         .prepare(&prepared.source, &account)
                         .map_err(|_| MediaError::Upstream)?;
@@ -1664,6 +1652,7 @@ fn run_application(shared: Arc<Shared>, mut app: Application) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::providers::ResolvedMedia;
     #[test]
     fn app_diagnostics_exclude_debrid_tokens_and_playback_urls() {
         if !crate::providers::test_logging::isolated(

@@ -1,5 +1,6 @@
 //! Credentialed provider adapters. No upstream error payloads escape this module.
 mod all_debrid;
+mod cache;
 pub(crate) mod http;
 pub mod opensubtitles;
 mod real_debrid;
@@ -7,9 +8,51 @@ mod real_debrid;
 pub(crate) mod test_logging;
 
 use crate::credentials::SecretString;
-use kinema_core::sources::{DebridKind, MediaIdentity, RemoteFile, TorrentSource};
+pub(crate) use cache::{CachedDebrid, DebridCaches};
+use kinema_core::sources::{DebridKind, InfoHash, MediaIdentity, RemoteFile, TorrentSource};
 use reqwest::{Url, blocking::Client};
 use std::{fmt, sync::atomic::AtomicBool};
+
+/// The debrid boundary the application composes. Tests replace it; production
+/// wraps [`DebridClient`] in [`CachedDebrid`].
+pub(crate) trait DebridApi: Send + Sync {
+    fn prepare(
+        &self,
+        source: &TorrentSource,
+        cancel: &AtomicBool,
+    ) -> Result<PreparedTorrent, DebridError>;
+    fn resolve_file(
+        &self,
+        prepared: &PreparedTorrent,
+        file_id: &str,
+        cancel: &AtomicBool,
+    ) -> Result<ResolvedMedia, DebridError>;
+    fn check_account(&self, cancel: &AtomicBool) -> Result<(), DebridError>;
+    /// Stops reusing the URL of this file, for example before a renewal.
+    fn forget_file(&self, _identity: &MediaIdentity) {}
+    /// Stops reusing this torrent's job and file list, and its URLs.
+    fn forget_torrent(&self, _torrent: &InfoHash) {}
+}
+impl DebridApi for DebridClient {
+    fn prepare(
+        &self,
+        source: &TorrentSource,
+        cancel: &AtomicBool,
+    ) -> Result<PreparedTorrent, DebridError> {
+        DebridClient::prepare(self, source, cancel)
+    }
+    fn resolve_file(
+        &self,
+        prepared: &PreparedTorrent,
+        file_id: &str,
+        cancel: &AtomicBool,
+    ) -> Result<ResolvedMedia, DebridError> {
+        DebridClient::resolve_file(self, prepared, file_id, cancel)
+    }
+    fn check_account(&self, cancel: &AtomicBool) -> Result<(), DebridError> {
+        DebridClient::check_account(self, cancel)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DebridError {

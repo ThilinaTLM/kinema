@@ -89,7 +89,8 @@ the same boundary.
   instant-availability endpoint is disabled upstream, and AllDebrid's
   `magnet/upload` has side effects, so Kinema does not claim "cached on debrid".
   See the [proposal](../proposals/debrid-availability.md).
-- Preparation adds the magnet, waits for readiness (at most 30 polls, which
+- Preparation (unless a [validity cache](#validity-caches) entry is reused)
+  adds the magnet, waits for readiness (at most 30 polls, which
   check cancellation every 100 ms, with the provider's minimum intervals), lists
   files and unlocks the chosen link.
 - **MUST: file choice is unambiguous.** The pure policy in `kinema-core::sources`
@@ -104,6 +105,49 @@ the same boundary.
   HTTPS.
 - An account check means "the credential authenticates". It does not mean
   premium status or playback readiness.
+
+### Validity caches
+
+Preparation goes through `providers::CachedDebrid`, which keeps small
+**in-memory** caches of prepared torrents (the job past conversion and its file
+list) and resolved URLs. The policy is pure, in `kinema_core::debrid_cache`.
+
+- **MUST: memory only.** Never write cached jobs or URLs to disk, SQLite,
+  manifests or logs. Cache logs name only a fixed category.
+- **Keys:** provider + an opaque `AccountScope` + identity (info hash for a
+  torrent; hash, path and size for a URL). The scope is a local epoch, never a
+  token or a token hash.
+- **MUST: clear on credential change.** Saving or deleting any debrid
+  credential (reset before and after the keyring write), an account rotation
+  (`Application::invalidate`) and a `CredentialRejected` reset the caches and
+  start a new scope. Work from an older scope can neither read, insert nor
+  reset. **The scope is read before the token**, so a client never pairs an
+  old token with a newer scope.
+- **Bounds:** 32 torrents for 5 minutes, 64 URLs. When full, expired entries go
+  first, then the least recently used.
+- **URL reuse** ends at the **earlier** of the provider expiry minus 60 s and a
+  15-minute local cap. With no provider expiry (both adapters today) it is
+  4 minutes, shorter than the media service's 5-minute link age. A URL with
+  less than 30 s left, or a known expiry that cannot be compared with the wall
+  clock, is not reused. A reused URL carries `expires_at` set to its cache
+  deadline, so the media service renews by then.
+- **MUST: only successes are cached.** Errors, including cancellation and rate
+  limits, are returned and never stored, so a failure never looks like a
+  successful empty result. `FileNotFound` or `Failed` drop the job and its URLs
+  (`Failed` cannot tell a dead job from a failed link, so both count).
+- **A reused job never fails what a fresh one would serve.** A Real-Debrid job
+  serves only the file selected on it (`job_serves_file`). If a reused job has
+  selected another file, or turns out dead, Kinema prepares once more without
+  the cache and resolves the file with the same path and size. Jobs that were
+  never reused behave as before.
+- **Renewal bypasses the cache.** The media service renews because a URL is
+  stale or rejected, so the renewal forgets that URL first (and the job, before
+  re-preparing).
+- **An expired URL never touches stored bytes.** Cache expiry and resets drop
+  only cache entries. Completed asset ranges for the same file identity are
+  served without any URL ([media](media.md#acquisition)).
+- Not verified against live accounts; rules were tested with scripted clients
+  and an injected clock.
 
 ## Subtitles (OpenSubtitles.com)
 
