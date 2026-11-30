@@ -1288,6 +1288,13 @@ impl App {
         self.platform.is_cursor_visible()
     }
 
+    /// Hides the cursor until the mouse next moves, using the same platform
+    /// operation as [`CursorHideMode`]. The platform restores the cursor on
+    /// movement; callers decide when hiding is appropriate.
+    pub fn hide_cursor_until_mouse_moves(&self) {
+        self.platform.hide_cursor_until_mouse_moves();
+    }
+
     /// Returns whether non-essential animations (e.g. loading spinners) should
     /// be rendered in a static state instead of animating.
     pub fn reduce_motion(&self) -> bool {

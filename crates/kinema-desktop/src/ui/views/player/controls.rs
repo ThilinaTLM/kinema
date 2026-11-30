@@ -157,6 +157,49 @@ pub fn subtitle_position(chrome_visible: bool, occupied: f32, viewport: f32) -> 
     (100 - covered).max(SUBTITLE_POSITION_FLOOR)
 }
 
+/// What the pointer-hiding policy observes in one sample.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PointerScene {
+    /// The Cinema Dock and title are drawn (any reason, including hover or menus).
+    pub chrome_visible: bool,
+    /// A video frame is presented; audio-only and status panels keep the pointer.
+    pub video_shown: bool,
+    /// The player window has OS keyboard focus.
+    pub window_active: bool,
+    /// The pointer is over this window's viewport.
+    pub pointer_inside: bool,
+    /// A card, sheet, prompt or drop hint is drawn over the video.
+    pub overlay_shown: bool,
+}
+
+/// Whether the pointer should be hidden: only over bare video while the chrome
+/// has auto-hidden, never over chrome, menus or overlays, or when unfocused.
+pub fn pointer_hidden(scene: PointerScene) -> bool {
+    !scene.chrome_visible
+        && scene.video_shown
+        && scene.window_active
+        && scene.pointer_inside
+        && !scene.overlay_shown
+}
+
+/// Edge trigger for [`pointer_hidden`]. The platform shows the pointer again
+/// on movement (which also reveals the chrome), so hiding is requested once per
+/// transition rather than every sample.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PointerHide {
+    hidden: bool,
+}
+
+impl PointerHide {
+    /// Records this sample's policy; true only when the pointer should be
+    /// hidden now and was not already.
+    pub fn observe(&mut self, hidden: bool) -> bool {
+        let hide = hidden && !self.hidden;
+        self.hidden = hidden;
+        hide
+    }
+}
+
 /// Volume to show while a requested change has not yet been reported back.
 pub fn displayed_volume(requested: Option<(f64, Instant)>, actual: f64, now: Instant) -> f64 {
     match requested {
@@ -245,6 +288,59 @@ mod tests {
             .into_iter()
             .map(|time| Chapter { time, title: None })
             .collect()
+    }
+
+    fn idle_video() -> PointerScene {
+        PointerScene {
+            chrome_visible: false,
+            video_shown: true,
+            window_active: true,
+            pointer_inside: true,
+            overlay_shown: false,
+        }
+    }
+
+    #[test]
+    fn pointer_hides_only_over_bare_video_in_a_focused_window() {
+        assert!(pointer_hidden(idle_video()));
+        for scene in [
+            PointerScene {
+                chrome_visible: true,
+                ..idle_video()
+            },
+            PointerScene {
+                video_shown: false,
+                ..idle_video()
+            },
+            PointerScene {
+                window_active: false,
+                ..idle_video()
+            },
+            PointerScene {
+                pointer_inside: false,
+                ..idle_video()
+            },
+            PointerScene {
+                overlay_shown: true,
+                ..idle_video()
+            },
+            PointerScene::default(),
+        ] {
+            assert!(!pointer_hidden(scene), "{scene:?}");
+        }
+    }
+
+    #[test]
+    fn pointer_hide_fires_once_per_transition_and_rearms() {
+        let mut hide = PointerHide::default();
+        assert!(!hide.observe(false));
+        assert!(hide.observe(true));
+        // Repeated samples must not re-hide a pointer the user just moved.
+        assert!(!hide.observe(true));
+        assert!(!hide.observe(true));
+        // Movement reveals the chrome; the next auto-hide hides again.
+        assert!(!hide.observe(false));
+        assert!(hide.observe(true));
     }
 
     #[test]

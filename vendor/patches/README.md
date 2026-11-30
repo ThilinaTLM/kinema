@@ -302,3 +302,13 @@ logical key-up names. X11 can normalize Shift+/ keydown to `?` while reporting
 symbol mapping or repeat timer is introduced. Desktop event tests replay the
 captured normalized down/unshifted up pair, held toggles, and repeated help
 open/Tab/Escape cycles. Native evidence remains Linux/X11-only.
+
+## Pointer hiding on request
+
+`0013-gpui-pre-0.3.9.patch` adds `App::hide_cursor_until_mouse_moves`, a public
+façade over the existing `Platform::hide_cursor_until_mouse_moves` that GPUI
+already calls for `CursorHideMode`. It adds no platform code: each backend keeps
+its own hide and restore-on-movement behavior (X11/Wayland per hovered window,
+Windows per hovered HWND, macOS `NSCursor setHiddenUntilMouseMoves`). The
+player decides when to call it (see playback's player chrome rules). No native
+runtime evidence was gathered with this patch; every platform is unqualified.

@@ -91,10 +91,10 @@ use crate::{
     ui::theme::{Palette, radius, size, space as s},
 };
 use controls::{
-    Scrub, VOLUME_STEP, chapter_index, chapter_label, chapter_ticks, displayed_position,
-    displayed_volume, format_clock, format_remaining, ratio_in_span, scrub_settled, speed_label,
-    step_volume, subtitle_position, track_labels, volume_at, volume_fraction, volume_rail_height,
-    volume_settled,
+    PointerHide, PointerScene, Scrub, VOLUME_STEP, chapter_index, chapter_label, chapter_ticks,
+    displayed_position, displayed_volume, format_clock, format_remaining, pointer_hidden,
+    ratio_in_span, scrub_settled, speed_label, step_volume, subtitle_position, track_labels,
+    volume_at, volume_fraction, volume_rail_height, volume_settled,
 };
 
 #[cfg(feature = "gpu-surface")]
@@ -218,6 +218,8 @@ pub struct PlayerWindow {
     last_activity: Instant,
     dock_hover: bool,
     chrome_was_visible: bool,
+    /// Edge trigger for hiding the pointer over idle video.
+    pointer_hide: PointerHide,
     surface_focus: FocusHandle,
     controls: Vec<FocusHandle>,
     scrub: Option<Scrub>,

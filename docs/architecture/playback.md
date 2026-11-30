@@ -192,6 +192,15 @@ The chrome is a **Cinema Dock** built from design-system tokens on
   **Up next** countdown is showing (the early card may hide with it), or when paused, buffering, loading, ended or
   failed. The subtitle safe zone moves
   `sub-pos` only while the chrome is visible.
+- When the chrome auto-hides, the pointer hides too, but only over bare video:
+  a frame is shown, the player window is focused and hovered, and no card,
+  sheet, resume prompt, menu, help or drop hint is drawn. It is hidden once per
+  transition (`PointerHide`, policy `pointer_hidden`) through patch 0013's
+  `App::hide_cursor_until_mouse_moves`; the platform shows it on movement,
+  which also reveals the chrome. The check runs on the sample tick, never in
+  render. Only the policy is unit-tested; native behavior is not yet
+  hand-qualified on any platform (macOS hides the system pointer until it
+  moves, and GPUI treats window hover as window focus there).
 - **Show only observed capabilities.** Don't invent chapters, tracks, buffer
   ranges or HDR badges. An unknown duration shows `—`. Seek previews are
   text-only (time and chapter); thumbnails are a
