@@ -46,7 +46,7 @@ use crate::{
 
 actions!(design_lab, [NextFocus, PreviousFocus]);
 
-const SCENES: [&str; 56] = [
+const SCENES: [&str; 59] = [
     "patterns",
     "patterns-states",
     "detail-live-tmdb-movie",
@@ -95,6 +95,10 @@ const SCENES: [&str; 56] = [
     "browse-live-tmdb",
     "browse-live-empty",
     "browse-live-failure",
+    // Discover search grouped by kind: both groups, Series failed, Series loading.
+    "browse-live-search",
+    "browse-live-search-partial",
+    "browse-live-search-loading",
     "components",
     "browse",
     "menus",
@@ -344,11 +348,13 @@ pub fn run_native() {
                                 MediaKind,
                                 catalog::{CatalogDisplay, CatalogTitle, ImdbId, ImdbRating},
                             };
+                            let search = scene.starts_with("browse-live-search");
                             let titles = if scene == "browse-live"
                                 || scene == "browse-live-tmdb"
                                 || scene == "browse-live-pending"
+                                || search
                             {
-                                (0..if scene == "browse-live-pending" {
+                                (0..if scene == "browse-live-pending" || search {
                                     12
                                 } else {
                                     60
@@ -363,9 +369,14 @@ pub fn run_native() {
                                             "Winter Sea",
                                         ];
                                         let id = ImdbId::new(format!("tt{:07}", i + 1)).ok()?;
+                                        let kind = if search && i % 3 == 2 {
+                                            MediaKind::Series
+                                        } else {
+                                            MediaKind::Movie
+                                        };
                                         let title = CatalogTitle::new(
                                             id,
-                                            MediaKind::Movie,
+                                            kind,
                                             format!("{} {}", names[i % 6], i + 1),
                                             Some(
                                                 "A visitor uncovers a secret by the distant shore."
@@ -403,6 +414,18 @@ pub fn run_native() {
                             }
                             if scene == "browse-live-pending" {
                                 coordinator.fixture_pending_append(cx);
+                            }
+                            if search {
+                                coordinator.load(MediaKind::Movie, "i".into(), false, cx);
+                            }
+                            if scene == "browse-live-search-partial" {
+                                coordinator.fixture_search_failed(
+                                    MediaKind::Series,
+                                    "Couldn't reach Cinemeta — timed out (offline fixture).",
+                                );
+                            }
+                            if scene == "browse-live-search-loading" {
+                                coordinator.fixture_search_pending(MediaKind::Series);
                             }
                             if scene == "browse-live-tmdb" {
                                 // TMDB primary, so the header offers provider facets.
@@ -594,7 +617,7 @@ impl Lab {
             .collect();
         let search = cx.new(|cx| {
             let mut field = SearchField::new(window, cx).toolbar_style();
-            field.set_placeholder("Search movies…", cx);
+            field.set_placeholder("Search movies and series…", cx);
             field
         });
         let select = cx.new(|cx| {

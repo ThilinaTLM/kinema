@@ -1,5 +1,6 @@
 //! Pure loading footprint and viewport request policy. Skeleton rows never
 //! participate in selection, artwork lookup or pagination thresholds.
+use kinema_core::search_groups::{GroupFooter, GroupView};
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +58,113 @@ impl LoadingLayout {
     }
 }
 
+/// One child of the grouped search scroller. Each is a direct child of the
+/// tracked element, so scroll handles address them by position.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum SearchRow {
+    /// The group's heading (index into `GROUP_ORDER`).
+    Header(usize),
+    /// Cards `start..end` of the flat cell list (one grid row).
+    Cards(Range<usize>),
+    /// Placeholder cards while the group's first or next page loads.
+    Skeleton(usize),
+    /// The group's failure or empty notice (nothing loaded).
+    Notice(usize),
+    /// What follows loaded titles: a failed page with Retry, or Show more.
+    Footer(usize),
+}
+
+/// Builds the grouped search rows from the per-group policy. `sizes` are the
+/// card counts per group; cards are numbered Movies first, then Series.
+pub(super) fn search_rows(
+    views: [GroupView; 2],
+    sizes: [usize; 2],
+    columns: usize,
+) -> Vec<SearchRow> {
+    let columns = columns.max(1);
+    let mut rows = Vec::new();
+    let mut start = 0;
+    for (group, (view, size)) in views.into_iter().zip(sizes).enumerate() {
+        rows.push(SearchRow::Header(group));
+        match view {
+            GroupView::Loading => rows.push(SearchRow::Skeleton(group)),
+            GroupView::Failed | GroupView::Empty => rows.push(SearchRow::Notice(group)),
+            GroupView::Results { footer } => {
+                let end = start + size;
+                let mut row = start;
+                while row < end {
+                    rows.push(SearchRow::Cards(row..(row + columns).min(end)));
+                    row += columns;
+                }
+                match footer {
+                    GroupFooter::None => {}
+                    GroupFooter::Loading => rows.push(SearchRow::Skeleton(group)),
+                    GroupFooter::Failed | GroupFooter::More => rows.push(SearchRow::Footer(group)),
+                }
+            }
+        }
+        start += size;
+    }
+    rows
+}
+
+/// The card ranges of `rows`, in order: the visual grid rows across groups.
+pub(super) fn card_rows(rows: &[SearchRow]) -> Vec<Range<usize>> {
+    rows.iter()
+        .filter_map(|row| match row {
+            SearchRow::Cards(range) => Some(range.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Keyboard movement over grid rows that may have different lengths (grouped
+/// search). Up/Down keep the column, clamped to the shorter row; Left/Right
+/// follow the flat order across groups. Same keys as the flat grid.
+pub(super) fn navigate_rows(
+    current: Option<usize>,
+    key: &str,
+    rows: &[Range<usize>],
+    page_rows: usize,
+) -> Option<usize> {
+    let count = rows.last().map_or(0, |r| r.end);
+    if count == 0 {
+        return None;
+    }
+    let at = |row: usize, column: usize| {
+        let range = &rows[row];
+        range.start + column.min(range.len().saturating_sub(1))
+    };
+    let Some(i) = current.filter(|i| *i < count) else {
+        return match key {
+            "loaded-end" => Some(count - 1),
+            "end" => Some(rows[0].end - 1),
+            "left" | "right" | "up" | "down" | "home" | "loaded-home" | "pageup" | "pagedown" => {
+                Some(0)
+            }
+            _ => None,
+        };
+    };
+    let row = rows.iter().position(|r| r.contains(&i))?;
+    let column = i - rows[row].start;
+    let last = rows.len() - 1;
+    Some(match key {
+        "left" => i.saturating_sub(1),
+        "right" => (i + 1).min(count - 1),
+        "up" if row == 0 => i,
+        "up" => at(row - 1, column),
+        "down" if row == last => i,
+        "down" => at(row + 1, column),
+        "home" => rows[row].start,
+        "end" => rows[row].end - 1,
+        "loaded-home" => 0,
+        "loaded-end" => count - 1,
+        "pageup" => at(row.saturating_sub(page_rows.max(1)), column),
+        "pagedown" => at((row + page_rows.max(1)).min(last), column),
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +213,65 @@ mod tests {
         assert!(!layout.should_request(&(10..12), false, false, 1, None));
         assert!(!layout.should_request(&(0..4), false, false, 1, None));
         assert!(layout.should_request(&(6..10), false, false, 2, Some(1)));
+    }
+
+    #[test]
+    fn grouped_rows_follow_each_groups_state() {
+        let results = |footer| GroupView::Results { footer };
+        let rows = search_rows([results(GroupFooter::More), GroupView::Failed], [7, 0], 3);
+        assert_eq!(
+            rows,
+            [
+                SearchRow::Header(0),
+                SearchRow::Cards(0..3),
+                SearchRow::Cards(3..6),
+                SearchRow::Cards(6..7),
+                SearchRow::Footer(0),
+                SearchRow::Header(1),
+                SearchRow::Notice(1),
+            ]
+        );
+        let rows = search_rows(
+            [GroupView::Loading, results(GroupFooter::Loading)],
+            [0, 2],
+            3,
+        );
+        assert_eq!(
+            rows,
+            [
+                SearchRow::Header(0),
+                SearchRow::Skeleton(0),
+                SearchRow::Header(1),
+                SearchRow::Cards(0..2),
+                SearchRow::Skeleton(1),
+            ]
+        );
+        let cards = card_rows(&rows);
+        assert_eq!((cards.len(), cards.first()), (1, Some(&(0..2))));
+    }
+
+    #[test]
+    fn grouped_navigation_crosses_groups_and_clamps_short_rows() {
+        // Movies: 0..3, 3..5; Series: 5..8, 8..9.
+        let rows = [0..3, 3..5, 5..8, 8..9];
+        assert_eq!(navigate_rows(Some(2), "down", &rows, 2), Some(4));
+        assert_eq!(navigate_rows(Some(4), "down", &rows, 2), Some(6));
+        assert_eq!(navigate_rows(Some(7), "down", &rows, 2), Some(8));
+        assert_eq!(navigate_rows(Some(8), "down", &rows, 2), Some(8));
+        assert_eq!(navigate_rows(Some(7), "up", &rows, 2), Some(4));
+        assert_eq!(navigate_rows(Some(1), "up", &rows, 2), Some(1));
+        assert_eq!(navigate_rows(Some(4), "right", &rows, 2), Some(5));
+        assert_eq!(navigate_rows(Some(5), "left", &rows, 2), Some(4));
+        assert_eq!(navigate_rows(Some(6), "home", &rows, 2), Some(5));
+        assert_eq!(navigate_rows(Some(6), "end", &rows, 2), Some(7));
+        assert_eq!(navigate_rows(Some(2), "pagedown", &rows, 2), Some(7));
+        assert_eq!(navigate_rows(Some(2), "pagedown", &rows, 9), Some(8));
+        assert_eq!(navigate_rows(Some(8), "pageup", &rows, 9), Some(0));
+        assert_eq!(navigate_rows(Some(6), "loaded-home", &rows, 2), Some(0));
+        assert_eq!(navigate_rows(None, "loaded-end", &rows, 2), Some(8));
+        assert_eq!(navigate_rows(None, "end", &rows, 2), Some(2));
+        assert_eq!(navigate_rows(None, "down", &rows, 2), Some(0));
+        assert_eq!(navigate_rows(Some(1), "a", &rows, 2), None);
+        assert_eq!(navigate_rows(None, "down", &[], 2), None);
     }
 }

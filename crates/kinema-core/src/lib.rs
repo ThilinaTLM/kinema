@@ -12,6 +12,7 @@ pub mod library;
 pub mod media;
 pub mod notifications;
 pub mod provider;
+pub mod search_groups;
 pub mod sources;
 pub mod subtitle_languages;
 pub mod subtitle_search;

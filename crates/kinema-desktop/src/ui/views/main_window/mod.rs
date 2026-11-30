@@ -122,7 +122,7 @@ impl MainWindow {
             let mut s = SearchField::new(window, cx)
                 .shortcut_hint(SEARCH_HINT)
                 .toolbar_style();
-            s.set_placeholder("Search movies…", cx);
+            s.set_placeholder(Scope::Discover.search_placeholder(), cx);
             s
         });
         let editor = search.read(cx).input();

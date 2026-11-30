@@ -82,6 +82,13 @@ pub mod browse {
     pub const COMPACT_BELOW: Pixels = super::breakpoints::WIDE;
     /// Fraction of the header scrim ramp that stays at full strength.
     pub const SCRIM_HOLD: f32 = 0.6;
+    /// Widest inline notice (failure, load more) inside a search group.
+    pub const SEARCH_NOTICE_MAX_WIDTH: Pixels = px(560.);
+    /// Space above every search group header after the first.
+    pub const SEARCH_GROUP_GAP: Pixels = super::super::space::S24;
+    /// Child rows rendered beyond the visible ones in grouped search, for
+    /// artwork prefetch (count, not pixels).
+    pub const SEARCH_OVERSCAN_ROWS: usize = 2;
 }
 
 pub mod settings {

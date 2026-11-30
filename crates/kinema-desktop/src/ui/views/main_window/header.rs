@@ -110,9 +110,6 @@ impl MainWindow {
                 let query = this.search.read(cx).text(cx).to_owned();
                 this.coordinator
                     .update(cx, |c, cx| c.load(kind, query, false, cx));
-                this.search.update(cx, |s, cx| {
-                    s.set_placeholder(Scope::Discover.search_placeholder(kind), cx)
-                });
             });
         })
         .into_any_element()
