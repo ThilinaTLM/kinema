@@ -197,6 +197,7 @@ pub fn open_at(
         SettingsDestination::General => Section::General,
         SettingsDestination::Account(_) | SettingsDestination::Subtitles => Section::Accounts,
         SettingsDestination::Storage => Section::Storage,
+        SettingsDestination::Playback => Section::Playback,
     };
     open(coordinator, section, cx);
     let account = match destination {

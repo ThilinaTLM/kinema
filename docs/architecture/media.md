@@ -25,9 +25,10 @@ flowchart LR
   credentials in the route. Never log or persist them. *Why:* any local process
   can reach the loopback port, so the route must reveal nothing.
 - **A session is a lease.** `register_remote` and `register_local` return a
-  `PlaybackSession { id, url }`. Several leases can share one asset. `release`
-  is idempotent. Acquisition is cancelled only when the last lease on an asset
-  is released.
+  `PlaybackSession { id, url }`. Several leases can share one asset. `share`
+  adds a new lease on an active lease's media (same file or asset), each
+  released on its own. `release` is idempotent. Acquisition is cancelled only
+  when the last lease on an asset is released.
 - **Existing local files are read in place.** They are never copied, never
   counted against the quota and never deleted.
 - **MUST: never claim bytes you don't have.** Downloaded ranges are tracked

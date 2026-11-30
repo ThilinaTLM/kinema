@@ -574,6 +574,71 @@ fn session_telemetry_is_per_asset_and_cleanup_counts_protected_payloads_once()
 }
 
 #[test]
+fn shared_local_lease_is_independent_of_the_original() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let file = root.path().join("film with spaces.mkv");
+    std::fs::write(&file, b"0123456789")?;
+    let service = service(root.path());
+    let original = service.register_local(&file)?;
+    let shared = service.share(&original.id)?;
+    assert_ne!(shared.id, original.id);
+    assert_ne!(shared.url, original.url);
+    assert_eq!(service.reveal_path(&shared.id)?, file.canonicalize()?);
+    service.release(&original.id)?;
+    let response = reqwest::blocking::Client::new().get(&shared.url).send()?;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.bytes()?.as_ref(), b"0123456789");
+    service.release(&shared.id)?;
+    assert_eq!(
+        service.session(&shared.id).err(),
+        Some(MediaError::Canceled)
+    );
+    Ok(())
+}
+
+#[test]
+fn released_or_unknown_leases_cannot_be_shared() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let file = root.path().join("film.mkv");
+    std::fs::write(&file, b"fixture")?;
+    let service = service(root.path());
+    assert_eq!(service.share("unknown").err(), Some(MediaError::Canceled));
+    let original = service.register_local(&file)?;
+    service.release(&original.id)?;
+    assert_eq!(
+        service.share(&original.id).err(),
+        Some(MediaError::Canceled)
+    );
+    assert!(service.session_updates().is_empty());
+    Ok(())
+}
+
+#[test]
+fn shared_remote_lease_keeps_acquisition_after_the_original_is_released()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let service = service(root.path());
+    let identity = identity(100);
+    let key = storage::key(&identity);
+    let asset = storage::create(&service.shared.root, &key, identity)?;
+    service
+        .shared
+        .state
+        .lock()
+        .map_err(|_| "state lock")?
+        .assets
+        .insert(key, asset.clone());
+    let original = service.lease(Source::Remote(asset.clone()))?;
+    let shared = service.share(&original.id)?;
+    service.release(&original.id)?;
+    assert!(!asset.cancel.load(Ordering::Relaxed));
+    assert_eq!(service.session_updates().len(), 1);
+    service.release(&shared.id)?;
+    assert!(asset.cancel.load(Ordering::Relaxed));
+    Ok(())
+}
+
+#[test]
 fn local_reveal_retains_canonical_location_and_reports_deleted_file()
 -> Result<(), Box<dyn std::error::Error>> {
     let root = tempfile::tempdir()?;

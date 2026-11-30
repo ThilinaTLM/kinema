@@ -375,7 +375,7 @@ fn download_blocking(
 // ── window glue ──
 
 impl PlayerWindow {
-    fn coordinator(&self, cx: &App) -> Option<Entity<AppCoordinator>> {
+    pub(super) fn coordinator(&self, cx: &App) -> Option<Entity<AppCoordinator>> {
         self.lease
             .as_ref()
             .and_then(|(id, _)| cx.try_global::<PlayerWindows>()?.entries.get(id))

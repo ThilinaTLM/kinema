@@ -576,6 +576,15 @@ pub(crate) fn neighbour_failed(session: &str, direction: Option<NeighbourDirecti
     });
 }
 
+/// The answer to an **Open in external player** request.
+pub(crate) fn handoff_finished(
+    session: &str,
+    result: Result<(), kinema_core::external_handoff::HandoffError>,
+    cx: &mut App,
+) {
+    update_progress_window(session, cx, |view, cx| view.finish_handoff(result, cx));
+}
+
 /// Shows `text` in the window's dock status: the reason a neighbour request
 /// failed (`warning`), or how the next episode was chosen. Plain wording only.
 pub(crate) fn neighbour_note(session: &str, text: &str, warning: bool, cx: &mut App) {

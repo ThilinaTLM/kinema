@@ -38,6 +38,7 @@ mod continuity;
 mod controls;
 mod diagnostics;
 mod dock;
+mod handoff;
 mod help;
 #[cfg(all(test, feature = "ui-probe-test"))]
 mod input_tests;
@@ -71,8 +72,8 @@ pub(crate) use registry::open_fixture;
 use registry::*;
 pub(crate) use registry::{
     SessionContext, authorize_progress, checkpoint_all, close_session, desktop_snapshots,
-    dispatch_transport, final_checkpoint, invalidate_progress, neighbour_failed, neighbour_note,
-    open, progress_notice, set_neighbours, show_player, take_focus_events,
+    dispatch_transport, final_checkpoint, handoff_finished, invalidate_progress, neighbour_failed,
+    neighbour_note, open, progress_notice, set_neighbours, show_player, take_focus_events,
 };
 use startup::*;
 use subtitles::{SubtitleNotice, SubtitlePending, has_subtitle_name};
@@ -204,6 +205,9 @@ pub struct PlayerWindow {
     failure_reason: Option<PlaybackFailure>,
     failure_phase: Option<FailurePhase>,
     failure_reported: bool,
+    /// **Open in external player** after an HDR failure; while offered, the
+    /// failed window keeps its lease so the external player can share it.
+    handoff: kinema_core::external_handoff::Handoff,
     control_notice: bool,
     source_url: Option<String>,
     mode: PlayerChoice,

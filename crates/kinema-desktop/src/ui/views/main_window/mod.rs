@@ -150,6 +150,7 @@ impl MainWindow {
                     event,
                     CoordinatorEvent::App(crate::app::AppEvent {
                         outcome: crate::app::AppOutcome::PlaybackStarted { .. }
+                            | crate::app::AppOutcome::ExternalHandoff { .. }
                             | crate::app::AppOutcome::SessionRelaunched { .. },
                         ..
                     })

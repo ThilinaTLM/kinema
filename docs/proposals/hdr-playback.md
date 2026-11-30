@@ -12,6 +12,8 @@ content cannot play it in the embedded player.
 The GPU-surface path accepts SDR transfers only (see
 [playback](../architecture/playback.md#gpu-surface-rendering)). GPUI presents
 SDR surfaces. There is no tone mapping and no HDR swapchain configuration.
+The failure panel offers **Open in external player** as an explicit action
+([playback](../architecture/playback.md#hdr-open-in-an-external-player)).
 
 ## Options
 
@@ -20,8 +22,6 @@ SDR surfaces. There is no tone mapping and no HDR swapchain configuration.
 2. **True HDR output.** HDR swapchain formats and metadata on each OS (DXGI
    HDR10, EDR on macOS, Wayland color management). This needs vendored GPUI
    changes and per-display capability detection.
-3. Keep rejecting HDR, and offer to open the file in external mpv as an
-   **explicit** user action.
 
 ## Open questions
 
