@@ -248,9 +248,11 @@ pub enum AppOutcome {
         part: OpenSubtitlesPart,
         allowance: Option<OpenSubtitlesAllowance>,
     },
+    /// A remote session's acquisition stopped with a terminal failure.
     MediaFailed {
         session_id: String,
         message: String,
+        error: MediaError,
     },
     Invalidated {
         released: Vec<String>,
@@ -1471,12 +1473,13 @@ fn queue_media_errors(
             && !session.reported_errors.contains(&error)
         {
             let message = media_message(&error);
-            session.reported_errors.push(error);
+            session.reported_errors.push(error.clone());
             mail.events.push_back(AppEvent {
                 generation: 0,
                 outcome: AppOutcome::MediaFailed {
                     session_id,
                     message,
+                    error,
                 },
             });
             mail.outstanding += 1;

@@ -1,6 +1,9 @@
 //! Application lifetime is independent of Main's visibility and player windows.
+mod alerts;
 mod native;
 mod runtime;
+
+pub(crate) use alerts::report_media_failure;
 
 use super::coordinator::AppCoordinator;
 use gpui::*;
@@ -33,6 +36,9 @@ pub(crate) struct Lifecycle {
     restorer: Option<MainRestorer>,
     hidden: bool,
     background_notice_shown: bool,
+    /// Native alert policy state; see `kinema_core::notifications`.
+    alerts: kinema_core::notifications::NativeAlerts,
+    alert_epoch: Instant,
     pub(crate) close_fallback: bool,
     pub(crate) quitting: bool,
     pub(crate) flush: Option<Task<()>>,
@@ -53,6 +59,8 @@ pub(crate) fn install(coordinator: &Entity<AppCoordinator>, main: AnyWindowHandl
         restorer: None,
         hidden: false,
         background_notice_shown: false,
+        alerts: Default::default(),
+        alert_epoch: Instant::now(),
         close_fallback: false,
         quitting: false,
         flush: None,
@@ -73,6 +81,7 @@ pub(crate) fn install(coordinator: &Entity<AppCoordinator>, main: AnyWindowHandl
                 if owner.hidden && !tray_usable(cx) {
                     host_lost(cx);
                 }
+                alerts::poll(cx);
                 true
             });
             if !keep_running {
@@ -81,6 +90,7 @@ pub(crate) fn install(coordinator: &Entity<AppCoordinator>, main: AnyWindowHandl
         }
     });
     cx.global_mut::<Lifecycle>().health_watch = Some(watch);
+    alerts::install_response(cx);
 }
 
 /// Start real native adapters once Main's native window/application loop exists.

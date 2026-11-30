@@ -233,6 +233,22 @@ over it), aligned with the header's right edge, newest on top.
 - A failure toast **never replaces** the honest state: unknown personal state
   still disables its controls, and a collection that failed with nothing saved
   still shows its inline failure block.
+- **Native notifications** are a fallback, not a second channel. Only an
+  allowlist reaches the OS notification center: a download (acquisition) that
+  stopped with a terminal failure, and critical media-storage errors (cache or
+  disk full, write failure). Both are derived from the same `MediaFailed`
+  event that sets the Transfers row error, and one is sent **only while Main is
+  hidden to the tray** (a minimized window does not count), so an event is
+  never reported twice. Alerts pending when Main is shown again are dropped.
+  The policy is pure (`kinema_core::notifications`): a burst settles for 1.5 s
+  and becomes one summary ("3 downloads failed"; a storage problem takes
+  priority), and at most one alert is sent per minute, with later events
+  coalesced into the next. Text is fixed copy plus, at most, the title name,
+  cleaned and shortened; text that looks like a URL or path is replaced by
+  generic copy. Never put URLs, paths, file names, tokens or provider errors
+  in a notification. Activating an alert opens Main on Transfers. There is no
+  "do not disturb" setting; new events join the allowlist only when the user
+  cannot otherwise learn about a terminal problem while Main is hidden.
 
 ## Library
 

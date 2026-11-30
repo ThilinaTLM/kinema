@@ -10,6 +10,7 @@ pub mod discover;
 pub mod episode_continuity;
 pub mod library;
 pub mod media;
+pub mod notifications;
 pub mod provider;
 pub mod sources;
 pub mod subtitle_languages;

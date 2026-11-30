@@ -1167,7 +1167,20 @@ impl AppCoordinator {
             AppOutcome::MediaFailed {
                 session_id,
                 message,
-            } => self.session_error(session_id, message),
+                error,
+            } => {
+                // The Transfers row shows the failure in-app; the native
+                // fallback only sends while Main is hidden.
+                if let Some(row) = self.sessions.iter().find(|s| s.session.id == *session_id) {
+                    let title = self
+                        .player_titles
+                        .get(session_id)
+                        .map(|t| t.compact.clone())
+                        .or_else(|| row.title.clone());
+                    super::lifecycle::report_media_failure(error, title.as_deref(), cx);
+                }
+                self.session_error(session_id, message);
+            }
             AppOutcome::Failed { message } => {
                 if let Some(id) = resolved.as_ref().and_then(|r| r.release.as_ref()) {
                     self.session_error(id, message);
@@ -2442,6 +2455,7 @@ mod session_tests {
                     outcome: AppOutcome::MediaFailed {
                         session_id: "late".into(),
                         message: "Acquisition failed".into(),
+                        error: crate::media::MediaError::Upstream,
                     },
                 },
                 cx,
