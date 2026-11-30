@@ -208,7 +208,9 @@ replace it. `subtitle_languages` is an ordered list of ISO 639-1 codes
 (`kinema_core::subtitle_languages`). A missing key means `["en"]`. Aliases
 (`eng`), case and duplicates are normalized on load without rewriting the file;
 an unknown code or an empty list is `Invalid` and preserves the file, like other
-keys. **Medium risk:** it is a persisted contract.
+keys. `welcome` is `completed` or `skipped` once the [first-run sheet](ui.md#first-run)
+is closed; it is absent (pending) until then, and any other value is `Invalid`.
+**Medium risk:** it is a persisted contract.
 
 ## Subtitle cache
 

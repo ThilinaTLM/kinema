@@ -29,6 +29,8 @@ mod storage;
 mod subtitles;
 #[cfg(test)]
 mod tests;
+mod welcome;
+pub use welcome::{WelcomeClosed, WelcomeStep};
 
 use crate::ui::motion::{Axis, SmoothWheel};
 use accounts::*;
@@ -43,7 +45,27 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("tab", NextFocus, Some("KinemaSettings")),
         KeyBinding::new("shift-tab", PreviousFocus, Some("KinemaSettings")),
+        // The welcome sheet traps Tab and handles Esc itself; host-window
+        // bindings (main window focus and Back) must not resolve first.
+        KeyBinding::new("tab", NoAction, Some("KinemaWelcome")),
+        KeyBinding::new("shift-tab", NoAction, Some("KinemaWelcome")),
+        KeyBinding::new("escape", NoAction, Some("KinemaWelcome")),
     ]);
+}
+
+/// A result computed off the UI thread.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) enum Check<T> {
+    #[default]
+    Checking,
+    Done(T),
+}
+/// Local facts Settings and the welcome show: whether libmpv loads, and where
+/// managed media lives. Resolved by `check_environment` on the background executor.
+#[derive(Default)]
+pub(super) struct Environment {
+    pub(super) libmpv: Check<Result<(), kinema_mpv::PlaybackFailure>>,
+    pub(super) media_dir: Check<Option<std::path::PathBuf>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -107,7 +129,9 @@ pub fn install(coordinator: &Entity<AppCoordinator>, cx: &mut App) {
         CoordinatorEvent::OpenSettings => open(coordinator, Section::General, cx),
         CoordinatorEvent::OpenSettingsAt(destination) => open_at(coordinator, *destination, cx),
         CoordinatorEvent::About => open(coordinator, Section::About, cx),
-        CoordinatorEvent::OpenStreamPicker | CoordinatorEvent::DirectPlay { .. } => {}
+        CoordinatorEvent::OpenStreamPicker
+        | CoordinatorEvent::OpenWelcome
+        | CoordinatorEvent::DirectPlay { .. } => {}
         CoordinatorEvent::App(event) => {
             if cx.global::<SettingsWindows>().pending_save == Some(event.generation) {
                 cx.global_mut::<SettingsWindows>().pending_save = None;
@@ -310,6 +334,11 @@ pub struct SettingsWindow {
     subscriptions: Vec<Subscription>,
     scroll: ScrollHandle,
     wheel: SmoothWheel,
+    /// Set when this view hosts the welcome sheet instead of the Settings window.
+    welcome: Option<welcome::Welcome>,
+    environment: Environment,
+    /// Dropping it cancels a check, so a replaced or closed view never applies it.
+    environment_task: Option<Task<()>>,
 }
 impl SettingsWindow {
     pub fn new(
@@ -318,13 +347,14 @@ impl SettingsWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut this = Self::build(coordinator, section, window, cx);
+        let mut this = Self::build(coordinator, section, false, window, cx);
         this.rescan_players(cx);
         this
     }
     fn build(
         coordinator: Entity<AppCoordinator>,
         section: Section,
+        welcome: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -454,11 +484,43 @@ impl SettingsWindow {
             subscriptions,
             scroll: ScrollHandle::new(),
             wheel: SmoothWheel::new(),
+            welcome: None,
+            environment: Environment::default(),
+            environment_task: None,
         };
         this.sync(cx);
-        this.load_opensubtitles(cx);
-        this.sidebar.focus(window, cx);
+        this.check_environment(cx);
+        if !welcome {
+            this.load_opensubtitles(cx);
+            this.sidebar.focus(window, cx);
+        }
         this
+    }
+    /// Probe libmpv and resolve the media folder off the UI thread.
+    pub(super) fn check_environment(&mut self, cx: &mut Context<Self>) {
+        self.environment = Environment::default();
+        let check = cx.background_executor().spawn(async {
+            let libmpv = kinema_mpv::probe_library();
+            let media_dir = crate::paths::AppPaths::resolve()
+                .ok()
+                .map(|paths| paths.cache.join("media"));
+            (libmpv, media_dir)
+        });
+        self.environment_task = Some(cx.spawn(async move |this, cx| {
+            let (libmpv, media_dir) = check.await;
+            if let Err(failure) = libmpv {
+                tracing::info!(code = failure.code(), "libmpv check failed");
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.environment = Environment {
+                    libmpv: Check::Done(libmpv),
+                    media_dir: Check::Done(media_dir),
+                };
+                this.environment_task = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
     fn sync(&mut self, cx: &mut Context<Self>) {
         let state = self.coordinator.read(cx);
@@ -648,6 +710,9 @@ fn row(label: &'static str, control: impl IntoElement) -> AnyElement {
 }
 impl Render for SettingsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.welcome.is_some() {
+            return self.welcome_sheet(cx);
+        }
         let p = *theme::palette(cx);
         let sidebar_focus = self.sidebar.is_focused(window) && window.last_input_was_keyboard();
         let _ = self.subscriptions.len(); // Own all subscriptions for the view lifetime.
@@ -728,6 +793,7 @@ impl Render for SettingsWindow {
                     .p(s::S32)
                     .child(self.content(cx)),
             )
+            .into_any_element()
     }
 }
 
@@ -741,8 +807,9 @@ impl SettingsWindow {
         cx: &mut Context<Self>,
     ) -> Self {
         bind_keys(cx);
-        let mut view = Self::build(coordinator, section, window, cx);
+        let mut view = Self::build(coordinator, section, false, window, cx);
         view.fixture = true;
+        view.fixture_environment(Ok(()));
         // Deterministic discovery; fixtures never probe the filesystem.
         let generation = view.players.begin();
         view.players.finish(
@@ -780,6 +847,43 @@ impl SettingsWindow {
     pub fn fixture_opensubtitles_missing(&mut self) {
         for account in Account::OPENSUBTITLES {
             self.status.insert(account, AccountStatus::Missing);
+        }
+    }
+    /// Offline welcome host with the same fixture statuses as `fixture`.
+    pub fn welcome_fixture(
+        coordinator: Entity<AppCoordinator>,
+        step: WelcomeStep,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        bind_keys(cx);
+        let mut view = Self::welcome(coordinator, window, cx);
+        view.fixture = true;
+        view.fixture_environment(Ok(()));
+        view.status.insert(Account::Tmdb, AccountStatus::Missing);
+        view.status
+            .insert(Account::RealDebrid, AccountStatus::Verified);
+        view.status
+            .insert(Account::AllDebrid, AccountStatus::Missing);
+        if let Some(welcome) = &mut view.welcome {
+            welcome.step = step;
+        }
+        view
+    }
+    /// Fixture variant: replaces the machine's libmpv result; never probes.
+    pub fn fixture_environment(&mut self, libmpv: Result<(), kinema_mpv::PlaybackFailure>) {
+        self.environment_task = None;
+        self.environment = Environment {
+            libmpv: Check::Done(libmpv),
+            media_dir: Check::Done(Some(std::path::PathBuf::from(
+                "<cache>/kinema/media (fixture)",
+            ))),
+        };
+    }
+    /// Fixture variant: the OS keyring is unavailable for every credential.
+    pub fn fixture_keyring_unavailable(&mut self) {
+        for account in Account::ALL {
+            self.status.insert(account, AccountStatus::Unavailable);
         }
     }
     /// Fixture variant: no saved TMDB token.

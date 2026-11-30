@@ -49,6 +49,26 @@ pub enum MotionChoice {
     Always,
 }
 
+/// Whether the first-run welcome sheets were finished or dismissed.
+///
+/// Only `Completed` and `Skipped` are written; a missing key means `Pending`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WelcomeState {
+    #[default]
+    #[serde(skip)]
+    Pending,
+    Completed,
+    Skipped,
+}
+impl WelcomeState {
+    /// The wizard opens by itself only until it has been completed or skipped;
+    /// afterwards it opens only on request.
+    pub fn opens_automatically(self) -> bool {
+        self == Self::Pending
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum StreamQuality {
@@ -98,6 +118,8 @@ pub struct Settings {
     pub reduce_motion: MotionChoice,
     /// Preferred subtitle languages, most wanted first.
     pub subtitle_languages: SubtitleLanguages,
+    /// First-run welcome progress.
+    pub welcome: WelcomeState,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -112,6 +134,7 @@ impl Default for Settings {
             poster_size: PosterSize::default(),
             reduce_motion: MotionChoice::default(),
             subtitle_languages: SubtitleLanguages::default(),
+            welcome: WelcomeState::Pending,
         }
     }
 }
@@ -316,6 +339,9 @@ struct Document {
     /// ISO 639-1 codes; aliases and case are normalized on load, never rewritten there.
     #[serde(default)]
     subtitle_languages: Option<Vec<String>>,
+    /// `completed` or `skipped`; absent while the welcome is still pending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    welcome: Option<WelcomeState>,
     indexer: String,
     debrid: String,
     media_limit_bytes: u64,
@@ -354,6 +380,7 @@ impl Document {
             poster_size: settings.poster_size,
             reduce_motion: settings.reduce_motion,
             subtitle_languages: Some(settings.subtitle_languages.to_vec()),
+            welcome: (settings.welcome != WelcomeState::Pending).then_some(settings.welcome),
             indexer: match settings.indexer {
                 IndexerKind::Torrentio => "torrentio",
                 IndexerKind::Peerflix => "peerflix",
@@ -389,6 +416,7 @@ impl Document {
                 None => SubtitleLanguages::default(),
                 Some(codes) => SubtitleLanguages::new(codes).map_err(|_| SettingsError::Invalid)?,
             },
+            welcome: self.welcome.unwrap_or_default(),
             indexer: match self.indexer.as_str() {
                 "torrentio" => IndexerKind::Torrentio,
                 "peerflix" => IndexerKind::Peerflix,
@@ -598,6 +626,54 @@ mod tests {
             assert_eq!(settings.theme, theme);
             assert_eq!(settings.poster_size, poster_size);
             assert_eq!(settings.reduce_motion, reduce_motion);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn welcome_state_roundtrips_and_missing_key_is_pending()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let store = SettingsStore::open(&paths(dir.path()))?;
+        // No file yet: first run.
+        assert_eq!(store.load()?.welcome, WelcomeState::Pending);
+        assert!(store.load()?.welcome.opens_automatically());
+        // An existing file without the key is still pending, and it is not rewritten.
+        let old = "version = 1\nindexer = \"torrentio\"\ndebrid = \"real-debrid\"\nmedia_limit_bytes = 1234\nplayer = \"mpv\"\n";
+        std::fs::write(&store.path, old)?;
+        assert_eq!(store.load()?.welcome, WelcomeState::Pending);
+        assert_eq!(std::fs::read_to_string(&store.path)?, old);
+        // Pending is never written, so saving keeps the key absent.
+        store.save(&store.load()?)?;
+        assert!(!std::fs::read_to_string(&store.path)?.contains("welcome"));
+        for state in [WelcomeState::Completed, WelcomeState::Skipped] {
+            let settings = Settings {
+                welcome: state,
+                ..Settings::default()
+            };
+            store.save(&settings)?;
+            let loaded = store.load()?;
+            assert_eq!(loaded.welcome, state);
+            assert!(!loaded.welcome.opens_automatically());
+            // Unrelated values survive.
+            assert_eq!(
+                loaded.media_limit_bytes,
+                Settings::default().media_limit_bytes
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_welcome_values_preserve_file() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let store = SettingsStore::open(&paths(dir.path()))?;
+        let old = "version = 1\nindexer = \"torrentio\"\ndebrid = \"real-debrid\"\nmedia_limit_bytes = 1234\nplayer = \"mpv\"\n";
+        for value in ["\"pending\"", "\"Completed\"", "\"done\"", "true", "1"] {
+            let invalid = format!("{old}welcome = {value}\n");
+            std::fs::write(&store.path, &invalid)?;
+            assert!(matches!(store.load(), Err(SettingsError::Invalid)));
+            assert_eq!(std::fs::read_to_string(&store.path)?, invalid);
         }
         Ok(())
     }

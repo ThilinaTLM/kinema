@@ -96,6 +96,28 @@ impl Loaded {
         })
     }
 }
+/// Native file names tried through the platform loader, most specific first.
+#[cfg(target_os = "windows")]
+pub const LIBRARY_NAMES: [&str; 2] = ["mpv-2.dll", "libmpv-2.dll"];
+/// Native file names tried through the platform loader, most specific first.
+#[cfg(target_os = "macos")]
+pub const LIBRARY_NAMES: [&str; 2] = ["libmpv.2.dylib", "libmpv.dylib"];
+/// Native file names tried through the platform loader, most specific first.
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub const LIBRARY_NAMES: [&str; 2] = ["libmpv.so.2", "libmpv.so"];
+
+/// Load libmpv the way [`super::Player`] does (no explicit path, honoring
+/// `MPV_LIBRARY_PATH`), check its ABI, and unload it. Blocking: call it off the
+/// UI thread. Only the bounded diagnostic is returned, never paths or loader text.
+pub fn probe() -> std::result::Result<(), crate::PlaybackFailure> {
+    probe_at(None)
+}
+fn probe_at(explicit: Option<&Path>) -> std::result::Result<(), crate::PlaybackFailure> {
+    Loaded::load(explicit)
+        .map(drop)
+        .map_err(|error| error.playback_failure())
+}
+
 fn candidates(explicit: Option<&Path>, environment: Option<PathBuf>) -> Vec<PathBuf> {
     if let Some(path) = explicit {
         return vec![path.into()];
@@ -103,12 +125,7 @@ fn candidates(explicit: Option<&Path>, environment: Option<PathBuf>) -> Vec<Path
     if let Some(path) = environment {
         return vec![path];
     }
-    #[cfg(target_os = "windows")]
-    let names = ["mpv-2.dll", "libmpv-2.dll"];
-    #[cfg(target_os = "macos")]
-    let names = ["libmpv.2.dylib", "libmpv.dylib"];
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let names = ["libmpv.so.2", "libmpv.so"];
+    let names = LIBRARY_NAMES;
     let paths: Vec<PathBuf> = names.into_iter().map(PathBuf::from).collect();
     // dyld's fallback search does not include Homebrew's Apple Silicon prefix.
     // Keep normal loader lookup first and explicit/env overrides exclusive.
@@ -191,6 +208,17 @@ impl Drop for Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn probe_reports_a_missing_library_without_loader_text() {
+        let missing = std::env::temp_dir()
+            .join("kinema-no-such-libmpv")
+            .join(LIBRARY_NAMES[0]);
+        assert_eq!(
+            probe_at(Some(&missing)),
+            Err(crate::PlaybackFailure::LibmpvUnavailable)
+        );
+        assert!(LIBRARY_NAMES.iter().all(|name| name.contains("mpv")));
+    }
     #[test]
     fn windows_path_discovery_excludes_cwd_and_relative_entries() {
         let root = std::env::temp_dir();

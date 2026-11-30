@@ -282,3 +282,43 @@ mod player_discovery {
         );
     }
 }
+
+#[test]
+fn welcome_steps_go_forward_and_back_in_order() {
+    use WelcomeStep::*;
+    assert_eq!(WelcomeStep::default(), Metadata);
+    assert_eq!(Metadata.next(), Some(Debrid));
+    assert_eq!(Playback.next(), Some(Storage));
+    assert_eq!(Storage.next(), None);
+    assert_eq!(Metadata.previous(), None);
+    assert_eq!(Storage.previous(), Some(Playback));
+    assert_eq!(Debrid.progress(), "Step 2 of 4 · Debrid");
+}
+
+#[test]
+fn libmpv_result_says_what_is_missing() {
+    use kinema_mpv::PlaybackFailure as F;
+    let missing = playback::libmpv_label(Some(Err(F::LibmpvUnavailable)));
+    assert!(missing.starts_with("libmpv is missing"));
+    assert!(missing.contains(kinema_mpv::LIBRARY_NAMES[0]));
+    assert!(missing.contains("MPV_LIBRARY_PATH"));
+    let old = playback::libmpv_label(Some(Err(F::LibmpvIncompatible)));
+    assert!(old.contains("client API 2"));
+    assert!(playback::libmpv_label(Some(Ok(()))).starts_with("libmpv found"));
+    assert_eq!(playback::libmpv_label(None), "Checking for libmpv…");
+}
+
+#[test]
+fn media_location_is_never_shown_as_known_when_it_is_not() {
+    use std::path::PathBuf;
+    assert_eq!(
+        storage::location_label(&Check::Checking),
+        "Location: resolving…"
+    );
+    assert!(storage::location_label(&Check::Done(None)).contains("could not be resolved"));
+    let path = PathBuf::from("cache").join("media");
+    assert_eq!(
+        storage::location_label(&Check::Done(Some(path.clone()))),
+        format!("Location: {}", path.display())
+    );
+}

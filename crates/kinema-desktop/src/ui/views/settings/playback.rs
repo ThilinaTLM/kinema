@@ -120,27 +120,10 @@ impl SettingsWindow {
         weak: WeakEntity<Self>,
         cx: &Context<Self>,
     ) -> Div {
-        let player_weak = weak.clone();
-        body = body
-            .child(row(
-                "Player",
-                Segmented::new(
-                    "settings-player",
-                    [
-                        (PlayerChoice::Embedded, "Embedded MPV".into()),
-                        (PlayerChoice::Mpv, "External MPV".into()),
-                        (PlayerChoice::Vlc, "External VLC".into()),
-                    ],
-                    self.settings.player.clone(),
-                )
-                .on_change(move |value, _, cx| {
-                    let _ = player_weak.update(cx, |this, cx| this.apply_player(value.clone(), cx));
-                }),
-            ))
-            .child(text(
-                "Player changes apply to new sessions; replay keeps its original player.",
-                p.subtle_foreground,
-            ));
+        body = body.child(self.player_row(weak.clone())).child(text(
+            "Player changes apply to new sessions; replay keeps its original player.",
+            p.subtle_foreground,
+        ));
         if matches!(self.settings.player, PlayerChoice::Custom(_)) {
             body = body.child(text(
                 "Using the custom player path below. Select a player above to replace it.",
@@ -151,6 +134,9 @@ impl SettingsWindow {
             player_preview(&self.settings.player),
             p.muted_foreground,
         ));
+        if self.settings.player == PlayerChoice::Embedded {
+            body = body.child(self.libmpv_status(p, weak.clone()));
+        }
         body.child(self.external_players(p, weak))
             .child(self.subtitle_languages_block(p, cx))
     }
@@ -232,6 +218,62 @@ impl SettingsWindow {
                 p.subtle_foreground,
             ))
             .into_any_element()
+    }
+    pub(super) fn player_row(&self, weak: WeakEntity<Self>) -> AnyElement {
+        row(
+            "Player",
+            Segmented::new(
+                "settings-player",
+                [
+                    (PlayerChoice::Embedded, "Embedded MPV".into()),
+                    (PlayerChoice::Mpv, "External MPV".into()),
+                    (PlayerChoice::Vlc, "External VLC".into()),
+                ],
+                self.settings.player.clone(),
+            )
+            .on_change(move |value, _, cx| {
+                let _ = weak.update(cx, |this, cx| this.apply_player(value.clone(), cx));
+            }),
+        )
+    }
+    /// Whether libmpv loads, and what is missing when it does not, with **Check again**.
+    pub(super) fn libmpv_status(&self, p: theme::Palette, weak: WeakEntity<Self>) -> AnyElement {
+        let (message, ink) = match &self.environment.libmpv {
+            Check::Checking => (libmpv_label(None), p.muted_foreground),
+            Check::Done(Ok(())) => (libmpv_label(Some(Ok(()))), p.success),
+            Check::Done(Err(failure)) => (libmpv_label(Some(Err(*failure))), p.destructive),
+        };
+        div()
+            .flex()
+            .items_start()
+            .gap(s::S12)
+            .child(div().flex_1().min_w_0().child(text(message, ink)))
+            .child(
+                Button::new("libmpv-recheck", "Check again")
+                    .disabled(self.environment.libmpv == Check::Checking)
+                    .on_click(move |_, _, cx| {
+                        let _ = weak.update(cx, |this, cx| this.check_environment(cx));
+                    }),
+            )
+            .into_any_element()
+    }
+}
+
+/// Plain-language libmpv result; `None` while the check runs.
+pub(super) fn libmpv_label(result: Option<Result<(), kinema_mpv::PlaybackFailure>>) -> String {
+    let names = kinema_mpv::LIBRARY_NAMES.join(" or ");
+    match result {
+        None => "Checking for libmpv…".into(),
+        Some(Ok(())) => "libmpv found. Embedded playback can start.".into(),
+        Some(Err(kinema_mpv::PlaybackFailure::LibmpvIncompatible)) => format!(
+            "libmpv was found but is too old or incomplete: Kinema needs libmpv client API 2 \
+             ({names}). Install a current mpv/libmpv, or choose External MPV or VLC."
+        ),
+        Some(Err(_)) => format!(
+            "libmpv is missing: Kinema could not load {names}. Install libmpv (it ships with \
+             mpv, or as the libmpv package), or set MPV_LIBRARY_PATH to the library file. \
+             External MPV or VLC do not need it."
+        ),
     }
 }
 

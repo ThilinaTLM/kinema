@@ -175,7 +175,8 @@ accessible names.
 - The **Transfers popover** lists sessions and the cache line. Copy is truthful:
   "Launch requested", never "Playing". Stop releases the session and does not
   kill the player. Cleanup reports freed and protected bytes.
-- The **Settings window** has the sections General, Accounts, Playback,
+- The **Settings window** has the sections General (with **Run setup again**,
+  which reopens the [first-run sheet](#first-run)), Accounts, Playback,
   Keyboard & Mouse, Storage, Appearance and About. Theme, poster size and motion
   apply live. With "Reduce animations" off, motion follows the OS setting, and
   the copy says when the OS currently asks for less motion. **Playback** holds the ordered subtitle language list (add menu
@@ -198,6 +199,39 @@ accessible names.
   `player-search-loading`, `-empty`, `-quota`, `-no-key`, `-key`, `-text`.
 - The **quit sheet** appears only when sessions or launches are active. Cancel is
   focused first, and Esc cancels.
+- Credential rows whose status is **Secure storage unavailable** explain it under
+  the row (the reason, and that keys are kept only in the OS keyring), unless a
+  field error already says so. **Playback** shows whether libmpv loads, and what
+  is missing, with **Check again**. **Storage** shows the resolved media folder.
+  Both facts are resolved on the background executor when the view opens.
+
+### First run
+
+- A skippable **welcome sheet** (`Sheet` over the main window) walks through
+  four steps: **Metadata** (Cinemeta needs no token; optional TMDB API Read
+  Access Token, with the TMDB logo and notice), **Debrid** (Real-Debrid or
+  AllDebrid, key, **Test**), **Playback** (player choice and the libmpv check)
+  and **Storage** (media limit, default 20 GiB, usage and folder).
+- **One implementation.** The sheet is a `SettingsWindow` in welcome mode: each
+  step renders the Settings pieces (credential rows, entry card, Debrid select,
+  player control, libmpv line, limit field) and uses the same actions, so keys
+  still go only to the OS keyring. Do not add wizard-only credential or
+  settings logic.
+- It opens **by itself once per start**, on the first settings snapshot, only
+  while `welcome` in `settings.toml` is pending. **Done** stores `completed`,
+  **Skip setup** or Esc stores `skipped`; after that it opens only from
+  Settings › General › **Run setup again**. The state lives in the TOML
+  settings, never in SQLite.
+- **Done** stays open when the limit is invalid or the save cannot be
+  submitted, with the error on the sheet. Skip always closes. Changing step
+  drops a half-typed secret.
+- When the keyring is unavailable, the Metadata and Debrid rows show the same
+  guidance as Settings; there is no separate trigger.
+- While it is open, the main window's Back, search, open-file, transfers and
+  type-to-search do nothing, and the `KinemaWelcome` key context unbinds the
+  host's Tab and Esc so the sheet's focus trap and dismissal win.
+- Lab scenes: `welcome-metadata`, `-debrid`, `-playback`, `-playback-missing`,
+  `-storage`, `-keyring-unavailable`.
 
 ## State presentation
 

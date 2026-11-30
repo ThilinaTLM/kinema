@@ -94,6 +94,9 @@ libmpv is **not bundled**. Embedded playback needs a trusted libmpv with client
 API major version 2. Lookup order is `Config.library_path`, then
 `MPV_LIBRARY_PATH`, then the OS loader (`libmpv.so.2`, `libmpv.2.dylib`,
 `mpv-2.dll`/`libmpv-2.dll`). An installed `mpv` executable alone is not enough.
+`kinema_mpv::probe_library` runs the same lookup without a player (off the UI
+thread) for the Settings Playback line and the [first-run](ui.md#first-run)
+check; it returns only the bounded `PlaybackFailure`, never paths or loader text.
 Loading a library runs native code, so never discover one from media folders or
 an untrusted working directory. Dynamic loading does not waive the GPL/LGPL
 obligations of libmpv or FFmpeg. Distribution is an open question (see the

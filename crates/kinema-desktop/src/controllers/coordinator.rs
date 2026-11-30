@@ -211,6 +211,8 @@ pub enum CoordinatorEvent {
     App(AppEvent),
     OpenSettings,
     OpenSettingsAt(SettingsDestination),
+    /// Show the welcome sheets in the main window (Settings › General).
+    OpenWelcome,
     About,
     /// A player window asked for an episode whose stream needs a choice: show
     /// [`AppCoordinator::stream_picker`] in the main window.
@@ -1617,6 +1619,9 @@ impl AppCoordinator {
     }
     pub fn about(&mut self, cx: &mut Context<Self>) {
         cx.emit(CoordinatorEvent::About);
+    }
+    pub fn open_welcome(&mut self, cx: &mut Context<Self>) {
+        cx.emit(CoordinatorEvent::OpenWelcome);
     }
     pub fn retry_page(&mut self, cx: &mut Context<Self>) {
         if !self.collection.busy() {
