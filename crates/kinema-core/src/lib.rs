@@ -11,6 +11,7 @@ pub mod discover;
 pub mod episode_continuity;
 pub mod external_handoff;
 pub mod library;
+pub mod library_export;
 pub mod media;
 pub mod notifications;
 pub mod provider;

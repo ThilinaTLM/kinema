@@ -340,6 +340,8 @@ pub struct SettingsWindow {
     environment: Environment,
     /// Dropping it cancels a check, so a replaced or closed view never applies it.
     environment_task: Option<Task<()>>,
+    /// The open export save prompt, owned so closing Settings drops it.
+    export_prompt: Option<Task<()>>,
 }
 impl SettingsWindow {
     pub fn new(
@@ -488,6 +490,7 @@ impl SettingsWindow {
             welcome: None,
             environment: Environment::default(),
             environment_task: None,
+            export_prompt: None,
         };
         this.sync(cx);
         this.check_environment(cx);
@@ -668,7 +671,7 @@ impl SettingsWindow {
                 .child(self.section.label()),
         );
         body = match self.section {
-            Section::General => self.general(body, p),
+            Section::General => self.general(body, p, weak, cx),
             Section::Accounts => self.accounts_section(body, p, weak, cx),
             Section::Playback => self.playback(body, p, weak, cx),
             Section::KeyboardMouse => self.keyboard_mouse(body, p),

@@ -179,7 +179,10 @@ accessible names.
   which reopens the [first-run sheet](#first-run)), Accounts, Playback,
   Keyboard & Mouse, Storage, Appearance and About. Theme, poster size and motion
   apply live. With "Reduce animations" off, motion follows the OS setting, and
-  the copy says when the OS currently asks for less motion. **Playback** holds the ordered subtitle language list (add menu
+  the copy says when the OS currently asks for less motion. **General** holds
+  **Export library**: a native save prompt, then the outcome as a toast (and
+  inline under the button); see [data](data.md#portability-export).
+  **Playback** holds the ordered subtitle language list (add menu
   offering only unchosen languages, move up/down, remove; the last one cannot be
   removed) and **External players**: the mpv/VLC executable found (or "Not
   found"), Rescan, Use this path, and a custom path field (rules in

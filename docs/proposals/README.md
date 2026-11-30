@@ -142,15 +142,15 @@ design. Remove an item once it ships and its rules are in `architecture/`.
 
 **Data**
 
-- [ ] Import and export of the Library and watch history, with safe merging,
-  no credentials, and optional sync across devices:
+- [ ] Import of the Library (export exists) and watch history, with safe
+  merging, no credentials, and optional sync across devices:
   [watch history and portability](watch-history-and-portability.md)
 
 **Engineering debt** (see the Known debt notes in architecture)
 
 - [ ] Isolate native playback crashes from the app: [player process isolation](player-process-isolation.md)
 - [ ] Make network requests interruptible: [cancellable networking](cancellable-networking.md)
-- [ ] Back up or export personal records: [watch history and portability](watch-history-and-portability.md)
+- [ ] Back up personal records automatically and restore exports: [watch history and portability](watch-history-and-portability.md)
 - [ ] Make settings writes durable on Windows and macOS: [cross-platform qualification](cross-platform-qualification.md)
 
 **Platform and releases**
