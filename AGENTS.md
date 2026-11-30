@@ -38,3 +38,6 @@
   `cargo clippy --workspace --all-targets --locked -- -D warnings`, and
   `cargo test --workspace --locked`.
   See `docs/architecture/development.md` for prerequisites and core-only checks.
+- Create git worktrees under `./.nerve/worktrees/`.
+- After creating a PR, watch its CI checks until they finish (e.g.
+  `gh pr checks --watch`) and fix any failures.
