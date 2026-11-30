@@ -44,6 +44,38 @@ impl fmt::Display for PlayerError {
 }
 impl std::error::Error for PlayerError {}
 
+/// External players an explicit "Open in external player" tries, in order
+/// ([`kinema_core::external_handoff::handoff_players`]). Pure: no discovery.
+pub fn handoff_choices(configured: &PlayerChoice) -> Vec<PlayerChoice> {
+    use kinema_core::external_handoff::{ExternalPlayer, PlayerPreference, handoff_players};
+    let preference = match configured {
+        PlayerChoice::Embedded => PlayerPreference::Embedded,
+        PlayerChoice::Mpv => PlayerPreference::Mpv,
+        PlayerChoice::Vlc => PlayerPreference::Vlc,
+        PlayerChoice::Custom(_) => PlayerPreference::Custom,
+    };
+    handoff_players(preference)
+        .iter()
+        .map(|player| match player {
+            ExternalPlayer::Mpv => PlayerChoice::Mpv,
+            ExternalPlayer::Vlc => PlayerChoice::Vlc,
+            ExternalPlayer::Custom => configured.clone(),
+        })
+        .collect()
+}
+
+/// How a failed handoff launch ends: `None` means "this player is not
+/// available, try the next one"; anything else stops the handoff.
+pub fn handoff_error(error: PlayerError) -> Option<kinema_core::external_handoff::HandoffError> {
+    use kinema_core::external_handoff::HandoffError;
+    match error {
+        PlayerError::NotFound | PlayerError::InvalidExecutable => None,
+        PlayerError::InvalidUrl
+        | PlayerError::SpawnFailed
+        | PlayerError::EmbeddedRequiresWindow => Some(HandoffError::Failed),
+    }
+}
+
 pub fn validate_choice(choice: &PlayerChoice) -> Result<(), PlayerError> {
     if let PlayerChoice::Custom(path) = choice
         && !acceptable_executable_path(path, cfg!(windows))
@@ -689,6 +721,33 @@ mod tests {
             Path::new("unix shebang wrapper"),
             false
         ));
+    }
+
+    #[test]
+    fn handoff_tries_the_configured_external_player_or_mpv_then_vlc() {
+        let custom = PlayerChoice::Custom(std::env::temp_dir().join("播放器 with spaces"));
+        assert_eq!(
+            handoff_choices(&PlayerChoice::Embedded),
+            vec![PlayerChoice::Mpv, PlayerChoice::Vlc]
+        );
+        assert_eq!(handoff_choices(&PlayerChoice::Mpv), vec![PlayerChoice::Mpv]);
+        assert_eq!(handoff_choices(&PlayerChoice::Vlc), vec![PlayerChoice::Vlc]);
+        assert_eq!(handoff_choices(&custom), vec![custom.clone()]);
+        assert!(handoff_choices(&custom).iter().all(|c| !c.is_managed()));
+    }
+
+    #[test]
+    fn missing_players_fall_through_and_other_launch_errors_stop() {
+        use kinema_core::external_handoff::HandoffError;
+        assert_eq!(handoff_error(PlayerError::NotFound), None);
+        assert_eq!(handoff_error(PlayerError::InvalidExecutable), None);
+        for error in [
+            PlayerError::SpawnFailed,
+            PlayerError::InvalidUrl,
+            PlayerError::EmbeddedRequiresWindow,
+        ] {
+            assert_eq!(handoff_error(error), Some(HandoffError::Failed));
+        }
     }
 
     #[test]

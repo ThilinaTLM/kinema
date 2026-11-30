@@ -82,6 +82,37 @@ Rules:
 - Device-loss recovery is not supported. **Only SDR** is accepted (bt.1886,
   bt.709, sRGB, gamma 2.2 and 2.8). See the [HDR proposal](../proposals/hdr-playback.md).
 
+#### HDR: open in an external player
+
+An `hdr-unsupported` failure offers **Open in external player** on the
+window's failure panel (`kinema_core::external_handoff`, window side in
+`ui/views/player/handoff.rs`). Every other failure keeps the generic panel.
+
+- **MUST: never auto-launch.** The panel only offers; the click is the only
+  thing that sends `AppAction::OpenExternally`. A second click while it is
+  opening is ignored.
+- **Which player:** a configured external player (mpv, VLC or custom) is the
+  only one tried. With Embedded MPV configured, mpv is tried, then VLC, through
+  the normal [external launch](#external-players) lookup. Settings are read
+  when the user clicks, so changing them and pressing **Try again** works.
+- **Lease rules.** A lease never moves between players. The external player
+  gets a **new lease** on the same media (`MediaService::share`), listed like
+  any external start. On success the failed window closes and releases its
+  own lease, once. While the action is offered, the failed window **keeps** its
+  lease (a remote asset keeps downloading) so there is something to share;
+  closing the window releases it as usual. Failures that do not offer the
+  action release the lease at once, as before.
+- **States:** offered, opening, opened, *no player* ("No external player was
+  found…" with **Open Settings** to Settings → Playback, and **Try again**) and
+  *failed* (another launch error; **Try again**). A launch failure releases the
+  new lease and leaves the window's lease alone. "Opened" means launch
+  requested, never playing.
+- A failure of the incoming episode during a [swap](#episode-swap-same-window)
+  rolls back and never offers the action.
+- **Unverified:** exercised by pure tests and worker tests with a fake launcher
+  on Linux. A real HDR file handed to mpv/VLC, and the flow on Windows and
+  macOS, have not been tested by hand.
+
 GPUI 0.3.9 has no API for externally produced GPU textures, and its Windows
 backend constructs its own DirectX renderer. So the root workspace patches
 `gpui-pre`, `gpui-pre-wgpu`, `gpui-pre-apple`, `gpui-pre-windows` and `wgpu-hal`

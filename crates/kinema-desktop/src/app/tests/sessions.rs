@@ -354,3 +354,203 @@ fn replay_preserves_original_player_across_preference_changes()
     }
     Ok(())
 }
+
+/// An app whose launcher answers per player choice and records each attempt.
+fn handoff_app(
+    root: &std::path::Path,
+    configured: player::PlayerChoice,
+    answer: fn(&player::PlayerChoice) -> Result<(), player::PlayerError>,
+) -> (
+    Application,
+    Arc<std::sync::Mutex<Vec<player::PlayerChoice>>>,
+) {
+    let launches = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorded = launches.clone();
+    let app = Application {
+        paths: Some(AppPaths {
+            config: root.into(),
+            data: root.into(),
+            cache: root.into(),
+        }),
+        settings: Some(Settings {
+            player: configured,
+            ..Settings::default()
+        }),
+        io: PlaybackIo {
+            launch: Box::new(move |choice, _| {
+                recorded
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(choice.clone());
+                answer(choice).map(|()| None)
+            }),
+            ..PlaybackIo::default()
+        },
+        ..Application::default()
+    };
+    (app, launches)
+}
+
+fn run(app: &mut Application, generation: u64, action: AppAction) -> Result<AppOutcome, String> {
+    app.execute(
+        AppCommand { generation, action },
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    )
+}
+
+fn embedded_session(
+    app: &mut Application,
+    root: &std::path::Path,
+) -> Result<PlaybackSession, Box<dyn std::error::Error>> {
+    let file = root.join("hdr film.mkv");
+    std::fs::write(&file, b"fixture")?;
+    match run(app, 1, AppAction::PlayLocal { path: file })? {
+        AppOutcome::EmbeddedPlaybackStarted { session, .. } => Ok(session),
+        _ => Err("expected an embedded start".into()),
+    }
+}
+
+#[test]
+fn handoff_starts_the_next_available_player_on_a_new_lease()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let (mut app, launches) =
+        handoff_app(root.path(), player::PlayerChoice::Embedded, |c| match c {
+            player::PlayerChoice::Mpv => Err(player::PlayerError::NotFound),
+            _ => Ok(()),
+        });
+    let embedded = embedded_session(&mut app, root.path())?;
+    let AppOutcome::ExternalHandoff {
+        from,
+        session,
+        file_name,
+    } = run(
+        &mut app,
+        2,
+        AppAction::OpenExternally {
+            session_id: embedded.id.clone(),
+        },
+    )?
+    else {
+        return Err("expected a handoff".into());
+    };
+    assert_eq!(from, embedded.id);
+    assert_ne!(
+        session.id, embedded.id,
+        "a lease never moves between players"
+    );
+    assert_eq!(file_name, "hdr film.mkv");
+    assert_eq!(
+        *launches.lock().unwrap_or_else(|e| e.into_inner()),
+        vec![player::PlayerChoice::Mpv, player::PlayerChoice::Vlc]
+    );
+    // Both leases are live; the window releases its own.
+    assert_eq!(app.media()?.session_updates().len(), 2);
+    assert!(
+        app.sessions
+            .iter()
+            .any(|r| r.id == embedded.id && r.player.is_managed())
+    );
+    assert!(
+        app.sessions
+            .iter()
+            .any(|r| r.id == session.id && r.player == player::PlayerChoice::Vlc)
+    );
+    run(&mut app, 3, AppAction::ReleaseSession(embedded.id))?;
+    assert_eq!(app.media()?.session(&session.id)?.url, session.url);
+    // The external lease is external: it cannot be handed off again.
+    assert!(
+        run(
+            &mut app,
+            4,
+            AppAction::OpenExternally {
+                session_id: session.id
+            }
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn handoff_without_a_player_says_so_and_keeps_only_the_window_lease()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let (mut app, launches) = handoff_app(root.path(), player::PlayerChoice::Embedded, |_| {
+        Err(player::PlayerError::NotFound)
+    });
+    let embedded = embedded_session(&mut app, root.path())?;
+    let outcome = run(
+        &mut app,
+        2,
+        AppAction::OpenExternally {
+            session_id: embedded.id.clone(),
+        },
+    )?;
+    assert!(matches!(
+        outcome,
+        AppOutcome::ExternalHandoffFailed { ref from, error: kinema_core::external_handoff::HandoffError::NoPlayer }
+            if *from == embedded.id
+    ));
+    assert_eq!(launches.lock().unwrap_or_else(|e| e.into_inner()).len(), 2);
+    assert_eq!(app.sessions.len(), 1);
+    let updates = app.media()?.session_updates();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].id, embedded.id);
+    Ok(())
+}
+
+#[test]
+fn handoff_uses_only_the_configured_player_and_stops_on_spawn_failure()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    // Configured external, while this lease was started embedded earlier.
+    let (mut app, launches) = handoff_app(root.path(), player::PlayerChoice::Embedded, |_| {
+        Err(player::PlayerError::SpawnFailed)
+    });
+    let embedded = embedded_session(&mut app, root.path())?;
+    app.settings.as_mut().ok_or("settings")?.player = player::PlayerChoice::Mpv;
+    let outcome = run(
+        &mut app,
+        2,
+        AppAction::OpenExternally {
+            session_id: embedded.id.clone(),
+        },
+    )?;
+    assert!(matches!(
+        outcome,
+        AppOutcome::ExternalHandoffFailed {
+            error: kinema_core::external_handoff::HandoffError::Failed,
+            ..
+        }
+    ));
+    assert_eq!(
+        *launches.lock().unwrap_or_else(|e| e.into_inner()),
+        vec![player::PlayerChoice::Mpv]
+    );
+    assert_eq!(app.media()?.session_updates().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn handoff_of_an_unknown_session_fails_without_launching() {
+    let root = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let (mut app, launches) = handoff_app(root.path(), player::PlayerChoice::Mpv, |_| Ok(()));
+    assert!(
+        run(
+            &mut app,
+            1,
+            AppAction::OpenExternally {
+                session_id: "unknown".into()
+            }
+        )
+        .is_err()
+    );
+    assert!(
+        launches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty()
+    );
+}

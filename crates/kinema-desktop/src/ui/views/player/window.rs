@@ -241,6 +241,7 @@ impl PlayerWindow {
             failure_reason: None,
             failure_phase: None,
             failure_reported: false,
+            handoff: Default::default(),
             control_notice: false,
             source_url,
             mode,
@@ -640,12 +641,10 @@ impl PlayerWindow {
         if self.failed() {
             self.flush_progress(cx);
         }
-        if self.failed()
-            && let Some((session, generation)) = self.lease.take()
-        {
-            // Fatal startup/runtime errors release the download/serve lease once,
-            // while keeping actionable error chrome visible for the user.
-            release_window(&session, generation, true, cx);
+        if self.failed() && self.lease.is_some() && !self.handoff.keeps_lease() {
+            // Releases the lease once, unless the panel offers the external
+            // player handoff (HDR), which keeps it until the window closes.
+            self.settle_failure_lease(cx);
             self.player.take();
         }
         if let Some(player) = self.player.as_ref().and_then(|owner| owner.player.as_ref()) {
@@ -1210,6 +1209,12 @@ impl Render for PlayerWindow {
         let visible = self.chrome_visible(window);
         self.chrome_was_visible = visible;
         let failed = self.failed();
+        let handoff_message = handoff::handoff_message(self.handoff).filter(|_| failed);
+        let handoff_actions = if failed {
+            self.handoff_actions(cx)
+        } else {
+            None
+        };
         let entity = cx.weak_entity();
         let has_video = self.has_video();
         div().id("kinema-player").key_context("KinemaPlayer").relative().size_full().overflow_hidden().bg(p.background).text_color(p.foreground).font_family(typography::UI_FAMILY)
@@ -1279,11 +1284,12 @@ impl Render for PlayerWindow {
             .when(failed || !has_video, |element| element.child(
                 div().absolute().inset_0().flex().flex_col().items_center().justify_center().gap(s::S12).when(failed, |panel| panel.bg(p.scrim))
                     .child(div().text(TextSize::Xl).weight(Weight::Semibold).child(if failed { "Playback unavailable" } else if self.state.ended { "Playback finished" } else if self.state.paused_for_cache { "Buffering…" } else if self.state.loading || self.player.is_none() { "Opening media…" } else { "Audio playback" }))
-                    .child(div().max_w(size::SHEET_WIDTH).px(s::S24).text(TextSize::Base).text_color(p.muted_foreground).child(if failed && self.mode == PlayerChoice::Embedded { embedded_help() } else if failed { "Playback stopped. Choose external MPV or VLC in Settings → Playback, then try again. If libmpv is missing, install its runtime first." } else if self.state.loading || self.player.is_none() { "Preparing the embedded player. You can close this window at any time." } else { "Use the controls below. Press K to play or pause." }))
+                    .child(div().max_w(size::SHEET_WIDTH).px(s::S24).text(TextSize::Base).text_color(p.muted_foreground).child(if let Some(message) = handoff_message { message } else if failed && self.mode == PlayerChoice::Embedded { embedded_help() } else if failed { "Playback stopped. Choose external MPV or VLC in Settings → Playback, then try again. If libmpv is missing, install its runtime first." } else if self.state.loading || self.player.is_none() { "Preparing the embedded player. You can close this window at any time." } else { "Use the controls below. Press K to play or pause." }))
                     .when(failed && self.mode == PlayerChoice::Embedded, |panel| panel.child(
                         div().max_w(size::SHEET_WIDTH).px(s::S24).text(TextSize::Base).text_color(p.muted_foreground)
                             .child(failure_label(failure_reason(&self.state, self.failure_reason)))
                     ))
+                    .children(handoff_actions)
                     // Backend errors may contain media URLs; never display/log
                     // their raw contents (signed stream URLs can be credentials).
             ))

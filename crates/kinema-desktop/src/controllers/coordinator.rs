@@ -1174,6 +1174,16 @@ impl AppCoordinator {
             }
             AppOutcome::Failed { message } => {
                 if let Some(id) = resolved.as_ref().and_then(|r| r.release.as_ref()) {
+                    if resolved
+                        .as_ref()
+                        .is_some_and(|r| r.pending == Some(Pending::Handoff))
+                    {
+                        crate::ui::views::player::handoff_finished(
+                            id,
+                            Err(kinema_core::external_handoff::HandoffError::Failed),
+                            cx,
+                        );
+                    }
                     self.session_error(id, message);
                     if resolved
                         .as_ref()
@@ -1183,6 +1193,14 @@ impl AppCoordinator {
                         self.pending_embedded_releases.insert(id.clone());
                     }
                 }
+            }
+            AppOutcome::ExternalHandoff {
+                from,
+                session,
+                file_name,
+            } => self.external_handoff_started(from, session, file_name, cx),
+            AppOutcome::ExternalHandoffFailed { from, error } => {
+                crate::ui::views::player::handoff_finished(from, Err(*error), cx);
             }
             AppOutcome::SessionRelaunched { session_id } => {
                 if let Some(row) = self
@@ -1418,6 +1436,54 @@ impl AppCoordinator {
         cx.notify();
     }
 
+    /// The user asked to open a failed embedded session in an external player.
+    /// False when the session has no window any more or the worker is busy;
+    /// the window then shows the action as failed.
+    pub fn open_externally(&mut self, session_id: String, cx: &mut Context<Self>) -> bool {
+        if !self.embedded_sessions.contains(&session_id) {
+            return false;
+        }
+        self.command(AppAction::OpenExternally { session_id }, cx)
+            .is_some()
+    }
+
+    /// An external player started for the embedded session `from` on its own
+    /// lease: list that lease like any external start, then close the failed
+    /// window, which releases the embedded lease exactly once.
+    fn external_handoff_started(
+        &mut self,
+        from: &str,
+        session: &crate::media::PlaybackSession,
+        file_name: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let original = self.sessions.iter().find(|s| s.session.id == from);
+        let snapshot = SessionSnapshot {
+            session: session.clone(),
+            file_name: file_name.to_owned(),
+            origin: original.map_or(crate::media::SessionOrigin::Local, |s| s.origin),
+            title: original.and_then(|s| s.title.clone()),
+            target: original.and_then(|s| s.target.clone()),
+            progress: None,
+            error: None,
+            can_reveal: true,
+        };
+        self.tracker.session_started(
+            session.id.clone(),
+            snapshot.origin == crate::media::SessionOrigin::Remote,
+        );
+        self.sessions.retain(|s| s.session.id != session.id);
+        self.sessions.push(snapshot);
+        if let Some(title) = self.player_titles.get(from).cloned() {
+            self.player_titles.insert(session.id.clone(), title);
+        }
+        crate::ui::views::player::handoff_finished(from, Ok(()), cx);
+        if self.embedded_sessions.contains(from) {
+            self.close_embedded_session(from, cx);
+            self.queue_embedded_release(from.to_owned(), cx);
+        }
+    }
+
     /// Show `message` as the global notice (user-safe text only).
     pub(crate) fn set_notice(&mut self, topic: NoticeTopic, message: impl Into<String>) {
         self.notice = Some(message.into());
@@ -1462,12 +1528,14 @@ impl AppCoordinator {
             AppAction::CleanupUnused => Pending::Cleanup,
             AppAction::ReplaySession { .. } => Pending::Replay,
             AppAction::RevealSession { .. } => Pending::Reveal,
+            AppAction::OpenExternally { .. } => Pending::Handoff,
             _ => Pending::Credential,
         };
         let generation = if let AppAction::ReleaseSession(id) = &action {
             self.tracker.issue_release(id.clone())
         } else if let AppAction::ReplaySession { session_id }
-        | AppAction::RevealSession { session_id } = &action
+        | AppAction::RevealSession { session_id }
+        | AppAction::OpenExternally { session_id } = &action
         {
             self.tracker.issue_session(pending, session_id.clone())
         } else {
@@ -2160,6 +2228,7 @@ pub enum SettingsDestination {
     /// Accounts, focused on the OpenSubtitles API key row.
     Subtitles,
     Storage,
+    Playback,
 }
 impl AppCoordinator {
     pub fn prepare(
@@ -2234,6 +2303,11 @@ impl AppCoordinator {
     pub(crate) fn fixture_apply_app(&mut self, event: AppEvent, cx: &mut Context<Self>) {
         self.apply_app(event, cx);
     }
+    /// A listed lease owned by an embedded window, with no progress run.
+    pub(crate) fn fixture_embedded(&mut self, session: &str, url: &str) {
+        self.fixture_lease(session, url);
+        self.embedded_sessions.insert(session.to_owned());
+    }
     pub(crate) fn fixture_attach_mailbox(&mut self) {
         self.app = Ok(AppWorker::test_mailbox());
     }
@@ -2285,6 +2359,59 @@ mod session_tests {
             assert!(c.embedded_replays.is_empty());
             assert!(c.embedded_sessions.is_empty());
             assert!(c.sessions.is_empty());
+        });
+    }
+
+    #[test]
+    fn external_handoff_lists_the_new_lease_and_releases_the_window_lease_once() {
+        let mut cx = gpui::TestAppContext::single();
+        let coordinator = cx.new(|cx| AppCoordinator::fixture(vec![], None, cx));
+        coordinator.update(&mut cx, |c, cx| {
+            c.app = Ok(crate::app::AppWorker::test_mailbox());
+            assert!(!c.open_externally("hdr".into(), cx), "no window, no request");
+            c.embedded_sessions.insert("hdr".into());
+            c.tracker.session_started("hdr".into(), true);
+            c.sessions.push(super::SessionSnapshot {
+                session: PlaybackSession { id: "hdr".into(), url: "http://127.0.0.1:1234/a".into() },
+                file_name: "film.mkv".into(),
+                origin: SessionOrigin::Remote,
+                title: Some("Film".into()),
+                target: None,
+                progress: None,
+                error: None,
+                can_reveal: true,
+            });
+            assert!(c.open_externally("hdr".into(), cx));
+            let requests = c.fixture_drain_requests();
+            assert_eq!(requests.len(), 1);
+            assert!(matches!(&requests[0].action,
+                crate::app::AppAction::OpenExternally { session_id } if session_id == "hdr"));
+            assert!(c.tracker.needs_quit_confirmation(), "a pending handoff may launch a player");
+            // No player: the window lease and listing stay as they were.
+            c.apply_app(AppEvent { generation: requests[0].generation, outcome: AppOutcome::ExternalHandoffFailed {
+                from: "hdr".into(),
+                error: kinema_core::external_handoff::HandoffError::NoPlayer,
+            } }, cx);
+            assert!(c.embedded_sessions.contains("hdr"));
+            assert!(c.pending_embedded_releases.is_empty());
+            assert!(c.fixture_drain_requests().is_empty());
+            // Retry succeeds: the new lease is listed, the window's is released once.
+            assert!(c.open_externally("hdr".into(), cx));
+            let retry = c.fixture_drain_requests();
+            c.apply_app(AppEvent { generation: retry[0].generation, outcome: AppOutcome::ExternalHandoff {
+                from: "hdr".into(),
+                session: PlaybackSession { id: "ext".into(), url: "http://127.0.0.1:1234/b".into() },
+                file_name: "film.mkv".into(),
+            } }, cx);
+            assert!(!c.embedded_sessions.contains("hdr"));
+            let ext = c.sessions.iter().find(|s| s.session.id == "ext")
+                .unwrap_or_else(|| panic!("external lease listed"));
+            assert_eq!(ext.origin, SessionOrigin::Remote);
+            assert_eq!(ext.title.as_deref(), Some("Film"));
+            let releases = c.fixture_drain_requests();
+            assert_eq!(releases.len(), 1);
+            assert!(matches!(&releases[0].action, crate::app::AppAction::ReleaseSession(id) if id == "hdr"));
+            assert!(!c.open_externally("hdr".into(), cx));
         });
     }
 

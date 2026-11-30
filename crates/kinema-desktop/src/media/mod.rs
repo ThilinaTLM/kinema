@@ -490,6 +490,43 @@ impl MediaService {
         }
         result
     }
+    /// A new, independent lease on the same media as the active lease `id`
+    /// (same local file or same managed asset, so acquisition continues). Used
+    /// to hand media to another player without moving a lease between owners:
+    /// each lease is released on its own. Fails with `Canceled` for an unknown
+    /// or released lease.
+    pub fn share(&self, id: &str) -> Result<PlaybackSession, MediaError> {
+        let _span = tracing::info_span!("media", operation = "share").entered();
+        // One lock: the original cannot be released (cancelling the asset's
+        // acquisition) between reading its source and adding the new lease.
+        let result = (|| {
+            let mut state = self.shared.state.lock().map_err(|_| MediaError::Storage)?;
+            if self.shared.canceled.load(Ordering::Relaxed) {
+                return Err(MediaError::Canceled);
+            }
+            let original = state.sessions.get(id).ok_or(MediaError::Canceled)?;
+            let mut lease = Lease::new(original.source.clone());
+            lease.path = original.path.clone();
+            if state.sessions.len() >= MAX_SESSIONS {
+                return Err(MediaError::Busy);
+            }
+            tracing::info!("Media session created");
+            let id = token();
+            state.sessions.insert(id.clone(), lease);
+            Ok(PlaybackSession {
+                url: format!("http://{}/media/{id}", self.address),
+                id,
+            })
+        })();
+        if let Err(category) = &result {
+            if *category == MediaError::Canceled {
+                tracing::debug!("media operation canceled");
+            } else {
+                tracing::warn!(?category, "media operation failed");
+            }
+        }
+        result
+    }
     /// The file to read for an OpenSubtitles movie hash: the playing size and a
     /// path whose first and last 64 KiB are final file bytes. Local files return
     /// their canonical path; managed remote assets only once both windows are in

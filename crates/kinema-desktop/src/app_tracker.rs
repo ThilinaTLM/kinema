@@ -18,6 +18,8 @@ pub(crate) enum Pending {
     Release,
     Replay,
     Reveal,
+    /// An explicit "open in external player" for a failed embedded session.
+    Handoff,
     Cleanup,
 }
 
@@ -144,7 +146,7 @@ impl Tracker {
     pub(crate) fn pending_plays(&self) -> usize {
         self.pending
             .values()
-            .filter(|p| matches!(p, Pending::Play { .. } | Pending::Replay))
+            .filter(|p| matches!(p, Pending::Play { .. } | Pending::Replay | Pending::Handoff))
             .count()
     }
 
