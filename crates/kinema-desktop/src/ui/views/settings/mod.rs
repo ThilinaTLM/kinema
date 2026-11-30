@@ -1,5 +1,6 @@
 //! Direct-GPUI Settings/About. Bootstrap calls `install` once with the shared
-//! main-window coordinator. No worker, keyring, filesystem or player is created by this view.
+//! main-window coordinator. No worker, keyring or player is created by this view; the
+//! only filesystem access is external player discovery on the background executor.
 use crate::controllers::coordinator::{AppCoordinator, CoordinatorEvent};
 use crate::{
     app::{AppAction, AppOutcome, CredentialState},
@@ -202,6 +203,7 @@ pub fn open(coordinator: Entity<AppCoordinator>, section: Section, cx: &mut App)
         handle
             .update(cx, |view, window, cx| {
                 view.section = section;
+                view.rescan_players(cx);
                 window.activate_window();
                 view.sidebar.focus(window, cx);
                 cx.notify();
@@ -288,6 +290,9 @@ pub struct SettingsWindow {
     limit: Entity<TextInput>,
     secret: Entity<TextInput>,
     secret_user: Entity<TextInput>,
+    custom_player: Entity<TextInput>,
+    players: playback::PlayerScan,
+    player_scan_task: Option<Task<()>>,
     /// Last OpenSubtitles login test result (allowance), shown under the rows.
     os_note: Option<String>,
     language_add: Option<Entity<Select<subtitles::LanguageChoice>>>,
@@ -308,6 +313,16 @@ pub struct SettingsWindow {
 }
 impl SettingsWindow {
     pub fn new(
+        coordinator: Entity<AppCoordinator>,
+        section: Section,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut this = Self::build(coordinator, section, window, cx);
+        this.rescan_players(cx);
+        this
+    }
+    fn build(
         coordinator: Entity<AppCoordinator>,
         section: Section,
         window: &mut Window,
@@ -356,6 +371,15 @@ impl SettingsWindow {
             input.set_placeholder("Username", cx);
             input
         });
+        let custom_player = cx.new(|cx| {
+            let mut input = TextInput::new(window, cx);
+            input.set_label("Custom player path", cx);
+            input.set_placeholder("Absolute path to a player executable", cx);
+            if let PlayerChoice::Custom(path) = &settings.player {
+                input.set_text(path.to_string_lossy(), cx);
+            }
+            input
+        });
         let subscriptions = vec![
             cx.subscribe(&coordinator, |this, _, event, cx| {
                 if let CoordinatorEvent::App(event) = event {
@@ -389,6 +413,11 @@ impl SettingsWindow {
                     this.submit_secret(cx);
                 }
             }),
+            cx.subscribe(&custom_player, |this, _, event, cx| {
+                if matches!(event, TextInputEvent::Submitted) {
+                    this.apply_custom_player(cx);
+                }
+            }),
             theme::observe_appearance(window),
         ];
         let settings_loaded = coordinator.read(cx).settings.is_some();
@@ -407,6 +436,9 @@ impl SettingsWindow {
             limit,
             secret,
             secret_user,
+            custom_player,
+            players: playback::PlayerScan::default(),
+            player_scan_task: None,
             os_note: None,
             language_add: None,
             language_add_for: None,
@@ -463,6 +495,11 @@ impl SettingsWindow {
                         cx,
                     )
                 });
+                if let PlayerChoice::Custom(path) = &self.settings.player {
+                    let path = path.to_string_lossy().into_owned();
+                    self.custom_player
+                        .update(cx, |input, cx| input.set_text(path, cx));
+                }
             }
             self.indexer
                 .update(cx, |select, cx| select.set_value(self.settings.indexer, cx));
@@ -704,8 +741,20 @@ impl SettingsWindow {
         cx: &mut Context<Self>,
     ) -> Self {
         bind_keys(cx);
-        let mut view = Self::new(coordinator, section, window, cx);
+        let mut view = Self::build(coordinator, section, window, cx);
         view.fixture = true;
+        // Deterministic discovery; fixtures never probe the filesystem.
+        let generation = view.players.begin();
+        view.players.finish(
+            generation,
+            crate::player::PlayerDiscovery {
+                mpv: Some(crate::player::Discovered {
+                    path: "/usr/bin/mpv".into(),
+                    source: crate::player::DiscoverySource::Path,
+                }),
+                vlc: None,
+            },
+        );
         view.status.insert(Account::Tmdb, AccountStatus::Saved);
         view.status
             .insert(Account::RealDebrid, AccountStatus::Verified);

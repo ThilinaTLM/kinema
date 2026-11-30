@@ -166,14 +166,37 @@ kept pack and the neighbour state below.
 
 External mpv and VLC are explicit choices, launched with **argument lists**
 (custom paths must be absolute executables, never shell commands). Without a
-custom path, Kinema looks up `mpv`/`vlc` on the absolute entries of `PATH`, then
-in fixed standard install locations: `/Applications` and `~/Applications`
-bundles plus Homebrew and MacPorts `bin` directories on macOS, and
-`ProgramFiles`, `ProgramFiles(x86)` and `LOCALAPPDATA` roots on Windows. The
-first existing executable file wins; relative roots are never candidates. Kinema never
-kills them and never infers their state from traffic. Launching one counts as
-"launch requested", never as "playing". On quit, Kinema's server stops and the
-external player loses its stream.
+custom path, Kinema looks up `mpv`/`vlc` (`kinema-desktop` `player::discover_external`)
+in this order:
+
+1. the absolute entries of `PATH`;
+2. on Windows, the `App Paths` registry default value for `mpv.exe`/`vlc.exe`,
+   per-user (`HKCU`) then machine (`HKLM`), with surrounding quotes stripped and
+   never environment-expanded (values containing `%` are skipped);
+3. fixed standard install locations: `/Applications` and `~/Applications`
+   bundles plus Homebrew and MacPorts `bin` directories on macOS, and
+   `ProgramFiles`, `ProgramFiles(x86)` and `LOCALAPPDATA` roots on Windows.
+
+**MUST:** discovery never executes a candidate; it only reads file metadata.
+Relative entries (including empty and `.` `PATH` entries, which mean the current
+directory) are never candidates, on Windows only `.exe`/`.com` are, and the
+first existing executable file wins. Settings and launch use the same lookup;
+launch looks it up again each time, so an install or uninstall is picked up.
+
+**Settings → Playback → External players** shows, for mpv and VLC, the absolute
+path found (and where: PATH, Windows App Paths, standard location) or
+"Not found". Discovery runs on the background executor when Settings opens and
+on **Rescan**, never during render; each scan has a generation and only the
+latest one is applied. **Use this path** pins the found executable as the custom
+player; a typed custom path follows the same custom-path rules. Discovered and
+custom paths are never logged.
+
+The registry lookup is compile-checked only (Windows CI); native Windows and
+macOS discovery are unqualified.
+
+Kinema never kills external players and never infers their state from traffic.
+Launching one counts as "launch requested", never as "playing". On quit,
+Kinema's server stops and the external player loses its stream.
 
 ## Player chrome and input
 
