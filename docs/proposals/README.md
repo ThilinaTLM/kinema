@@ -162,8 +162,8 @@ design. Remove an item once it ships and its rules are in `architecture/`.
 - [ ] Hands-on testing on Windows and macOS (embedded playback,
   notifications, keyring, packaging):
   [cross-platform qualification](cross-platform-qualification.md)
-- [ ] Windows installer, macOS distribution, Linux AppImage, and a release
-  pipeline triggered by tags: [desktop releases](desktop-releases.md)
+- [ ] Windows installer, macOS distribution and a Linux AppImage in the
+  tag-triggered release workflow: [desktop releases](desktop-releases.md)
 - [ ] Investigate Android and iOS (UI framework, embedded playback, touch
   layouts). This is investigation only, with no support claim until it is
   validated on real devices: [mobile platforms](mobile-platforms.md)

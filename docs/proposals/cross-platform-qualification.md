@@ -27,13 +27,10 @@ Known gaps:
 
 ## Recommendation
 
-1. **A per-OS runbook** that someone follows by hand and records results for:
-   launch, browse, credentials, playback (1080p H.264/HEVC/AV1), seek into
-   missing bytes, close and quit, tray, media keys, sleep inhibition, Unicode
-   paths and cache loss.
-2. **Fix the known gaps** that the runbook exposes, such as a Windows directory
-   sync replacement and activation behavior.
-3. **Later:** scheduled native workflows on self-hosted GPU runners.
+1. **Fix the known gaps** that the
+   [qualification runbook](../architecture/qualification-runbook.md) exposes,
+   such as a Windows directory sync replacement and activation behavior.
+2. **Later:** scheduled native workflows on self-hosted GPU runners.
 
 ## Open questions
 

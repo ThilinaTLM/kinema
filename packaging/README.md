@@ -1,8 +1,9 @@
 # Desktop integration assets
 
 `packaging/` owns integration source files and offline generation tooling; brand
-artwork lives in `crates/kinema-desktop/assets/brand/`. These are not a release
-packaging pipeline. The application ID is **dev.tlmtech.kinema**; Cargo's actual
+artwork lives in `crates/kinema-desktop/assets/brand/`. The only release
+artifact is the Linux tarball built by `linux/make-tarball.sh` (see
+[releases](../docs/architecture/development.md#releases)). The application ID is **dev.tlmtech.kinema**; Cargo's actual
 application executable is **kinema-desktop** (the implicit `src/main.rs` binary).
 The separate `ui-probe` executable is not installed.
 See the [platform status](../docs/architecture/development.md#platform-status)
@@ -41,6 +42,11 @@ generated with librsvg 2.63.4 and Pillow 13.0.0.
 
 ## Linux staging
 
+`linux/make-tarball.sh VERSION BINARY OUT_DIR` stages the table below under a
+relative `bin/` + `share/` prefix (plus `LICENSE`, `NOTICE` and a `README.txt`)
+and writes `kinema-VERSION-linux-x86_64.tar.gz` and `SHA256SUMS`. It never
+bundles libmpv or FFmpeg.
+
 Build with `cargo build -p kinema-desktop --release --locked`. For a system prefix
 `/usr`, stage these paths in the package root (do not install to the host as part
 of tests):
@@ -76,8 +82,8 @@ appstreamcli validate --no-net packaging/linux/dev.tlmtech.kinema.metainfo.xml
 ```
 
 AppStream intentionally omits historical Qt/KDE release records and screenshots;
-new Rust release history and accepted screenshots must be supplied when a real
-release pipeline is chosen. Validation is not proof of store acceptance.
+new Rust release history and accepted screenshots must be supplied before
+store or AppImage/Flatpak distribution. Validation is not proof of store acceptance.
 
 ## Windows and macOS limits
 

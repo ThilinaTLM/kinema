@@ -30,6 +30,13 @@ jobs:
       - run: node --test scripts/ui-probe/pixels.test.cjs
       - run: desktop-file-validate packaging/linux/dev.tlmtech.kinema.desktop
       - run: appstreamcli validate --no-net packaging/linux/dev.tlmtech.kinema.metainfo.xml
+      # Releases only run on tags; exercise the tarball layout here with a stub binary.
+      - name: Check release tarball packaging
+        run: |
+          stub="$RUNNER_TEMP/kinema-desktop"
+          printf '#!/bin/sh\n' > "$stub" && chmod +x "$stub"
+          packaging/linux/make-tarball.sh 0.0.0-ci "$stub" "$RUNNER_TEMP/dist"
+          cd "$RUNNER_TEMP/dist" && sha256sum -c SHA256SUMS && tar -tzf kinema-0.0.0-ci-linux-x86_64.tar.gz
 
   fmt:
     name: Formatting
