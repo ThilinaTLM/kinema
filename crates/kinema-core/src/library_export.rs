@@ -213,14 +213,7 @@ impl LibraryExport {
             {
                 continue;
             }
-            let mut ids = ExportIds::default();
-            for identifier in source.identifiers.into_iter().filter(|id| id.valid()) {
-                match identifier.namespace.as_str() {
-                    "imdb" => ids.imdb = Some(identifier.external_id),
-                    "tmdb" => ids.tmdb = Some(identifier.external_id),
-                    _ => {}
-                }
-            }
+            let ids = pick_ids(source.identifiers);
             if !ids.is_valid() {
                 skipped.titles += 1;
                 skipped.episodes += episodes.len() as u64;
@@ -286,6 +279,33 @@ impl LibraryExport {
         }
         Ok(document)
     }
+}
+
+/// One ID per namespace, independent of input order: storage allows one per
+/// title and namespace, but if several arrive the smallest (IMDb by text,
+/// TMDB numerically) wins, so the document stays deterministic.
+fn pick_ids(identifiers: Vec<ExternalIdentifier>) -> ExportIds {
+    let mut ids = ExportIds::default();
+    for identifier in identifiers.into_iter().filter(ExternalIdentifier::valid) {
+        let ExternalIdentifier {
+            namespace,
+            external_id,
+        } = identifier;
+        match namespace.as_str() {
+            "imdb" if ids.imdb.as_ref().is_none_or(|kept| external_id < *kept) => {
+                ids.imdb = Some(external_id);
+            }
+            "tmdb"
+                if ids.tmdb.as_ref().is_none_or(|kept| {
+                    external_id.parse::<u64>().ok() < kept.parse::<u64>().ok()
+                }) =>
+            {
+                ids.tmdb = Some(external_id);
+            }
+            _ => {}
+        }
+    }
+    ids
 }
 
 /// Suggested file name for an export made at `now_ms`, e.g.

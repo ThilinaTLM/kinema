@@ -1109,10 +1109,10 @@ impl AppCoordinator {
         let changed = !events.is_empty();
         let mut invalidate = false;
         for event in events {
-            if self.apply_export_event(&event, cx)
-                || self.apply_playback_event(&event, cx)
-                || self.apply_flow_event(&event, cx)
-            {
+            let Some(event) = self.apply_export_event(event, cx) else {
+                continue;
+            };
+            if self.apply_playback_event(&event, cx) || self.apply_flow_event(&event, cx) {
                 continue;
             }
             invalidate |= self.apply_personal_event(event);

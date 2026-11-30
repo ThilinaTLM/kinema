@@ -267,3 +267,48 @@ fn stream_memory_writes_are_queued_in_order_and_saturation_is_explicit() {
         assert_eq!(actual.request_id, id as u64);
     }
 }
+
+struct PanickingBackend;
+impl Backend for PanickingBackend {
+    fn read(&mut self, _: &SearchQuery) -> Result<Option<Snapshot>, String> {
+        Ok(None)
+    }
+    fn refresh(&mut self, _: &SearchQuery) -> Result<Snapshot, String> {
+        Err("not used".into())
+    }
+    fn local_work(&mut self, _: &LibraryOperation) -> Result<LibraryResult, String> {
+        panic!("synthetic local panic")
+    }
+}
+#[test]
+fn backend_panic_acknowledges_the_running_and_every_queued_request() {
+    let (release, gate) = std::sync::mpsc::channel::<()>();
+    let worker = CatalogWorker::spawn(move || {
+        // Hold the first request until both are accepted.
+        gate.recv().map_err(|_| "gate".to_owned())?;
+        Ok(PanickingBackend)
+    })
+    .unwrap();
+    for id in [1, 2] {
+        let export = LocalRequest {
+            request_id: id,
+            generation: id,
+            operation: LibraryOperation::Export,
+        };
+        assert_eq!(worker.submit_local(export), LocalSubmit::Queued);
+    }
+    release.send(()).unwrap();
+    let events = [wait(&worker), wait(&worker)];
+    assert_eq!(events.each_ref().map(|e| e.request.request_id), [1, 2]);
+    assert!(events.iter().all(|e| wait_err(e).contains("stopped")));
+    let until = Instant::now() + Duration::from_secs(3);
+    while !worker.is_finished_for_test() {
+        assert!(Instant::now() < until, "worker kept running after panic");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(worker.poll_local().is_none());
+    assert_eq!(worker.submit_local(request(3, true)), LocalSubmit::Closed);
+}
+fn wait_err(event: &LocalEvent) -> String {
+    event.result.clone().err().unwrap_or_default()
+}

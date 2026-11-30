@@ -46,7 +46,7 @@ pub(super) fn export(
         );
     }
     let mut stmt = tx.prepare(&format!(
-        "{PERSONAL_TITLES} SELECT i.title_id,i.namespace,i.external_id FROM title_identifiers i JOIN personal ON personal.id=i.title_id ORDER BY i.namespace"
+        "{PERSONAL_TITLES} SELECT i.title_id,i.namespace,i.external_id FROM title_identifiers i JOIN personal ON personal.id=i.title_id ORDER BY i.title_id,i.namespace,i.media_kind,i.external_id"
     ))?;
     for row in stmt.query_map([], |r| {
         Ok((

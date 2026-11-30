@@ -77,7 +77,10 @@ subsystems:
   lanes) are served round-robin. Each slot holds at most one
   queued request.
 - **Local (personal) work** uses a separate bounded FIFO queue. It is never
-  coalesced and never cancelled by navigation.
+  coalesced and never cancelled by navigation. Every accepted request gets exactly one
+  acknowledgement: on normal shutdown the queue is drained and run; if local
+  work panics, that request and everything still queued are acknowledged as
+  failed before the worker stops, so no caller waits forever.
 - The event mailbox is bounded (two events per slot). Screens still check
   generations.
 - Dropping the worker closes its mailbox and cancels queued work without joining

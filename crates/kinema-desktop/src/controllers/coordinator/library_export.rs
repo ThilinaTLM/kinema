@@ -96,47 +96,47 @@ impl AppCoordinator {
         }
     }
 
-    /// Consumes the export snapshot result; returns false for other requests.
+    /// Consumes the export snapshot result, taking ownership of the document
+    /// (no copy on the UI thread). Returns other requests' events unchanged.
     pub(super) fn apply_export_event(
         &mut self,
-        event: &LocalEvent,
+        event: LocalEvent,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Option<LocalEvent> {
+        let id = event.request.request_id;
         if self
             .library_export
             .request
             .as_ref()
-            .is_none_or(|(id, _)| *id != event.request.request_id)
+            .is_none_or(|(current, _)| *current != id)
         {
-            return event.request.request_id & EXPORT_NAMESPACE == EXPORT_NAMESPACE;
+            // A superseded export's result is consumed; anything else passes on.
+            return (id & EXPORT_NAMESPACE != EXPORT_NAMESPACE).then_some(event);
         }
-        let Some((_, path)) = self.library_export.request.take() else {
-            return true;
-        };
-        let document = match &event.result {
-            Ok(LibraryResult::Export(document)) => document.clone(),
+        let (_, path) = self.library_export.request.take()?;
+        let document = match event.result {
+            Ok(LibraryResult::Export(document)) => document,
             Ok(_) => {
                 self.finish_export(
                     ExportStatus::Failed("Unexpected catalog result.".into()),
                     cx,
                 );
-                return true;
+                return None;
             }
             Err(error) => {
-                self.finish_export(ExportStatus::Failed(error.clone()), cx);
-                return true;
+                self.finish_export(ExportStatus::Failed(error), cx);
+                return None;
             }
         };
-        let generation = event.request.generation;
         let write = cx.background_executor().spawn(async move {
             crate::library_export::write(&path, &document).map(|()| document.summary())
         });
+        // No generation check on completion: `export_library` refuses to start
+        // while the status is Running, and only this completion ends Running,
+        // so the finishing write is always the current export.
         self.library_export.write = Some(cx.spawn(async move |this, cx| {
             let result = write.await;
             let _ = this.update(cx, |this, cx| {
-                if this.library_export.generation != generation {
-                    return;
-                }
                 this.finish_export(
                     match result {
                         Ok(summary) => ExportStatus::Done(summary_message(summary)),
@@ -146,7 +146,7 @@ impl AppCoordinator {
                 );
             });
         }));
-        true
+        None
     }
 
     fn finish_export(&mut self, status: ExportStatus, cx: &mut Context<Self>) {
@@ -296,7 +296,7 @@ mod tests {
                 c.export_library(dir.path().join("other.json"), cx);
                 assert_eq!(c.library_export.generation, 1);
                 let result = Ok(LibraryResult::Export(Box::new(document())));
-                assert!(c.apply_export_event(&event(id, 1, result), cx));
+                assert!(c.apply_export_event(event(id, 1, result), cx).is_none());
                 assert!(c.library_export_running());
             });
             cx.run_until_parked();
@@ -322,14 +322,17 @@ mod tests {
             let c = cx.new(|cx| AppCoordinator::fixture(vec![], None, cx));
             c.update(&mut cx, |c, cx| {
                 let id = queued(c, 1, dir.path().join("a.json"));
-                assert!(c.apply_export_event(&event(id, 1, Err("Storage failed.".into())), cx));
+                assert!(
+                    c.apply_export_event(event(id, 1, Err("Storage failed.".into())), cx)
+                        .is_none()
+                );
                 assert_eq!(
                     c.library_export_status(),
                     Some(&ExportStatus::Failed("Storage failed.".into()))
                 );
                 let id = queued(c, 2, dir.path().join("missing").join("a.json"));
                 let result = Ok(LibraryResult::Export(Box::new(document())));
-                assert!(c.apply_export_event(&event(id, 2, result), cx));
+                assert!(c.apply_export_event(event(id, 2, result), cx).is_none());
             });
             cx.run_until_parked();
             c.update(&mut cx, |c, _| {
@@ -351,11 +354,14 @@ mod tests {
                 queued(c, 3, dir.path().join("a.json"));
                 // An older export's result is consumed without touching state.
                 let stale = event(EXPORT_NAMESPACE | 2, 2, Err("late".into()));
-                assert!(c.apply_export_event(&stale, cx));
+                assert!(c.apply_export_event(stale, cx).is_none());
                 assert!(c.library_export_running());
                 // Personal, flow and playback request IDs are not export events.
                 for id in [7, (1 << 62) | 7, (1 << 63) | 7] {
-                    assert!(!c.apply_export_event(&event(id, 0, Err("other".into())), cx));
+                    assert!(
+                        c.apply_export_event(event(id, 0, Err("other".into())), cx)
+                            .is_some()
+                    );
                 }
                 assert!(c.library_export_running());
             });

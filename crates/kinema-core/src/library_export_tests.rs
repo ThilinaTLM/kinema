@@ -325,3 +325,24 @@ fn file_name_uses_the_utc_date() {
     );
     assert_eq!(export_file_name(-5), "kinema-library-1970-01-01.json");
 }
+
+#[test]
+fn several_ids_in_one_namespace_resolve_independently_of_order() -> TestResult {
+    let ids = vec![
+        id("tmdb", "1000"),
+        id("imdb", "tt0133093"),
+        id("tmdb", "99"),
+        id("imdb", "tt0111161"),
+    ];
+    let forward = LibraryExport::build(1, vec![movie(ids.clone())]);
+    let reversed = LibraryExport::build(1, vec![movie(ids.into_iter().rev().collect())]);
+    assert_eq!(forward.to_json()?, reversed.to_json()?);
+    assert_eq!(
+        forward.items[0].ids,
+        ExportIds {
+            imdb: Some("tt0111161".into()),
+            tmdb: Some("99".into())
+        }
+    );
+    Ok(())
+}

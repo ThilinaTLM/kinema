@@ -1528,3 +1528,40 @@ fn export_counts_episodes_of_unidentified_series_as_skipped() -> TestResult {
     assert_eq!(document.skipped.episodes, 2);
     Ok(())
 }
+
+#[test]
+fn export_identifiers_are_one_per_namespace_and_ordered() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let mut service = CatalogService::open(&dir.path().join("catalog"))?;
+    seed(&service)?;
+    // Insert TMDB before IMDb for a series that already has an IMDb ID, and a
+    // second movie, so row order differs from namespace order.
+    service.connection.execute_batch(
+        "INSERT INTO titles(id,kind,locale,updated_at) VALUES (5,'movie','en-US',1);
+         INSERT INTO metadata_fetches(id,title_id,provider,resource_key,locale,fetched_at,success_kind,completeness) VALUES(10003,2,'tmdb','title','en-US',1,'data','detail'),(10004,5,'tmdb','title','en-US',1,'data','detail');
+         INSERT INTO title_identifiers(namespace,media_kind,external_id,title_id,fetch_state_id,observed_at) VALUES('tmdb','movie','550',5,10004,1),('tmdb','series','1396',2,10003,1),('imdb','movie','tt0137523',5,10004,1);
+         INSERT INTO library_entries(title_id,added_at) VALUES (2,1),(5,2);",
+    )?;
+    // Storage holds at most one ID per title and namespace.
+    assert!(service.connection.execute(
+        "INSERT INTO title_identifiers(namespace,media_kind,external_id,title_id,fetch_state_id,observed_at) VALUES('imdb','series','tt7654321',2,10003,1)",
+        [],
+    ).is_err());
+    let document = export_document(&mut service)?;
+    let ids = document
+        .items
+        .iter()
+        .map(|i| (i.ids.imdb.as_deref(), i.ids.tmdb.as_deref()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        ids,
+        vec![
+            (Some("tt0137523"), Some("550")),
+            (Some("tt1234567"), Some("1396"))
+        ]
+    );
+    let mut again = export_document(&mut service)?;
+    again.exported_at = document.exported_at;
+    assert_eq!(again.to_json()?, document.to_json()?);
+    Ok(())
+}
