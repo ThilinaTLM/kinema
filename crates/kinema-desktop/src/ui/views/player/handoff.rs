@@ -23,6 +23,8 @@ pub(super) fn handoff_message(handoff: Handoff) -> Option<&'static str> {
         Handoff::NoPlayer => {
             "No external player was found. Install mpv or VLC, or choose a player in Settings → Playback, then try again."
         }
+        Handoff::Busy => "Too many media sessions are open. Close another player, then try again.",
+        Handoff::Ended => "This media is no longer open. Close this window and play it again.",
         Handoff::Failed => "The external player could not be started. Try again.",
     })
 }
@@ -32,23 +34,24 @@ pub(super) fn handoff_message(handoff: Handoff) -> Option<&'static str> {
 pub(super) fn handoff_button(handoff: Handoff) -> Option<&'static str> {
     match handoff {
         Handoff::Offered | Handoff::Opening => Some("Open in external player"),
-        Handoff::NoPlayer | Handoff::Failed => Some("Try again"),
-        Handoff::Hidden | Handoff::Opened => None,
+        Handoff::NoPlayer | Handoff::Busy | Handoff::Failed => Some("Try again"),
+        Handoff::Hidden | Handoff::Opened | Handoff::Ended => None,
     }
 }
 
 impl PlayerWindow {
     /// Decides once, when the window first fails, whether it offers the
     /// handoff. Only then does it keep its lease; otherwise it releases it now.
+    /// Called again if the handoff later ends (the media is gone): the
+    /// decision is not re-made, and the lease is then released.
     pub(super) fn settle_failure_lease(&mut self, cx: &mut Context<Self>) {
-        if self.handoff.keeps_lease() {
-            return;
+        if self.handoff == Handoff::Hidden {
+            let reason = failure_reason(&self.state, self.failure_reason);
+            self.handoff = Handoff::after_failure(
+                embedded_failure(reason),
+                self.mode == PlayerChoice::Embedded && self.lease.is_some(),
+            );
         }
-        let reason = failure_reason(&self.state, self.failure_reason);
-        self.handoff = Handoff::after_failure(
-            embedded_failure(reason),
-            self.mode == PlayerChoice::Embedded && self.lease.is_some(),
-        );
         if !self.handoff.keeps_lease()
             && let Some((session, generation)) = self.lease.take()
         {
@@ -164,9 +167,16 @@ mod tests {
             Handoff::Opening,
             Handoff::Opened,
             Handoff::NoPlayer,
+            Handoff::Busy,
+            Handoff::Ended,
             Handoff::Failed,
         ] {
             assert!(handoff_message(state).is_some(), "{state:?}");
+            assert_eq!(
+                handoff_button(state).is_some(),
+                state.can_request() || state == Handoff::Opening,
+                "{state:?}"
+            );
         }
         assert_eq!(handoff_button(Handoff::Opened), None);
         assert_eq!(handoff_button(Handoff::NoPlayer), Some("Try again"));
@@ -302,6 +312,39 @@ mod window_tests {
         assert_eq!(released.len(), 1);
         assert!(matches!(&released[0].action, AppAction::ReleaseSession(id) if id == LEASE));
         assert!(cx.update(|cx| !cx.global::<PlayerWindows>().entries.contains_key(LEASE)));
+    }
+
+    #[test]
+    fn ended_handoff_releases_the_window_lease_and_is_not_re_offered() {
+        let (mut cx, coordinator, window) = failed_window(PlaybackFailure::HdrUnsupported);
+        window
+            .update(&mut cx, |view, _, cx| view.request_handoff(cx))
+            .unwrap_or_else(|_| panic!("window gone"));
+        let sent = requests(&mut cx, &coordinator);
+        coordinator.update(&mut cx, |c, cx| {
+            c.fixture_apply_app(
+                AppEvent {
+                    generation: sent[0].generation,
+                    outcome: AppOutcome::ExternalHandoffFailed {
+                        from: LEASE.into(),
+                        error: HandoffError::Ended,
+                    },
+                },
+                cx,
+            )
+        });
+        window
+            .update(&mut cx, |view, window, cx| view.sample(window, cx))
+            .unwrap_or_else(|_| panic!("window gone"));
+        cx.run_until_parked();
+        let (handoff, lease) = window
+            .update(&mut cx, |view, _, _| (view.handoff, view.lease.clone()))
+            .unwrap_or_else(|_| panic!("window gone"));
+        assert_eq!(handoff, Handoff::Ended);
+        assert!(lease.is_none());
+        let released = requests(&mut cx, &coordinator);
+        assert_eq!(released.len(), 1);
+        assert!(matches!(&released[0].action, AppAction::ReleaseSession(id) if id == LEASE));
     }
 
     #[test]

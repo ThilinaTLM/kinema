@@ -103,10 +103,15 @@ window's failure panel (`kinema_core::external_handoff`, window side in
   closing the window releases it as usual. Failures that do not offer the
   action release the lease at once, as before.
 - **States:** offered, opening, opened, *no player* ("No external player was
-  found…" with **Open Settings** to Settings → Playback, and **Try again**) and
-  *failed* (another launch error; **Try again**). A launch failure releases the
-  new lease and leaves the window's lease alone. "Opened" means launch
-  requested, never playing.
+  found…" with **Open Settings** to Settings → Playback, and **Try again**),
+  *busy* (the media session cap; close another player and **Try again**),
+  *ended* (the window's media is no longer open; final, and the window then
+  releases its lease) and *failed* (another launch or storage error; **Try
+  again**). "Opened" means launch requested, never playing.
+- **Cancellation and cleanup.** The worker checks cancellation after sharing
+  and before each launch attempt. Every exit that starts nothing (cancel, no
+  player, launch error) releases the new lease exactly once and records no
+  session; the window's lease is never touched by the worker.
 - A failure of the incoming episode during a [swap](#episode-swap-same-window)
   rolls back and never offers the action.
 - **Unverified:** exercised by pure tests and worker tests with a fake launcher

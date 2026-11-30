@@ -1188,7 +1188,6 @@ impl Application {
     /// session's media. The embedded lease stays with its window, which
     /// releases it once; only an explicit user request gets here.
     fn open_externally(&mut self, from: String, cancel: &AtomicBool) -> Result<AppOutcome, String> {
-        use kinema_core::external_handoff::HandoffError;
         let record = self
             .sessions
             .iter()
@@ -1201,12 +1200,38 @@ impl Application {
         check(cancel)?;
         let choices = player::handoff_choices(&self.settings()?.player);
         check(cancel)?;
-        let failed = |from: String, error| Ok(AppOutcome::ExternalHandoffFailed { from, error });
-        let Ok(session) = self.media()?.share(&from) else {
-            return failed(from, HandoffError::Failed);
+        let session = match self.media()?.share(&from) {
+            Ok(session) => session,
+            Err(error) => {
+                return Ok(AppOutcome::ExternalHandoffFailed {
+                    from,
+                    error: share_error(&error),
+                });
+            }
         };
+        self.launch_shared(from, session, file_name, remote, choices, cancel)
+    }
+    /// Tries `choices` in order on the shared lease `session`. Every exit that
+    /// starts nothing (cancel, no player, launch error) releases that lease
+    /// exactly once; the window's own lease is never touched here.
+    fn launch_shared(
+        &mut self,
+        from: String,
+        session: PlaybackSession,
+        file_name: String,
+        remote: bool,
+        choices: Vec<player::PlayerChoice>,
+        cancel: &AtomicBool,
+    ) -> Result<AppOutcome, String> {
+        use kinema_core::external_handoff::HandoffError;
         let mut launched = Err(HandoffError::NoPlayer);
+        let mut canceled = Ok(());
         for choice in choices {
+            // A canceled handoff must not spawn a player or record a session.
+            canceled = check(cancel);
+            if canceled.is_err() {
+                break;
+            }
             match (self.io.launch)(&choice, &session.url) {
                 Ok(child) => {
                     launched = Ok((choice, child));
@@ -1220,13 +1245,20 @@ impl Application {
                 }
             }
         }
+        let release = |app: &Self| {
+            if let Some(media) = &app.media {
+                let _ = media.release(&session.id);
+            }
+        };
+        if let Err(message) = canceled {
+            release(self);
+            return Err(message);
+        }
         let (choice, child) = match launched {
             Ok(launched) => launched,
             Err(error) => {
-                if let Some(media) = &self.media {
-                    let _ = media.release(&session.id);
-                }
-                return failed(from, error);
+                release(self);
+                return Ok(AppOutcome::ExternalHandoffFailed { from, error });
             }
         };
         if let Some(child) = child {
@@ -1529,6 +1561,17 @@ fn media_message(error: &MediaError) -> String {
 }
 fn budget(bytes: u64) -> Result<CacheBudget, String> {
     CacheBudget::new(bytes).ok_or_else(|| "Media limit must be greater than zero".into())
+}
+/// Why sharing the embedded lease failed, in terms the failure panel can act on.
+fn share_error(error: &MediaError) -> kinema_core::external_handoff::HandoffError {
+    use kinema_core::external_handoff::HandoffError;
+    match error {
+        // The session cap: closing another player frees a slot.
+        MediaError::Busy => HandoffError::Busy,
+        // The window's lease (or the media service) is already gone.
+        MediaError::Canceled => HandoffError::Ended,
+        _ => HandoffError::Failed,
+    }
 }
 fn check(cancel: &AtomicBool) -> Result<(), String> {
     if cancel.load(Ordering::Acquire) {

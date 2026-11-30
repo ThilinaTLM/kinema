@@ -554,3 +554,161 @@ fn handoff_of_an_unknown_session_fails_without_launching() {
             .is_empty()
     );
 }
+
+#[test]
+fn canceled_handoff_after_share_releases_the_new_lease_and_launches_nothing()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let (mut app, launches) = handoff_app(root.path(), player::PlayerChoice::Embedded, |_| Ok(()));
+    let embedded = embedded_session(&mut app, root.path())?;
+    let shared = app.media()?.share(&embedded.id)?;
+    let cancel = AtomicBool::new(true);
+    let result = app.launch_shared(
+        embedded.id.clone(),
+        shared.clone(),
+        "hdr film.mkv".into(),
+        false,
+        player::handoff_choices(&player::PlayerChoice::Embedded),
+        &cancel,
+    );
+    assert_eq!(result.err().as_deref(), Some("Operation canceled"));
+    assert!(
+        launches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty()
+    );
+    assert_eq!(app.sessions.len(), 1, "no session is recorded");
+    assert_eq!(
+        app.media()?.session(&shared.id).err(),
+        Some(MediaError::Canceled)
+    );
+    assert_eq!(app.media()?.session(&embedded.id)?.url, embedded.url);
+    Ok(())
+}
+
+#[test]
+fn cancel_between_launch_attempts_stops_before_the_next_player()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = cancel.clone();
+    let launches = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorded = launches.clone();
+    let (mut app, _) = handoff_app(root.path(), player::PlayerChoice::Embedded, |_| Ok(()));
+    app.io.launch = Box::new(move |choice, _| {
+        recorded
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(choice.clone());
+        // The user cancels while mpv is being looked up; mpv is missing.
+        flag.store(true, Ordering::Release);
+        Err(player::PlayerError::NotFound)
+    });
+    let embedded = embedded_session(&mut app, root.path())?;
+    let result = app.execute(
+        AppCommand {
+            generation: 2,
+            action: AppAction::OpenExternally {
+                session_id: embedded.id.clone(),
+            },
+        },
+        cancel,
+        Arc::new(AtomicBool::new(false)),
+    );
+    assert!(result.is_err());
+    assert_eq!(
+        *launches.lock().unwrap_or_else(|e| e.into_inner()),
+        vec![player::PlayerChoice::Mpv],
+        "VLC is never tried after the cancel"
+    );
+    assert_eq!(app.sessions.len(), 1);
+    let updates = app.media()?.session_updates();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].id, embedded.id);
+    Ok(())
+}
+
+#[test]
+fn handoff_at_the_session_cap_reports_busy_and_launches_nothing()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let (mut app, launches) = handoff_app(root.path(), player::PlayerChoice::Mpv, |_| Ok(()));
+    app.settings.as_mut().ok_or("settings")?.player = player::PlayerChoice::Embedded;
+    let embedded = embedded_session(&mut app, root.path())?;
+    app.settings.as_mut().ok_or("settings")?.player = player::PlayerChoice::Mpv;
+    let file = root.path().join("filler.mkv");
+    std::fs::write(&file, b"fixture")?;
+    let mut fillers = 0;
+    while app.media()?.register_local(&file).is_ok() {
+        fillers += 1;
+        assert!(fillers < 1000, "the media service has a session cap");
+    }
+    let count = app.media()?.session_updates().len();
+    let outcome = run(
+        &mut app,
+        2,
+        AppAction::OpenExternally {
+            session_id: embedded.id.clone(),
+        },
+    )?;
+    assert!(matches!(
+        outcome,
+        AppOutcome::ExternalHandoffFailed {
+            error: kinema_core::external_handoff::HandoffError::Busy,
+            ..
+        }
+    ));
+    assert!(
+        launches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty()
+    );
+    assert_eq!(app.media()?.session_updates().len(), count);
+    Ok(())
+}
+
+#[test]
+fn handoff_of_a_released_window_lease_reports_ended() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let (mut app, launches) = handoff_app(root.path(), player::PlayerChoice::Embedded, |_| Ok(()));
+    let embedded = embedded_session(&mut app, root.path())?;
+    // The lease is gone from the media service while the record still exists.
+    app.media()?.release(&embedded.id)?;
+    let outcome = run(
+        &mut app,
+        2,
+        AppAction::OpenExternally {
+            session_id: embedded.id,
+        },
+    )?;
+    assert!(matches!(
+        outcome,
+        AppOutcome::ExternalHandoffFailed {
+            error: kinema_core::external_handoff::HandoffError::Ended,
+            ..
+        }
+    ));
+    assert!(
+        launches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[test]
+fn share_errors_map_to_what_the_panel_can_act_on() {
+    use kinema_core::external_handoff::HandoffError;
+    assert_eq!(share_error(&MediaError::Busy), HandoffError::Busy);
+    assert_eq!(share_error(&MediaError::Canceled), HandoffError::Ended);
+    for error in [
+        MediaError::Storage,
+        MediaError::CacheFull,
+        MediaError::Upstream,
+    ] {
+        assert_eq!(share_error(&error), HandoffError::Failed);
+    }
+}

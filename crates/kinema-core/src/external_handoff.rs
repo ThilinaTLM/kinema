@@ -53,7 +53,12 @@ pub enum HandoffError {
     /// None of the players tried exists (or the custom path is not a usable
     /// executable). The user can install one or choose one in Settings.
     NoPlayer,
-    /// A player exists but could not be started, or the media is gone.
+    /// Too many media sessions are open to share this one. Closing another
+    /// player frees a slot, so the user may try again.
+    Busy,
+    /// The media this window played is no longer open; nothing can be shared.
+    Ended,
+    /// A player exists but could not be started, or the media service failed.
     Failed,
 }
 
@@ -72,6 +77,10 @@ pub enum Handoff {
     Opened,
     /// No external player was found. Say so and point to Settings.
     NoPlayer,
+    /// Too many media sessions are open. The user may close one and retry.
+    Busy,
+    /// The media is gone. Final: there is nothing left to hand off.
+    Ended,
     /// The launch failed for another reason. The user may try again.
     Failed,
 }
@@ -92,12 +101,15 @@ impl Handoff {
     /// so the external player can share the media. Closing the window still
     /// releases it.
     pub fn keeps_lease(self) -> bool {
-        !matches!(self, Self::Hidden)
+        !matches!(self, Self::Hidden | Self::Ended)
     }
 
     /// Whether the action button is shown and enabled.
     pub fn can_request(self) -> bool {
-        matches!(self, Self::Offered | Self::NoPlayer | Self::Failed)
+        matches!(
+            self,
+            Self::Offered | Self::NoPlayer | Self::Busy | Self::Failed
+        )
     }
 
     /// Whether the panel should offer Settings (to choose or fix a player).
@@ -124,6 +136,8 @@ impl Handoff {
         *self = match result {
             Ok(()) => Self::Opened,
             Err(HandoffError::NoPlayer) => Self::NoPlayer,
+            Err(HandoffError::Busy) => Self::Busy,
+            Err(HandoffError::Ended) => Self::Ended,
             Err(HandoffError::Failed) => Self::Failed,
         };
     }
@@ -211,6 +225,22 @@ mod tests {
         assert_eq!(handoff, Handoff::Failed);
         assert!(!handoff.offers_settings());
         assert!(handoff.can_request());
+    }
+
+    #[test]
+    fn busy_can_retry_but_ended_is_final() {
+        let mut handoff = Handoff::Offered;
+        assert!(handoff.request());
+        handoff.finish(Err(HandoffError::Busy));
+        assert_eq!(handoff, Handoff::Busy);
+        assert!(handoff.keeps_lease());
+        assert!(!handoff.offers_settings());
+        assert!(handoff.request(), "closing another player frees a slot");
+        handoff.finish(Err(HandoffError::Ended));
+        assert_eq!(handoff, Handoff::Ended);
+        assert!(!handoff.keeps_lease());
+        assert!(!handoff.can_request());
+        assert!(!handoff.request());
     }
 
     #[test]
