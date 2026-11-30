@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "revision": 2,
+  "overrides": {
+    "subagents": {
+      "developer-copy": {
+        "enabled": true
+      },
+      "developer": {
+        "enabled": false
+      }
+    }
+  },
+  "version": 2
+}
