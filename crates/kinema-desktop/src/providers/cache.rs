@@ -50,13 +50,15 @@ impl DebridCaches {
         self.lock().reset();
         tracing::debug!(category = "debrid_cache_reset", "Debrid caches cleared");
     }
-    fn scope(&self) -> AccountScope {
+    /// The current account scope. Read it **before** the credential a client
+    /// will use: see [`CachedDebrid::new`].
+    pub(crate) fn scope(&self) -> AccountScope {
         self.lock().scope()
     }
 }
 
-/// A client bound to one provider and the account scope current at creation.
-/// After a reset, its results are no longer cached or served.
+/// A client bound to one provider and one account scope. After a reset, its
+/// results are no longer cached or served.
 pub(crate) struct CachedDebrid {
     inner: Arc<dyn DebridApi>,
     provider: DebridKind,
@@ -64,13 +66,19 @@ pub(crate) struct CachedDebrid {
     caches: Arc<DebridCaches>,
 }
 impl CachedDebrid {
+    /// `scope` must be read from `caches` before the credential behind `inner`
+    /// was read. Credential writes reset the caches both before and after the
+    /// keyring write, so a scope read earlier than the token is never newer
+    /// than that token: at worst an old scope holds a new token, and its
+    /// results are then dropped rather than served to the new account.
     pub(crate) fn new(
         inner: Arc<dyn DebridApi>,
         provider: DebridKind,
+        scope: AccountScope,
         caches: Arc<DebridCaches>,
     ) -> Self {
         Self {
-            scope: caches.scope(),
+            scope,
             inner,
             provider,
             caches,
@@ -176,16 +184,27 @@ impl CachedDebrid {
             now,
         );
         let result = self.inner.resolve_file(&fresh, &file_id, cancel);
-        if matches!(result, Err(DebridError::FileNotFound | DebridError::Failed)) {
+        if result.as_ref().is_err_and(|e| ends_job(*e)) {
             self.drop_job(&fresh);
         }
         result
     }
     fn on_error(&self, error: DebridError) {
-        if error == DebridError::CredentialRejected {
-            self.caches.reset();
+        // A rejection seen by a client of an older scope says nothing about
+        // the credential now in effect; it must not clear the newer scope.
+        if error == DebridError::CredentialRejected
+            && self.caches.lock().reset_if_current(self.scope)
+        {
+            tracing::debug!(category = "debrid_cache_reset", "Debrid caches cleared");
         }
     }
+}
+/// Errors after which a cached job is no longer trusted. `DebridError` cannot
+/// tell a dead job from a failed link: `Failed` covers a Real-Debrid job in an
+/// error, dead or virus state and an AllDebrid link that failed to generate.
+/// Both drop the job; the next preparation adds the magnet again.
+fn ends_job(error: DebridError) -> bool {
+    matches!(error, DebridError::FileNotFound | DebridError::Failed)
 }
 impl DebridApi for CachedDebrid {
     fn prepare(
@@ -257,7 +276,7 @@ impl DebridApi for CachedDebrid {
             self.resolve_fresh(&prepared.source, file, cancel)
         } else {
             match self.inner.resolve_file(prepared, file_id, cancel) {
-                Err(DebridError::FileNotFound | DebridError::Failed) if self.drop_job(prepared) => {
+                Err(error) if ends_job(error) && self.drop_job(prepared) => {
                     self.resolve_fresh(&prepared.source, file, cancel)
                 }
                 result => result,
@@ -266,7 +285,7 @@ impl DebridApi for CachedDebrid {
         match &result {
             Ok(resolved) => self.store_url(resolved),
             Err(error) => {
-                if matches!(error, DebridError::FileNotFound | DebridError::Failed) {
+                if ends_job(*error) {
                     self.drop_job(prepared);
                 }
                 self.on_error(*error);
@@ -309,6 +328,8 @@ mod tests {
         fail_prepare: Mutex<Option<DebridError>>,
         expires_at: Mutex<Option<u64>>,
         provider: Mutex<Option<DebridKind>>,
+        /// Resets these caches while a preparation is in flight.
+        reset_during_prepare: Mutex<Option<Arc<DebridCaches>>>,
     }
     struct Fake(Arc<Script>);
     impl DebridApi for Fake {
@@ -318,6 +339,15 @@ mod tests {
             _: &AtomicBool,
         ) -> Result<PreparedTorrent, DebridError> {
             self.0.prepares.fetch_add(1, Ordering::Relaxed);
+            if let Some(caches) = self
+                .0
+                .reset_during_prepare
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take()
+            {
+                caches.reset();
+            }
             if let Some(error) = *self
                 .0
                 .fail_prepare
@@ -423,6 +453,7 @@ mod tests {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .unwrap_or(DebridKind::RealDebrid),
+                self.caches.scope(),
                 self.caches.clone(),
             )
         }
@@ -556,7 +587,8 @@ mod tests {
             .unwrap_or_else(|e| e.into_inner()) = None;
         client.resolve_file(&prepared, "1", &idle())?;
         assert_eq!(h.resolves().len(), 2);
-        // A transient failure keeps the job; only a dead job is dropped.
+        // A transient failure keeps the job; only `FileNotFound` or `Failed`
+        // drop it (see `ends_job`).
         assert_eq!(h.prepares(), 2);
         Ok(())
     }
@@ -587,6 +619,52 @@ mod tests {
         };
         assert!(fresh.prepare(&other, &idle()).is_err());
         assert!(h.caches.lock().torrents.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn stale_scope_results_landing_after_reset_stay_invisible() -> Result<(), DebridError> {
+        let h = Harness::new();
+        let stale = h.client();
+        // The credential changes while this preparation waits on the provider.
+        *h.script
+            .reset_during_prepare
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(h.caches.clone());
+        let prepared = stale.prepare(&source(), &idle())?;
+        assert!(h.caches.lock().torrents.is_empty(), "late insert dropped");
+        let fresh = h.client();
+        fresh.prepare(&source(), &idle())?;
+        assert_eq!(h.prepares(), 2, "the new scope prepares again");
+        // A resolve by the stale client is not visible to the new scope either.
+        stale.resolve_file(&prepared, "1", &idle())?;
+        assert!(h.caches.lock().urls.is_empty());
+        fresh.resolve_file(&prepared, "1", &idle())?;
+        assert_eq!(h.resolves().len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn stale_scope_rejection_does_not_clear_the_new_scope() -> Result<(), DebridError> {
+        let h = Harness::new();
+        let stale = h.client();
+        h.caches.reset();
+        let fresh = h.client();
+        fresh.prepare(&source(), &idle())?;
+        *h.script
+            .fail_prepare
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(DebridError::CredentialRejected);
+        let other = TorrentSource {
+            hash: hash('b'),
+            ..source()
+        };
+        assert_eq!(
+            stale.prepare(&other, &idle()),
+            Err(DebridError::CredentialRejected)
+        );
+        assert_eq!(h.caches.lock().torrents.len(), 1);
+        assert_eq!(h.caches.scope(), fresh.scope);
         Ok(())
     }
 

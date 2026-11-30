@@ -118,9 +118,11 @@ list) and resolved URLs. The policy is pure, in `kinema_core::debrid_cache`.
   torrent; hash, path and size for a URL). The scope is a local epoch, never a
   token or a token hash.
 - **MUST: clear on credential change.** Saving or deleting any debrid
-  credential, an account rotation (`Application::invalidate`) and a
-  `CredentialRejected` reset the caches and start a new scope. Work from an
-  older scope can neither read nor insert.
+  credential (reset before and after the keyring write), an account rotation
+  (`Application::invalidate`) and a `CredentialRejected` reset the caches and
+  start a new scope. Work from an older scope can neither read, insert nor
+  reset. **The scope is read before the token**, so a client never pairs an
+  old token with a newer scope.
 - **Bounds:** 32 torrents for 5 minutes, 64 URLs. When full, expired entries go
   first, then the least recently used.
 - **URL reuse** ends at the **earlier** of the provider expiry minus 60 s and a
@@ -131,7 +133,8 @@ list) and resolved URLs. The policy is pure, in `kinema_core::debrid_cache`.
   deadline, so the media service renews by then.
 - **MUST: only successes are cached.** Errors, including cancellation and rate
   limits, are returned and never stored, so a failure never looks like a
-  successful empty result. `FileNotFound` or `Failed` drop the job and its URLs.
+  successful empty result. `FileNotFound` or `Failed` drop the job and its URLs
+  (`Failed` cannot tell a dead job from a failed link, so both count).
 - **A reused job never fails what a fresh one would serve.** A Real-Debrid job
   serves only the file selected on it (`job_serves_file`). If a reused job has
   selected another file, or turns out dead, Kinema prepares once more without

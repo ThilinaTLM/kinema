@@ -234,6 +234,15 @@ impl<T, U> DebridValidity<T, U> {
         self.scope = self.scope.wrapping_add(1);
         self.scope()
     }
+    /// Resets only if `scope` is still current, so a late signal from work
+    /// that began under an older scope cannot clear a newer one.
+    pub fn reset_if_current(&mut self, scope: AccountScope) -> bool {
+        if scope != self.scope() {
+            return false;
+        }
+        self.reset();
+        true
+    }
     pub fn insert_torrent(&mut self, key: TorrentKey, entry: TorrentEntry<T>, now: Instant) {
         if key.scope != self.scope() {
             return;
@@ -462,6 +471,21 @@ mod tests {
             Some("fresh")
         );
         assert!(caches.url(&file_key(old, "a.mkv"), now).is_none());
+    }
+
+    #[test]
+    fn stale_scope_cannot_reset_a_newer_one() {
+        let now = Instant::now();
+        let mut caches = DebridValidity::<u8, &str>::default();
+        let old = caches.scope();
+        let new = caches.reset();
+        caches.insert_url(file_key(new, "a.mkv"), "url", now, None, None);
+        assert!(!caches.reset_if_current(old));
+        assert_eq!(caches.scope(), new);
+        assert!(caches.url(&file_key(new, "a.mkv"), now).is_some());
+        assert!(caches.reset_if_current(new));
+        assert!(caches.urls.is_empty());
+        assert_ne!(caches.scope(), new);
     }
 
     #[test]

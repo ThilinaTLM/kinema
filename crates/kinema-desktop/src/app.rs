@@ -914,15 +914,19 @@ impl Application {
                     self.snapshot_warning(warning)
                 }
                 AppAction::SetCredential { provider, value } => {
+                    // Reset before and after the write: any scope read before a
+                    // token is then never newer than that token (see CachedDebrid::new).
                     self.debrid_cache.reset();
-                    CredentialStore::new()
-                        .set(provider, value)
-                        .map_err(|e| e.to_string())?;
+                    let result = CredentialStore::new().set(provider, value);
+                    self.debrid_cache.reset();
+                    result.map_err(|e| e.to_string())?;
                     self.snapshot()
                 }
                 AppAction::DeleteCredential(provider) => {
                     self.debrid_cache.reset();
-                    match CredentialStore::new().delete(provider) {
+                    let result = CredentialStore::new().delete(provider);
+                    self.debrid_cache.reset();
+                    match result {
                         Ok(()) | Err(CredentialError::Missing) => {}
                         Err(e) => return Err(e.to_string()),
                     }
@@ -983,12 +987,17 @@ impl Application {
                     tracing::Span::current()
                         .record("provider", tracing::field::debug(settings.debrid));
                     validate(settings.debrid)?;
+                    // Invariant: capture the cache scope before reading the token, so
+                    // a credential change in between pairs a new token with an old
+                    // scope (results dropped), never an old token with a new scope.
+                    let scope = self.debrid_cache.scope();
                     let token = (self.io.credential)(settings.debrid).map_err(|e| e.to_string())?;
                     check(&cancel)?;
                     check(&account)?;
                     let client: Arc<dyn DebridApi> = Arc::new(CachedDebrid::new(
                         (self.io.client)(settings.debrid, token).map_err(|e| e.to_string())?,
                         settings.debrid,
+                        scope,
                         self.debrid_cache.clone(),
                     ));
                     let prepared = client
