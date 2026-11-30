@@ -109,7 +109,6 @@ What exists today (link the architecture page), and the constraints that apply.
 | [Watch history and data portability](watch-history-and-portability.md) | data | Draft |
 | [Title backdrop on Browse](browse-backdrop.md) | UI | Draft |
 | [UI refinements](ui-refinements.md) | UI | Draft |
-| [Notifications](notifications.md) | UI / platform | Draft |
 | [Welcome wizard](welcome-wizard.md) | UI | Draft |
 | [Visual baselines](visual-baselines.md) | tooling | Draft |
 | [Performance budgets](performance-budgets.md) | all | Draft |
@@ -137,7 +136,6 @@ design. Remove an item once it ships and its rules are in `architecture/`.
 
 **UI**
 
-- [ ] Native desktop notifications: [notifications](notifications.md)
 - [ ] Redesign Streams and Settings, and polish the player chrome:
   [UI refinements](ui-refinements.md)
 - [ ] Guided welcome wizard (tokens, debrid, cache): [welcome wizard](welcome-wizard.md)

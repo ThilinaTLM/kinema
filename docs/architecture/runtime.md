@@ -114,6 +114,14 @@ them.
 Kinema never kills an external player, and never decides that one has exited
 because network traffic stopped.
 
+Native notifications (the "still running" notice and the allowlisted
+[failure alerts](ui.md#toasts)) go through GPUI's `show_system_notification`.
+On Linux it uses the freedesktop notifications D-Bus interface (no KDE
+dependency) on a short-lived thread per notification, so the rate limit also
+bounds those threads. Failure alerts are covered by policy tests, not by
+hands-on delivery checks. Windows and macOS delivery (including activation
+opening Transfers) is unqualified.
+
 ### Shutdown order
 
 1. Stop accepting new work.
