@@ -13,6 +13,7 @@ mod neighbours;
 mod personal;
 mod playback;
 mod resolver;
+mod search;
 pub(crate) use continuity::EpisodeLaunch;
 #[cfg(all(test, feature = "ui-probe-test"))]
 pub(crate) use continuity::{NeighbourEvent, SessionProbe, SwapError, SwapRequest, SwapStep};
@@ -38,7 +39,7 @@ use crate::{
     app_tracker::{Pending, Tracker},
     catalog_worker::{
         CatalogWorker, EnrichMode, MetadataAction, MetadataEvent, MetadataRequest,
-        MetadataSnapshot, Mode, Outcome, Poll, Request, Submit,
+        MetadataSnapshot, Mode, Outcome, Poll, Submit,
     },
     controllers::enrichment,
     metadata_bridge::{self, Ask, MetaEvent, Polled, SourceSet},
@@ -48,7 +49,7 @@ use crate::{
 use gpui::*;
 use kinema_core::{
     MediaKind,
-    catalog::{CatalogTitle, ImdbId, SearchQuery, TitleDetails},
+    catalog::{CatalogTitle, ImdbId, TitleDetails},
     discover::DiscoverFilters,
     provider::ProviderId,
     sources::{IndexerKind, PlaybackTarget},
@@ -314,6 +315,8 @@ pub struct AppCoordinator {
     embedded_replays: std::collections::HashMap<u64, String>,
     pub(crate) collection: Resource<Vec<BrowseTitle>>,
     pub(crate) titles: Vec<BrowseTitle>,
+    /// Discover search results, one group per kind (see `search`).
+    pub(crate) search: search::SearchGroups,
     pub(crate) details: Resource<TitleDetails>,
     pub(crate) sources: Resource<SourceSet>,
     pub(crate) tmdb_details: Resource<TmdbDetails>,
@@ -414,6 +417,7 @@ impl AppCoordinator {
             embedded_replays: Default::default(),
             collection: Resource::default(),
             titles: Vec::new(),
+            search: Default::default(),
             details: Resource::default(),
             sources: Resource::default(),
             tmdb_details: Resource::default(),
@@ -509,6 +513,7 @@ impl AppCoordinator {
             embedded_replays: Default::default(),
             collection,
             titles: titles.clone(),
+            search: Default::default(),
             details: Resource::default(),
             sources: Resource::default(),
             tmdb_details: Resource::default(),
@@ -572,11 +577,10 @@ impl AppCoordinator {
         if let (Ok(worker), Some((ask, generation))) = (&self.worker, self.request.take()) {
             metadata_bridge::cancel(worker, ask, generation);
         }
-        if let Ok(worker) = &self.worker {
-            worker.cancel_search(self.kind, self.collection.generation());
-            if let Some(query) = self.tmdb_request.take() {
-                worker.cancel_metadata(&MetadataAction::Tmdb(query), self.collection.generation());
-            }
+        if let Ok(worker) = &self.worker
+            && let Some(query) = self.tmdb_request.take()
+        {
+            worker.cancel_metadata(&MetadataAction::Tmdb(query), self.collection.generation());
         }
     }
     pub fn load(&mut self, kind: MediaKind, query: String, refresh: bool, cx: &mut Context<Self>) {
@@ -590,13 +594,22 @@ impl AppCoordinator {
         if let Some(source) = &self.fixture {
             self.kind = kind;
             self.query = query;
+            if self.searching() {
+                #[cfg(feature = "ui-probe")]
+                {
+                    let (source, failure) = (source.clone(), self.fixture_failure.clone());
+                    self.fixture_search(&source, failure.as_deref());
+                }
+                self.collection = Resource::default();
+                cx.notify();
+                return;
+            }
             self.titles = source
                 .iter()
-                .filter(|t| {
-                    t.kind() == kind && t.name().to_lowercase().contains(&self.query.to_lowercase())
-                })
+                .filter(|t| t.kind() == kind)
                 .cloned()
                 .collect();
+            self.clear_search();
             let generation = self.collection.begin(true);
             if let Some(error) = &self.fixture_failure {
                 apply_stage(
@@ -614,6 +627,13 @@ impl AppCoordinator {
         if self.settings.is_none() {
             return;
         }
+        let searching = !query.trim().is_empty();
+        if searching && !refresh && query == self.query && self.search_is_current(&query) {
+            // Search covers both kinds: a kind switch never re-runs it.
+            self.kind = kind;
+            cx.notify();
+            return;
+        }
         self.cancel_collection();
         let replace = kind != self.kind || query != self.query;
         self.kind = kind;
@@ -624,13 +644,22 @@ impl AppCoordinator {
             self.titles.clear();
             self.reset_card_enrichment();
         }
-        self.fetch(replace, refresh, cx);
+        if searching {
+            // The browse grid is idle while grouped search results are shown.
+            self.generation += 1;
+            self.collection = Resource::with_base(self.generation * 1_000_000);
+            self.start_search(refresh);
+            cx.notify();
+        } else {
+            self.clear_search();
+            self.fetch(replace, refresh, cx);
+        }
     }
     pub fn next_page(&mut self, cx: &mut Context<Self>) {
-        if self.collection.busy()
+        if self.searching()
+            || self.collection.busy()
             || self.collection.error().is_some()
             || self.exhausted
-            || !self.query.is_empty() && self.provider() == ProviderId::Cinemeta
         {
             return;
         }
@@ -646,6 +675,7 @@ impl AppCoordinator {
         self.generation += 1;
         self.collection = Resource::with_base(self.generation * 1_000_000);
         self.titles.clear();
+        self.search.forget();
         self.reset_card_enrichment();
         self.load(self.kind, self.query.clone(), false, cx);
     }
@@ -685,25 +715,18 @@ impl AppCoordinator {
         let mode = if refresh { Mode::Refresh } else { Mode::Load };
         let result = (|| {
             let worker = self.worker.as_ref().map_err(Clone::clone)?;
+            // Searches run per kind in `search`; this is the browse grid only.
             if self.provider() == ProviderId::Tmdb {
-                let query = if self.query.trim().is_empty() {
-                    if self.discover_filters.is_default() {
-                        TmdbQuery::Browse {
-                            kind: self.kind,
-                            page: self.offset + 1,
-                        }
-                    } else {
-                        TmdbQuery::Discover {
-                            kind: self.kind,
-                            page: self.offset + 1,
-                            filters: self.discover_filters.clone(),
-                        }
+                let query = if self.discover_filters.is_default() {
+                    TmdbQuery::Browse {
+                        kind: self.kind,
+                        page: self.offset + 1,
                     }
                 } else {
-                    TmdbQuery::Search {
-                        query: SearchQuery::new(self.kind, &self.query)
-                            .map_err(|e| e.to_string())?,
+                    TmdbQuery::Discover {
+                        kind: self.kind,
                         page: self.offset + 1,
+                        filters: self.discover_filters.clone(),
                     }
                 };
                 self.tmdb_request = Some(query.clone());
@@ -715,23 +738,13 @@ impl AppCoordinator {
                 {
                     return Err("Catalog worker stopped".into());
                 }
-            } else if self.query.trim().is_empty() {
+            } else {
                 let ask = Ask::Browse {
                     kind: self.kind,
                     offset: self.offset,
                 };
                 metadata_bridge::request(worker, ask.clone(), generation, refresh)?;
                 self.request = Some((ask, generation));
-            } else {
-                let query = SearchQuery::new(self.kind, &self.query).map_err(|e| e.to_string())?;
-                if worker.submit(Request {
-                    generation,
-                    query,
-                    mode,
-                }) == Submit::Closed
-                {
-                    return Err("Catalog worker stopped".into());
-                }
             }
             Ok::<_, String>(())
         })();
@@ -790,35 +803,8 @@ impl AppCoordinator {
         });
         let mut changed = self.drain_personal(cx) || !search.is_empty() || !metadata.is_empty();
         for event in search {
-            if event.kind == self.kind {
-                let stage = match event.outcome {
-                    Outcome::CacheHit {
-                        snapshot,
-                        remote_follows,
-                    } => Stage::CacheHit {
-                        value: snapshot
-                            .titles
-                            .into_iter()
-                            .map(BrowseTitle::Cinemeta)
-                            .collect(),
-                        fetched_at: snapshot.fetched_at,
-                        remote_follows,
-                    },
-                    Outcome::Fetched(snapshot) => Stage::Fetched {
-                        value: snapshot
-                            .titles
-                            .into_iter()
-                            .map(BrowseTitle::Cinemeta)
-                            .collect(),
-                        fetched_at: snapshot.fetched_at,
-                    },
-                    Outcome::Failed(e) => Stage::Failed(e),
-                    Outcome::CacheMiss => continue,
-                };
-                self.apply_page(event.generation, stage);
-            } else {
-                tracing::debug!(generation = event.generation, kind = ?event.kind, outcome = "rejected_stale", "UI search result belongs to an inactive media kind");
-            }
+            // Search results only ever belong to a search group.
+            self.apply_search_event(event);
         }
         for event in metadata {
             match event {
@@ -916,6 +902,10 @@ impl AppCoordinator {
                 Polled::Enrichment(event) => self.apply_enrichment(event),
                 // ── episode continuity: its own slot and generation space ──
                 Polled::Continuity(event) => self.flow_indexer_event(event, cx),
+                // ── search: per-kind groups with their own generations ──
+                Polled::Tmdb(event) if self.owns_search_action(&event.action) => {
+                    self.apply_search_metadata(event);
+                }
                 Polled::Tmdb(event)
                     if Some(&event.action)
                         == self
@@ -989,6 +979,7 @@ impl AppCoordinator {
             changed |= self
                 .collection
                 .failed(g, "Catalog worker stopped. Restart Kinema.");
+            changed |= self.fail_search("Catalog worker stopped. Restart Kinema.");
             let g = self.details.generation();
             changed |= self
                 .details
@@ -2866,7 +2857,7 @@ impl AppCoordinator {
             }
             EnrichMode::CardFields => {
                 for found in snapshot.titles {
-                    for card in &mut self.titles {
+                    for card in self.titles.iter_mut().chain(self.search.titles_mut()) {
                         if card.imdb() == Some(found.title.id())
                             && let Some(filled) = enrichment::fill_card(card, &found.title)
                         {

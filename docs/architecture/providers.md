@@ -20,7 +20,8 @@ the same boundary.
 - Settings hold an **ordered provider list**. The default is Cinemeta, then TMDB
   (`kinema-core::provider::ProviderPriority`). The first enabled, *active*
   provider is the **primary** provider and owns search and browse. The others
-  only **enrich**.
+  only **enrich**. Search asks the primary once per kind, in parallel (see
+  [Discover search](ui.md#discover-search)).
 - A provider is inactive when its required credential is missing. It is shown
   as inactive and skipped. That is not an error, and it never erases local rows.
 - Each provider declares its capabilities (search, browse/discover, title

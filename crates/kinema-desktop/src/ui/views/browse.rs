@@ -12,8 +12,9 @@ use crate::{
     ui::blocks::poster_card::{CardOpened, MembershipRequested, MembershipRetry, PosterCard},
     ui::blocks::skeleton_card::SkeletonCard,
     ui::motion::{Axis, SmoothWheel},
-    ui::primitives::alert::AlertTone,
-    ui::primitives::button::Button,
+    ui::primitives::Section,
+    ui::primitives::alert::{Alert, AlertTone},
+    ui::primitives::button::{Button, ButtonVariant},
     ui::primitives::icon::IconName,
     ui::primitives::menu::MenuItem,
     ui::primitives::toast::ToastSpec,
@@ -21,8 +22,12 @@ use crate::{
     ui::theme::{self, Mode, opacity, size, theme},
 };
 use gpui::{prelude::*, *};
-use kinema_core::{MediaKind, discover::DiscoverFilters};
-use layout::LoadingLayout;
+use kinema_core::{
+    MediaKind,
+    discover::DiscoverFilters,
+    search_groups::{GROUP_ORDER, GroupFooter, GroupView, SearchView, group_index, search_view},
+};
+use layout::{LoadingLayout, SearchRow, card_rows, navigate_rows, search_rows};
 pub(crate) use library::{LibraryFilters, Scope};
 use library::{ScopeContext, membership_status, movie_watched, refocus};
 use std::{cmp::Ordering, rc::Rc};
@@ -197,11 +202,27 @@ pub(crate) struct Browse {
     /// Row to scroll to once the restored scope has cards again.
     pending_scroll: Option<usize>,
     artwork_generation: u64,
+    /// Discover is showing grouped search results (both kinds).
+    search_mode: bool,
+    /// Scroller for grouped search; its direct children are `search_rows`.
+    search_scroll: ScrollHandle,
+    search_wheel: SmoothWheel,
+    /// Cards per group in `cells` (Movies first, then Series) in search mode.
+    group_sizes: [usize; 2],
+    /// Rows of the last grouped search render, for keyboard and visibility.
+    search_rows: Vec<SearchRow>,
+    /// Browse kind last seen in search mode; a change scrolls to its group.
+    search_kind: MediaKind,
+    /// Group whose header should be scrolled to once rows are laid out.
+    pending_group: Option<usize>,
     _observation: Subscription,
 }
 impl Browse {
     /// How far the grid has scrolled under the floating header.
     pub(crate) fn scrolled_under_header(&self) -> Pixels {
+        if self.search_mode {
+            return (-self.search_scroll.offset().y).max(Pixels::ZERO);
+        }
         (-self.scroll.0.borrow().base_handle.offset().y).max(Pixels::ZERO)
     }
     pub fn new(coordinator: Entity<AppCoordinator>, cx: &mut Context<Self>) -> Self {
@@ -223,6 +244,13 @@ impl Browse {
             library: LibraryFilters::default(),
             pending_scroll: None,
             artwork_generation: artwork::begin_generation("v3-browse", cx),
+            search_mode: false,
+            search_scroll: ScrollHandle::new(),
+            search_wheel: SmoothWheel::new(),
+            group_sizes: [0; 2],
+            search_rows: Vec::new(),
+            search_kind: MediaKind::Movie,
+            pending_group: None,
             _observation: observation,
         }
     }
@@ -330,7 +358,12 @@ impl Browse {
         match self.scope {
             Scope::Discover => (
                 Scope::Discover,
-                state.kind,
+                // Search covers both kinds: the kind control is not its subject.
+                if state.searching() {
+                    MediaKind::Movie
+                } else {
+                    state.kind
+                },
                 state.query.clone(),
                 None,
                 state
@@ -396,6 +429,10 @@ impl Browse {
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let subject = self.current_subject(cx);
         let state = self.coordinator.read(cx);
+        let search_mode = self.scope == Scope::Discover && state.searching();
+        let search_groups =
+            search_mode.then(|| GROUP_ORDER.map(|kind| state.search.group(kind).titles.clone()));
+        let browse_kind = state.kind;
         let mut titles = match self.scope {
             Scope::Discover => state.titles.clone(),
             Scope::Library => state.library_titles.clone(),
@@ -415,10 +452,20 @@ impl Browse {
         let anchor = (self.subject == subject)
             .then(|| self.cells.get(old_top).map(|c| c.title.key()))
             .flatten();
+        if search_mode && (!self.search_mode || browse_kind != self.search_kind) {
+            // Entering search keeps its own scroll; a kind switch shows its group.
+            if self.search_mode && self.subject == subject {
+                self.pending_group = Some(group_index(browse_kind));
+            }
+            self.search_kind = browse_kind;
+        }
+        self.search_mode = search_mode;
         if self.subject != subject {
             self.subject = subject;
             self.selected = None;
             self.pending_scroll = None;
+            self.pending_group = None;
+            self.search_scroll.set_offset(Point::default());
             self.scroll.scroll_to_item_strict(0, ScrollStrategy::Top);
             self.artwork_generation = artwork::begin_generation("v3-browse", cx);
             self.last_visible.clear();
@@ -426,13 +473,27 @@ impl Browse {
 
         // Provider facets order results server-side; the local sort only applies
         // where they cannot (search, or a provider without faceted Discover).
-        if self.scope == Scope::Discover && !self.coordinator.read(cx).discover_filters_apply() {
-            match self.sort {
-                Sort::Provider => {}
-                Sort::Title => titles.sort_by_key(|a| a.name().to_lowercase()),
-                Sort::Year => titles.sort_by_key(|a| std::cmp::Reverse(a.year())),
-                Sort::Rating => titles.sort_by(|a, b| rating_order(a.rating(), b.rating())),
-            }
+        let sort = self.sort;
+        let sort_titles = |titles: &mut Vec<BrowseTitle>| match sort {
+            Sort::Provider => {}
+            Sort::Title => titles.sort_by_key(|a| a.name().to_lowercase()),
+            Sort::Year => titles.sort_by_key(|a| std::cmp::Reverse(a.year())),
+            Sort::Rating => titles.sort_by(|a, b| rating_order(a.rating(), b.rating())),
+        };
+        if let Some(groups) = search_groups {
+            // Grouped search sorts within each group; groups keep their order.
+            self.group_sizes = [groups[0].len(), groups[1].len()];
+            titles = groups
+                .into_iter()
+                .flat_map(|mut group| {
+                    sort_titles(&mut group);
+                    group
+                })
+                .collect();
+        } else if self.scope == Scope::Discover
+            && !self.coordinator.read(cx).discover_filters_apply()
+        {
+            sort_titles(&mut titles);
         }
         if self.cells.iter().map(|c| &c.title).eq(titles.iter()) {
             self.finish_sync(cx);
@@ -756,6 +817,284 @@ impl Browse {
     }
 }
 
+/// Group heading and the plural noun used in its notices.
+fn group_label(kind: MediaKind) -> (&'static str, &'static str) {
+    match kind {
+        MediaKind::Movie => ("Movies", "movies"),
+        MediaKind::Series => ("Series", "series"),
+    }
+}
+
+impl Browse {
+    /// Grouped Discover search: Movies then Series, each with its own loading,
+    /// failure, empty and "show more" state. Returns the element and whether
+    /// it is the scrolling list (which insets itself under the header).
+    fn search_content(
+        &mut self,
+        cols: usize,
+        width: f32,
+        row_height: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, bool) {
+        let state = self.coordinator.read(cx);
+        let query = state.query.trim().to_owned();
+        let errors =
+            GROUP_ORDER.map(|kind| state.search.group(kind).resource.error().map(str::to_owned));
+        let first_error = state.search.error().map(str::to_owned);
+        let coordinator = self.coordinator.clone();
+        let views = match search_view(state.search.statuses()) {
+            SearchView::NoMatches => {
+                self.search_rows.clear();
+                let element = div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .child(StateView::new("search-empty", ViewState::Empty).empty(
+                        IconName::Search,
+                        format!("No movies or series match “{query}”"),
+                        Some("Check the spelling or try a different search.".into()),
+                    ))
+                    .child(
+                        Button::new("search-clear", "Clear search").on_click(move |_, _, cx| {
+                            coordinator.update(cx, |c, cx| c.load(c.kind, String::new(), true, cx))
+                        }),
+                    )
+                    .into_any_element();
+                return (element, false);
+            }
+            SearchView::Unavailable => {
+                // Both kinds failed: a service failure, never "no results".
+                self.search_rows.clear();
+                let element = StateView::new("search-error", ViewState::Error)
+                    .message(first_error.unwrap_or_else(|| "Search failed.".into()))
+                    .on_retry(move |_, cx| coordinator.update(cx, |c, cx| c.retry_search(None, cx)))
+                    .into_any_element();
+                return (element, false);
+            }
+            SearchView::Groups(views) => views,
+        };
+        let rows = search_rows(views, self.group_sizes, cols);
+        let overscan = theme::layout::browse::SEARCH_OVERSCAN_ROWS;
+        // Visible children come from the previous layout; until the rows are
+        // laid out, assume the first screenful.
+        let visible = if !rows.is_empty() && self.search_scroll.children_count() == rows.len() {
+            self.search_scroll.top_item().saturating_sub(overscan)
+                ..(self.search_scroll.bottom_item() + 1 + overscan).min(rows.len())
+        } else {
+            let screen = (f32::from(window.viewport_size().height) / row_height).ceil() as usize;
+            0..rows.len().min(screen + 2 + overscan)
+        };
+        let visible_cards: Vec<usize> = rows[visible]
+            .iter()
+            .filter_map(|row| match row {
+                SearchRow::Cards(range) => Some(range.clone()),
+                _ => None,
+            })
+            .flatten()
+            .filter(|i| *i < self.cells.len())
+            .collect();
+        let keys = visible_cards
+            .iter()
+            .filter_map(|i| self.cells[*i].title.poster_url())
+            .filter_map(|url| artwork::ArtworkKey::new(artwork::ArtworkKind::Poster, url))
+            .collect();
+        artwork::request_window("v3-browse", self.artwork_generation, keys, cx);
+        let ids: Vec<_> = visible_cards
+            .iter()
+            .filter_map(|i| self.cells[*i].title.imdb().cloned())
+            .collect();
+        if ids != self.last_visible {
+            self.last_visible.clone_from(&ids);
+            let coordinator = self.coordinator.clone();
+            cx.defer(move |cx| {
+                coordinator.update(cx, |c, cx| c.note_visible_titles(ids, cx));
+            });
+        }
+        if let Some(group) = self.pending_group
+            && self.search_scroll.children_count() == rows.len()
+        {
+            self.pending_group = None;
+            let header = rows.iter().position(|r| *r == SearchRow::Header(group));
+            if let (Some(first), Some(target)) = (
+                self.search_scroll.bounds_for_item(0),
+                header.and_then(|ix| self.search_scroll.bounds_for_item(ix)),
+            ) {
+                let distance = (target.top() - first.top()).max(Pixels::ZERO);
+                let y = distance.min(self.search_scroll.max_offset().y);
+                self.search_scroll.set_offset(point(Pixels::ZERO, -y));
+            }
+        }
+        let p = *theme::palette(cx);
+        let mut children = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let element = match row {
+                SearchRow::Header(group) => {
+                    let kind = GROUP_ORDER[*group];
+                    let count = self.group_sizes[*group];
+                    let mut section = Section::new(group_label(kind).0);
+                    if count > 0 {
+                        section = section.count(count);
+                    }
+                    div()
+                        .id(("search-group", *group))
+                        .when(*group > 0, |el| {
+                            el.pt(theme::layout::browse::SEARCH_GROUP_GAP)
+                        })
+                        .child(section)
+                        .into_any_element()
+                }
+                SearchRow::Skeleton(_) => div()
+                    .h(px(width * 1.5))
+                    .flex()
+                    .gap(theme::layout::GRID_GAP)
+                    .children((0..cols).map(|_| SkeletonCard::new(width).into_any_element()))
+                    .into_any_element(),
+                SearchRow::Notice(group) => {
+                    let kind = GROUP_ORDER[*group];
+                    let noun = group_label(kind).1;
+                    if views[*group] == GroupView::Failed {
+                        let coordinator = self.coordinator.clone();
+                        div()
+                            .max_w(theme::layout::browse::SEARCH_NOTICE_MAX_WIDTH)
+                            .child(
+                                Alert::new(AlertTone::Error, format!("Couldn’t search {noun}"))
+                                    .body(errors[*group].clone().unwrap_or_default())
+                                    .action(
+                                        Button::new(("search-retry", *group), "Retry").on_click(
+                                            move |_, _, cx| {
+                                                coordinator.update(cx, |c, cx| {
+                                                    c.retry_search(Some(kind), cx)
+                                                })
+                                            },
+                                        ),
+                                    ),
+                            )
+                            .into_any_element()
+                    } else {
+                        div()
+                            .text(TextSize::Sm)
+                            .text_color(p.muted_foreground)
+                            .child(format!("No {noun} match “{query}”."))
+                            .into_any_element()
+                    }
+                }
+                SearchRow::Footer(group) => {
+                    let kind = GROUP_ORDER[*group];
+                    let noun = group_label(kind).1;
+                    let coordinator = self.coordinator.clone();
+                    match views[*group] {
+                        GroupView::Results {
+                            footer: GroupFooter::Failed,
+                        } => div()
+                            .max_w(theme::layout::browse::SEARCH_NOTICE_MAX_WIDTH)
+                            .child(
+                                Alert::new(
+                                    AlertTone::Warning,
+                                    format!("Couldn’t load more {noun}"),
+                                )
+                                .body(errors[*group].clone().unwrap_or_default())
+                                .action(
+                                    Button::new(("search-retry-more", *group), "Retry").on_click(
+                                        move |_, _, cx| {
+                                            coordinator
+                                                .update(cx, |c, cx| c.retry_search(Some(kind), cx))
+                                        },
+                                    ),
+                                ),
+                            )
+                            .into_any_element(),
+                        _ => div()
+                            .flex()
+                            .child(
+                                Button::new(("search-more", *group), format!("Show more {noun}"))
+                                    .variant(ButtonVariant::Secondary)
+                                    .on_click(move |_, _, cx| {
+                                        coordinator
+                                            .update(cx, |c, cx| c.more_search_results(kind, cx))
+                                    }),
+                            )
+                            .into_any_element(),
+                    }
+                }
+                SearchRow::Cards(range) => {
+                    let mut cards = Vec::with_capacity(range.len());
+                    for index in range.clone() {
+                        let Some(cell) = self.cells.get(index) else {
+                            continue;
+                        };
+                        let image = if visible_cards.contains(&index) {
+                            cell.title.poster_url().and_then(
+                                |url| match artwork::lookup_or_request(
+                                    "v3-browse",
+                                    self.artwork_generation,
+                                    url,
+                                    cx,
+                                ) {
+                                    ArtworkState::Ready(image) => Some(image),
+                                    _ => None,
+                                },
+                            )
+                        } else {
+                            None
+                        };
+                        #[cfg(feature = "ui-probe")]
+                        let image = self
+                            .coordinator
+                            .read(cx)
+                            .fixture_art
+                            .get(&cell.title.key())
+                            .cloned()
+                            .or(image);
+                        cell.card.update(cx, |card, _| {
+                            card.width = width;
+                            card.set_art(image);
+                        });
+                        cards.push(
+                            div()
+                                .id(("poster-cell", index))
+                                .flex_none()
+                                .w(px(width))
+                                .child(cell.card.clone())
+                                .into_any_element(),
+                        );
+                    }
+                    div()
+                        .h(px(width * 1.5))
+                        .flex()
+                        .gap(theme::layout::GRID_GAP)
+                        .children(cards)
+                        .into_any_element()
+                }
+            };
+            children.push(element);
+        }
+        self.search_rows = rows;
+        let wheel = self
+            .search_wheel
+            .listener(&self.search_scroll, Axis::Y, window, cx);
+        let element = div()
+            .id("v3-search-groups")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.search_scroll)
+            .on_scroll_wheel(wheel)
+            // Rows scroll under the transparent header; the inset keeps the
+            // first header clear of it at scroll top.
+            .pt(size::PAGE_TOP)
+            .pb(size::PAGE_INSET)
+            .px(size::PAGE_INSET)
+            .flex()
+            .flex_col()
+            .gap(theme::layout::GRID_GAP)
+            .children(children)
+            .into_any_element();
+        (element, true)
+    }
+}
+
 impl Render for Browse {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync(window, cx);
@@ -775,6 +1114,9 @@ impl Render for Browse {
                 .scroll_to_item_strict(anchor / cols, ScrollStrategy::Top);
         }
         let row_height = width * 1.5 + f32::from(theme::layout::GRID_GAP);
+        let search = self
+            .search_mode
+            .then(|| self.search_content(cols, width, row_height, window, cx));
         let state = self.coordinator.read(cx);
         let scope = self.scope;
         let library = scope == Scope::Library;
@@ -798,9 +1140,12 @@ impl Render for Browse {
             )
         };
         let filtered = library && self.library.is_filtered(&query);
-        let is_list = !(count == 0 && !busy);
+        let mut is_list = !(count == 0 && !busy);
         let top_inset = size::PAGE_TOP;
-        let content = if count == 0 && !busy {
+        let content = if let Some((content, list)) = search {
+            is_list = list;
+            content
+        } else if count == 0 && !busy {
             let coordinator = self.coordinator.clone();
             let weak_retry = cx.entity().downgrade();
             if let Some(message) = error.clone() {
@@ -1061,6 +1406,7 @@ impl Render for Browse {
             .text(TextSize::Base)
             .child(self.brand_wash(cx))
             .child(self.wheel.probe(&self.scroll.0.borrow().base_handle))
+            .child(self.search_wheel.probe(&self.search_scroll))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 let current = this
                     .cells
@@ -1089,16 +1435,25 @@ impl Render for Browse {
                     }
                     return;
                 }
-                if let Some(i) = navigate(
-                    current,
-                    key,
-                    cols,
-                    this.cells.len(),
-                    (f32::from(window.viewport_size().height) / row_height).floor() as usize,
-                ) {
+                let page_rows =
+                    (f32::from(window.viewport_size().height) / row_height).floor() as usize;
+                let target = if this.search_mode {
+                    navigate_rows(current, key, &card_rows(&this.search_rows), page_rows)
+                } else {
+                    navigate(current, key, cols, this.cells.len(), page_rows)
+                };
+                if let Some(i) = target.filter(|i| *i < this.cells.len()) {
                     let key = this.cells[i].title.key();
                     this.selected = Some(key.clone());
-                    this.scroll.scroll_to_item(i / cols, ScrollStrategy::Top);
+                    if this.search_mode {
+                        if let Some(child) = this.search_rows.iter().position(
+                            |row| matches!(row, SearchRow::Cards(range) if range.contains(&i)),
+                        ) {
+                            this.search_scroll.scroll_to_item(child);
+                        }
+                    } else {
+                        this.scroll.scroll_to_item(i / cols, ScrollStrategy::Top);
+                    }
                     this.cells[i]
                         .card
                         .update(cx, |card, cx| card.focus(window, cx));

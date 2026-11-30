@@ -26,11 +26,11 @@ impl Scope {
             Self::Library => 1,
         }
     }
-    pub(crate) fn search_placeholder(self, kind: MediaKind) -> &'static str {
-        match (self, kind) {
-            (Self::Library, _) => "Search your Library…",
-            (Self::Discover, MediaKind::Movie) => "Search movies…",
-            (Self::Discover, MediaKind::Series) => "Search series…",
+    /// Discover search covers both kinds, whatever the kind control shows.
+    pub(crate) fn search_placeholder(self) -> &'static str {
+        match self {
+            Self::Library => "Search your Library…",
+            Self::Discover => "Search movies and series…",
         }
     }
 }

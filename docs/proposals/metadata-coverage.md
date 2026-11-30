@@ -16,7 +16,6 @@ sections get no data even when a provider could supply it.
   Votes, certification, creators and studios are not fully wired from every
   provider.
 - Episode rows have stills only when the provider supplies them.
-- Search is limited to the current kind (Movies or Series).
 - When Cinemeta is the primary provider, it browses only by kind and offset.
   Named catalogs (Trending, Top 250) are not offered and are never faked.
 
@@ -29,8 +28,6 @@ sections get no data even when a provider could supply it.
 2. **More providers** (TVmaze, OMDb, …) behind the existing capability
    interface. Only add them if their terms suit a desktop app where users
    bring their own key.
-3. **Search across both kinds,** with grouped Movies and Series results, instead
-   of the current kind-scoped search.
 4. **Named catalogs** where the backend supports them, such as Cinemeta
    catalogs or TMDB lists.
 5. **Fill in the missing facts** for each provider (votes, certification,

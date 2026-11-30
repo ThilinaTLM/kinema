@@ -89,7 +89,7 @@ impl MainWindow {
             b.show_library_fixture(filters, search, window, cx)
         });
         self.search.update(cx, |s, cx| {
-            s.set_placeholder(Scope::Library.search_placeholder(MediaKind::Movie), cx);
+            s.set_placeholder(Scope::Library.search_placeholder(), cx);
             s.set_text(search, cx);
         });
         cx.notify();
@@ -110,12 +110,12 @@ impl MainWindow {
         let (text, placeholder) = match scope {
             Scope::Library => (
                 self.browse.read(cx).library_search().to_owned(),
-                scope.search_placeholder(MediaKind::Movie),
+                scope.search_placeholder(),
             ),
-            Scope::Discover => {
-                let c = self.coordinator.read(cx);
-                (c.query.clone(), scope.search_placeholder(c.kind))
-            }
+            Scope::Discover => (
+                self.coordinator.read(cx).query.clone(),
+                scope.search_placeholder(),
+            ),
         };
         self.search.update(cx, |s, cx| {
             s.set_placeholder(placeholder, cx);

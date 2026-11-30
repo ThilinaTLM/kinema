@@ -87,6 +87,30 @@ accessible names.
   focus. Discover and Library use a fixed brand-wash backdrop, never one derived
   from artwork (see the [title backdrop proposal](../proposals/browse-backdrop.md)).
 
+### Discover search
+
+- A non-empty Discover query searches **both kinds**. The primary provider
+  gets one request per kind, issued together on the catalog worker's per-kind
+  search slots. Each kind is a **group** with its own generation, so a late
+  answer for an old query, or for the other kind, is never applied.
+- Results are shown grouped, **Movies then Series**, each under a header with
+  its count. The kind control does not scope search: switching it never
+  re-runs the search, it scrolls to that kind's group and is used again once
+  the search is cleared.
+- **Each group has its own state** (`kinema_core::search_groups`): skeleton
+  row while loading, an inline error with Retry on a service failure, a quiet
+  "No series match" line on an empty answer, and its titles otherwise. A
+  failure is never shown as empty, and one group's failure never hides the
+  other's results. Only when both groups agree does the page collapse to one
+  state: one empty state with **Clear search**, or one error with Retry.
+- **Paging is per group and explicit.** The first page of each kind loads;
+  **Show more** fetches the next one when the provider has more (TMDB). Cinemeta
+  search has one page. A failed further page keeps the loaded titles and
+  offers Retry in place. Search has no infinite scroll.
+- Sort applies within each group. The grouped page is not virtualized (it is
+  bounded by the loaded pages); artwork and card enrichment still follow only
+  the rows on screen. Keyboard movement crosses groups row by row.
+
 ### Detail
 
 - A single scrolling page with a 2400 px maximum frame and the shared page inset.
