@@ -189,3 +189,96 @@ fn opensubtitles_rows_map_to_the_right_actions() {
         Some(AppAction::CheckOpenSubtitles(Part::Login))
     ));
 }
+mod player_discovery {
+    use super::super::playback::{PlayerScan, custom_choice, discovery_line, discovery_note};
+    use crate::player::{
+        Discovered, DiscoverySource, ExternalPlayer, PlayerChoice, PlayerDiscovery, PlayerError,
+    };
+    use ::core::prelude::v1::test;
+
+    fn found(path: &std::path::Path) -> PlayerDiscovery {
+        PlayerDiscovery {
+            mpv: Some(Discovered {
+                path: path.to_path_buf(),
+                source: DiscoverySource::Path,
+            }),
+            vlc: None,
+        }
+    }
+
+    #[test]
+    fn scans_apply_only_their_latest_generation() {
+        let path = std::env::temp_dir().join("mpv");
+        let mut scan = PlayerScan::default();
+        assert_eq!(discovery_line(&scan, ExternalPlayer::Mpv), "Not scanned");
+        let stale = scan.begin();
+        assert_eq!(discovery_line(&scan, ExternalPlayer::Mpv), "Searching…");
+        let current = scan.begin();
+        assert!(!scan.finish(stale, found(&path)));
+        assert!(scan.scanning());
+        assert_eq!(discovery_line(&scan, ExternalPlayer::Mpv), "Searching…");
+        assert!(scan.finish(current, PlayerDiscovery::default()));
+        assert!(!scan.scanning());
+        assert_eq!(discovery_line(&scan, ExternalPlayer::Mpv), "Not found");
+        // A rescan keeps showing the previous result until the new one lands.
+        let next = scan.begin();
+        assert_eq!(discovery_line(&scan, ExternalPlayer::Mpv), "Not found");
+        assert!(scan.finish(next, found(&path)));
+        assert_eq!(
+            discovery_line(&scan, ExternalPlayer::Mpv),
+            path.to_string_lossy()
+        );
+        assert_eq!(discovery_line(&scan, ExternalPlayer::Vlc), "Not found");
+    }
+
+    #[test]
+    fn notes_say_how_the_current_choice_uses_a_found_player() {
+        let path = std::env::temp_dir().join("mpv");
+        let discovered = Discovered {
+            path: path.clone(),
+            source: DiscoverySource::Path,
+        };
+        assert_eq!(
+            discovery_note(&PlayerChoice::Mpv, ExternalPlayer::Mpv, Some(&discovered)).as_deref(),
+            Some("Found in PATH · used by External MPV")
+        );
+        assert_eq!(
+            discovery_note(
+                &PlayerChoice::Custom(path),
+                ExternalPlayer::Mpv,
+                Some(&discovered)
+            )
+            .as_deref(),
+            Some("Found in PATH · pinned as the custom player")
+        );
+        assert_eq!(
+            discovery_note(
+                &PlayerChoice::Embedded,
+                ExternalPlayer::Mpv,
+                Some(&discovered)
+            )
+            .as_deref(),
+            Some("Found in PATH")
+        );
+        assert_eq!(
+            discovery_note(&PlayerChoice::Vlc, ExternalPlayer::Vlc, None),
+            None
+        );
+    }
+
+    #[test]
+    fn typed_custom_paths_follow_custom_player_rules() {
+        for text in ["", "   ", "mpv", "./mpv", "relative dir/mpv"] {
+            assert_eq!(
+                custom_choice(text),
+                Err(PlayerError::InvalidExecutable),
+                "{text:?}"
+            );
+        }
+        let path = std::env::temp_dir().join("播放器 with spaces.exe");
+        assert_eq!(
+            custom_choice(&format!("  {}  ", path.display())),
+            Ok(PlayerChoice::Custom(path))
+        );
+    }
+}

@@ -155,7 +155,9 @@ accessible names.
   Keyboard & Mouse, Storage, Appearance and About. Theme, poster size and motion
   apply live. **Playback** holds the ordered subtitle language list (add menu
   offering only unchosen languages, move up/down, remove; the last one cannot be
-  removed). **Accounts** lists OpenSubtitles API key and OpenSubtitles login as ordinary
+  removed) and **External players**: the mpv/VLC executable found (or "Not
+  found"), Rescan, Use this path, and a custom path field (rules in
+  [playback](playback.md#external-players)). **Accounts** lists OpenSubtitles API key and OpenSubtitles login as ordinary
   credential rows (Add/Replace, Remove, Test) in the Credentials list; the login
   entry card has a username and a password field, and fields clear as soon as
   they are submitted. Test on the key row runs one fixed search; on the login row
