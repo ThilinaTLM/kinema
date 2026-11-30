@@ -15,8 +15,8 @@ only whether a release is **already in the user's debrid account**.
 - Kinema makes one read-only listing per configured service and labels the
   result "account presence", not "cached" (see
   [providers](../architecture/providers.md#debrid)).
-- Status results, file lists and resolved URLs are fetched again for every
-  preparation, with no caching.
+- Prepared torrents and resolved URLs are reused from small in-memory validity
+  caches (see [providers](../architecture/providers.md#validity-caches)).
 - Both adapters exist. Neither has been verified against a live account.
 
 ## Options
@@ -27,15 +27,6 @@ only whether a release is **already in the user's debrid account**.
    cleanup.
 3. **A third-party availability service.** This adds a dependency and raises
    privacy and terms concerns.
-
-## Related: validity caches
-
-Use small, bounded **in-memory** caches for debrid status, file lists and
-resolved URLs, scoped by provider, account and file identity. A URL can be
-reused until the **earlier** of its real expiry and a local deadline that
-leaves a safety margin. When the expiry is unknown, reuse it conservatively.
-Clear the caches when credentials change or the user logs out. An expired URL
-does not invalidate bytes that are already stored for the same file identity.
 
 ## Open questions
 
