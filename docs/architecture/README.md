@@ -18,6 +18,7 @@ its doc comments own the details.
 | [Design system](design-system.md) | Writing any UI code: tokens, layers, components, motion (strict rules) |
 | [Brand](brand.md) | Editing the logo, app icons or tray icons |
 | [Development](development.md) | Building, running, testing, CI, vendored patches, packaging |
+| [Qualification runbook](qualification-runbook.md) | Testing Kinema by hand on an OS, or changing a platform status claim |
 
 New ideas that are not built or decided yet go in [proposals](../proposals/README.md).
 

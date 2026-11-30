@@ -164,7 +164,7 @@ Obsolete PR runs are cancelled.
 
 | Job | Checks |
 | --- | --- |
-| `assets` | `packaging/test_assets.py`, pixel-tool tests, desktop-file and AppStream validation |
+| `assets` | `packaging/test_assets.py`, pixel-tool tests, desktop-file and AppStream validation, release tarball layout (stub binary) |
 | `fmt` | `cargo fmt --check` |
 | `native` (Ubuntu 24.04, macOS 15, Windows 2025) | Strict clippy, workspace tests, one ignored libmpv smoke test (CPU render only), and `ui-probe-test` clippy and lib tests |
 
@@ -176,6 +176,10 @@ a failure locally, unset those variables.
 keyring or providers.** Run `actionlint` after you edit the workflow.
 
 ## Platform status
+
+A cell moves past "Unqualified" or "Compiles only" only with a completed run of
+the [qualification runbook](qualification-runbook.md) on that OS, linked from
+the change. CI results never count as qualification.
 
 | Area | Linux | Windows | macOS |
 | --- | --- | --- | --- |
@@ -196,10 +200,38 @@ activation does the real work). Wayland can't hide the main window. See
 ## Packaging
 
 `packaging/` holds the Linux `.desktop` and AppStream metadata (app ID
-`dev.tlmtech.kinema`, binary `kinema-desktop`) and the icon generator (see
-[brand](brand.md)). There is **no release pipeline** yet: no Windows installer
-or embedded EXE icon, no macOS bundle, signing or notarization, and no AppImage.
-See [desktop releases](../proposals/desktop-releases.md).
+`dev.tlmtech.kinema`, binary `kinema-desktop`), the icon generator (see
+[brand](brand.md)) and `packaging/linux/make-tarball.sh`. Only a Linux x86_64
+tarball is published: there is no Windows installer or embedded EXE icon, no
+macOS bundle, signing or notarization, and no AppImage or Flatpak. See
+[desktop releases](../proposals/desktop-releases.md).
+
+### Releases
+
+`.github/workflows/release.yml` runs on `v*` tags and on manual dispatch.
+
+- **The tag must equal `v` + the workspace version** and point at a commit on
+  `main`; otherwise the job fails before building. Bump the version in the root
+  `Cargo.toml` (and `Cargo.lock`) in a PR, merge it, then tag that commit.
+- The build job (Ubuntu 24.04, `contents: read`) installs the same packages as
+  CI, validates the desktop metadata, builds `cargo build -p kinema-desktop
+  --release --locked` **without rust-cache or sccache** (a cache must never
+  reach a published binary), and runs `make-tarball.sh`. Only the publish job
+  has `contents: write`, and it only runs for tags. A manual run uploads the
+  files as a workflow artifact with a `-dev.<sha>` version and publishes nothing.
+- **Assets:** `kinema-VERSION-linux-x86_64.tar.gz` and `SHA256SUMS`. The tarball
+  is a `bin/` + `share/` prefix layout (binary, desktop entry, AppStream
+  metadata, hicolor icons as in [`packaging/README.md`](../../packaging/README.md))
+  plus `LICENSE`, `NOTICE` and `README.txt`. It is reproducible: sorted entries,
+  root ownership, `SOURCE_DATE_EPOCH` timestamps.
+- **MUST: never bundle libmpv or FFmpeg** until the licensing review in the
+  [desktop releases proposal](../proposals/desktop-releases.md) is done. The
+  `README.txt` tells users to install libmpv themselves.
+- Versions `0.*` and versions with a `-suffix` are published as prereleases,
+  with GitHub-generated notes.
+- The binary is built against Ubuntu 24.04's glibc (2.39). A release is not
+  qualification: it is only as supported as the
+  [platform status](#platform-status) says.
 
 ## Change risk
 

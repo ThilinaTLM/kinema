@@ -1,0 +1,118 @@
+name: Release
+
+# A `v*` tag on a commit reachable from main publishes a GitHub release with the
+# Linux x86_64 tarball and SHA256SUMS. A manual run builds and uploads the same
+# files as a workflow artifact without publishing anything.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    name: Build Linux x86_64 tarball
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    # No rust-cache/sccache: release binaries are built from a clean state so a
+    # poisoned or stale cache cannot reach published artifacts.
+    env:
+      CARGO_INCREMENTAL: "0"
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # Full history so the tag can be checked against main.
+          fetch-depth: 0
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc g++ clang pkg-config libfontconfig-dev libwayland-dev \
+            libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
+            libssl-dev libzstd-dev vulkan-validationlayers libvulkan1 libmpv2 ffmpeg \
+            desktop-file-utils appstream
+      - name: Install Rust 1.97.1
+        run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Resolve and check version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(cargo +1.97.1 metadata --no-deps --format-version 1 --locked \
+            | jq -r '.packages[] | select(.name == "kinema-desktop") | .version')
+          if [ "$REF_TYPE" = tag ]; then
+            if [ "$REF_NAME" != "v$version" ]; then
+              echo "::error::Tag $REF_NAME does not match workspace version v$version"
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::Tag $REF_NAME points at a commit that is not on main"
+              exit 1
+            fi
+          else
+            version="$version-dev.${GITHUB_SHA::12}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Validate desktop metadata
+        run: |
+          desktop-file-validate packaging/linux/dev.tlmtech.kinema.desktop
+          appstreamcli validate --no-net packaging/linux/dev.tlmtech.kinema.metainfo.xml
+      - name: Build kinema-desktop (release)
+        run: cargo +1.97.1 build -p kinema-desktop --release --locked
+      - name: Show dynamic dependencies
+        run: ldd target/release/kinema-desktop
+      - name: Package tarball
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: packaging/linux/make-tarball.sh "$VERSION" target/release/kinema-desktop dist
+      - name: Check package
+        working-directory: dist
+        run: |
+          sha256sum -c SHA256SUMS
+          tar -tzvf ./*.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kinema-linux-x86_64
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    if: github.ref_type == 'tag'
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: kinema-linux-x86_64
+          path: dist
+      - name: Verify checksums
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.linux.outputs.version }}
+        run: |
+          # Pre-1.0 and suffixed versions are prereleases; a draft is not used so
+          # the tag alone publishes. libmpv is never bundled (licence review).
+          flags=()
+          case "$VERSION" in 0.*|*-*) flags+=(--prerelease) ;; esac
+          gh release create "$TAG" dist/*.tar.gz dist/SHA256SUMS \
+            --verify-tag --title "Kinema $VERSION" --generate-notes "${flags[@]}" \
+            --notes "Linux x86_64 tarball only. Install libmpv yourself (see README.txt in the archive). Windows and macOS builds are not published yet."
