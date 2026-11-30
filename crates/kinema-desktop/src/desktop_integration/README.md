@@ -13,7 +13,7 @@ These are concrete adapters and owned workers, **not native acceptance evidence*
 | keepawake =0.6.1 | library only | RAII native handles, blocking acquisition/release |
 | tray-icon =0.26.1 | no defaults; Linux `ksni` | non-GTK D-Bus tray service; native Windows/macOS elsewhere |
 | ksni 0.3.7 | transitive | worker-owned D-Bus service; no GTK loop |
-| zbus 5.x | lockfile 5.19.0; blocking-api + async-io | independent Linux host-presence/owner probe |
+| zbus 5.x | lockfile 5.19.0; blocking-api + async-io | independent Linux host-presence/owner probe; portal reduced-motion reading (`reduced_motion.rs`) |
 
 `cargo tree -p kinema-desktop --locked -e features` confirms KSNI/muda snapshot
 without GTK/AppIndicator. `org.kde.StatusNotifierWatcher` is a cross-desktop protocol

@@ -3,6 +3,7 @@
 
 pub mod inhibition;
 pub mod media_session;
+pub mod reduced_motion;
 pub mod runtime;
 pub mod tray;
 mod tray_asset;

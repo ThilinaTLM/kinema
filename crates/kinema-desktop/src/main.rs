@@ -27,6 +27,7 @@ fn run_desktop() -> ExitCode {
         ui::primitives::menu::bind_keys(cx);
         ui::views::main_window::bind_keys(cx);
         ui::views::player::bind_keys(cx);
+        ui::theme::watch_os_motion(cx);
         // MainWindow installs the strong app-global coordinator owner and
         // separate Main-close / explicit-Quit routes. Settings stays independent.
         let options = gpui::WindowOptions {

@@ -573,7 +573,7 @@ impl SettingsWindow {
             Section::Playback => self.playback(body, p, weak, cx),
             Section::KeyboardMouse => self.keyboard_mouse(body, p),
             Section::Storage => self.storage(body, p, weak, cx),
-            Section::Appearance => self.appearance(body, p, weak),
+            Section::Appearance => self.appearance(body, p, weak, cx),
             Section::About => self.about(body, p),
         };
         for (field, message) in &self.errors {
