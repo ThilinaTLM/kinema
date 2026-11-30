@@ -217,11 +217,14 @@ accessible names.
   player control, libmpv line, limit field) and uses the same actions, so keys
   still go only to the OS keyring. Do not add wizard-only credential or
   settings logic.
-- It opens **by itself once per start**, on the first settings snapshot, only
-  while `welcome` in `settings.toml` is pending. **Done** stores `completed`,
-  **Skip setup** or Esc stores `skipped`; after that it opens only from
-  Settings › General › **Run setup again**. The state lives in the TOML
-  settings, never in SQLite.
+- It opens **by itself only on a fresh install**: on the first settings
+  snapshot of a start, while `welcome` in `settings.toml` is `pending`. Only a
+  missing settings file starts pending. An existing file without the key
+  predates the welcome and counts as already set up (`completed`), so existing
+  users never see it unasked. Settings saved before the sheet closes keep it
+  `pending`. **Done** stores `completed`, **Skip setup** or Esc stores
+  `skipped`; after that it opens only from Settings › General › **Run setup
+  again**. The state lives in the TOML settings, never in SQLite.
 - **Done** stays open when the limit is invalid or the save cannot be
   submitted, with the error on the sheet. Skip always closes. Changing step
   drops a half-typed secret.

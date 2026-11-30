@@ -51,12 +51,14 @@ pub enum MotionChoice {
 
 /// Whether the first-run welcome sheets were finished or dismissed.
 ///
-/// Only `Completed` and `Skipped` are written; a missing key means `Pending`.
+/// Only a fresh install (no settings file) starts `Pending`, and every save
+/// writes the state, so a change made before the welcome closes keeps it
+/// pending. An existing file without the key predates the welcome and counts
+/// as already set up (`Completed`).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WelcomeState {
     #[default]
-    #[serde(skip)]
     Pending,
     Completed,
     Skipped,
@@ -339,8 +341,9 @@ struct Document {
     /// ISO 639-1 codes; aliases and case are normalized on load, never rewritten there.
     #[serde(default)]
     subtitle_languages: Option<Vec<String>>,
-    /// `completed` or `skipped`; absent while the welcome is still pending.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// `pending`, `completed` or `skipped`; always written. A missing key means
+    /// the file predates the welcome, so it loads as `completed`.
+    #[serde(default)]
     welcome: Option<WelcomeState>,
     indexer: String,
     debrid: String,
@@ -380,7 +383,7 @@ impl Document {
             poster_size: settings.poster_size,
             reduce_motion: settings.reduce_motion,
             subtitle_languages: Some(settings.subtitle_languages.to_vec()),
-            welcome: (settings.welcome != WelcomeState::Pending).then_some(settings.welcome),
+            welcome: Some(settings.welcome),
             indexer: match settings.indexer {
                 IndexerKind::Torrentio => "torrentio",
                 IndexerKind::Peerflix => "peerflix",
@@ -416,7 +419,7 @@ impl Document {
                 None => SubtitleLanguages::default(),
                 Some(codes) => SubtitleLanguages::new(codes).map_err(|_| SettingsError::Invalid)?,
             },
-            welcome: self.welcome.unwrap_or_default(),
+            welcome: self.welcome.unwrap_or(WelcomeState::Completed),
             indexer: match self.indexer.as_str() {
                 "torrentio" => IndexerKind::Torrentio,
                 "peerflix" => IndexerKind::Peerflix,
@@ -631,22 +634,48 @@ mod tests {
     }
 
     #[test]
-    fn welcome_state_roundtrips_and_missing_key_is_pending()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn welcome_is_pending_only_on_a_fresh_install() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let store = SettingsStore::open(&paths(dir.path()))?;
-        // No file yet: first run.
+        // No file yet: a fresh install.
         assert_eq!(store.load()?.welcome, WelcomeState::Pending);
         assert!(store.load()?.welcome.opens_automatically());
-        // An existing file without the key is still pending, and it is not rewritten.
+        // A change saved before the welcome closes keeps it pending.
+        store.save(&Settings {
+            media_limit_bytes: 7 * 1024 * 1024 * 1024,
+            ..Settings::default()
+        })?;
+        assert!(std::fs::read_to_string(&store.path)?.contains("welcome = \"pending\""));
+        assert!(store.load()?.welcome.opens_automatically());
+        Ok(())
+    }
+
+    #[test]
+    fn existing_file_without_welcome_counts_as_set_up() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let store = SettingsStore::open(&paths(dir.path()))?;
         let old = "version = 1\nindexer = \"torrentio\"\ndebrid = \"real-debrid\"\nmedia_limit_bytes = 1234\nplayer = \"mpv\"\n";
         std::fs::write(&store.path, old)?;
-        assert_eq!(store.load()?.welcome, WelcomeState::Pending);
+        let loaded = store.load()?;
+        assert_eq!(loaded.welcome, WelcomeState::Completed);
+        assert!(!loaded.welcome.opens_automatically());
+        // Loading never rewrites the file; the next save records the state.
         assert_eq!(std::fs::read_to_string(&store.path)?, old);
-        // Pending is never written, so saving keeps the key absent.
-        store.save(&store.load()?)?;
-        assert!(!std::fs::read_to_string(&store.path)?.contains("welcome"));
-        for state in [WelcomeState::Completed, WelcomeState::Skipped] {
+        store.save(&loaded)?;
+        assert!(std::fs::read_to_string(&store.path)?.contains("welcome = \"completed\""));
+        assert_eq!(store.load()?.media_limit_bytes, 1234);
+        Ok(())
+    }
+
+    #[test]
+    fn welcome_state_roundtrips() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let store = SettingsStore::open(&paths(dir.path()))?;
+        for state in [
+            WelcomeState::Pending,
+            WelcomeState::Completed,
+            WelcomeState::Skipped,
+        ] {
             let settings = Settings {
                 welcome: state,
                 ..Settings::default()
@@ -654,7 +683,10 @@ mod tests {
             store.save(&settings)?;
             let loaded = store.load()?;
             assert_eq!(loaded.welcome, state);
-            assert!(!loaded.welcome.opens_automatically());
+            assert_eq!(
+                loaded.welcome.opens_automatically(),
+                state == WelcomeState::Pending
+            );
             // Unrelated values survive.
             assert_eq!(
                 loaded.media_limit_bytes,
@@ -669,7 +701,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let store = SettingsStore::open(&paths(dir.path()))?;
         let old = "version = 1\nindexer = \"torrentio\"\ndebrid = \"real-debrid\"\nmedia_limit_bytes = 1234\nplayer = \"mpv\"\n";
-        for value in ["\"pending\"", "\"Completed\"", "\"done\"", "true", "1"] {
+        for value in ["\"Pending\"", "\"Completed\"", "\"done\"", "true", "1"] {
             let invalid = format!("{old}welcome = {value}\n");
             std::fs::write(&store.path, &invalid)?;
             assert!(matches!(store.load(), Err(SettingsError::Invalid)));
