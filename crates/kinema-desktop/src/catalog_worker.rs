@@ -283,6 +283,9 @@ pub(crate) enum Submit {
 struct MailState {
     local: VecDeque<LocalRequest>,
     local_events: VecDeque<LocalEvent>,
+    /// Personal revision of the newest acknowledgement, reused when the worker
+    /// fails the remaining queue so those events are not rejected as stale.
+    local_revision: u64,
     local_outstanding: usize,
     local_burst: usize,
     slots: [Option<Request>; 2],
@@ -958,10 +961,23 @@ pub(crate) enum Poll {
 /// Closes the mailbox however the worker thread ends, including a panic.
 struct CloseOnExit(Arc<Mailbox>);
 
+const WORKER_STOPPED: &str = "The catalog worker stopped. Restart Kinema to retry.";
+
 impl Drop for CloseOnExit {
     fn drop(&mut self) {
         tracing::info!("Catalog worker stopped");
         self.0.close();
+        // A normal exit has drained the local queue already; after a panic,
+        // accepted requests still get exactly one (failed) acknowledgement.
+        let mut state = self.0.lock();
+        while let Some(request) = state.local.pop_front() {
+            let revision = state.local_revision;
+            state.local_events.push_back(LocalEvent {
+                request,
+                revision,
+                result: Err(WORKER_STOPPED.into()),
+            });
+        }
     }
 }
 
@@ -1177,22 +1193,40 @@ fn run<B: Backend>(
     while let Some(ready) = mailbox.next::<B>(in_flight) {
         match ready {
             Ready::Local(request) => {
-                let result = if backend.is_none() {
-                    open().map(|opened| backend = Some(opened))
-                } else {
-                    Ok(())
-                }
-                .and_then(|()| {
-                    let backend = backend
-                        .as_mut()
-                        .ok_or("The local catalog could not be opened.")?;
-                    execute_local(backend, &request.operation, &mut personal_revision)
-                });
-                mailbox.lock().local_events.push_back(LocalEvent {
+                // Every accepted request is acknowledged exactly once, even if
+                // the backend panics: fail it, then let the thread end as before
+                // (`CloseOnExit` fails the rest of the queue).
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if backend.is_none() {
+                        open().map(|opened| backend = Some(opened))
+                    } else {
+                        Ok(())
+                    }
+                    .and_then(|()| {
+                        let backend = backend
+                            .as_mut()
+                            .ok_or("The local catalog could not be opened.")?;
+                        execute_local(backend, &request.operation, &mut personal_revision)
+                    })
+                }));
+                let (result, panic) = match result {
+                    Ok(result) => (result, None),
+                    Err(payload) => {
+                        tracing::error!(category = "local_panic", "Catalog local work panicked");
+                        (Err(WORKER_STOPPED.into()), Some(payload))
+                    }
+                };
+                let mut state = mailbox.lock();
+                state.local_revision = personal_revision;
+                state.local_events.push_back(LocalEvent {
                     request,
                     revision: personal_revision,
                     result,
                 });
+                drop(state);
+                if let Some(payload) = panic {
+                    std::panic::resume_unwind(payload);
+                }
             }
             Ready::Completed(completed) => {
                 in_flight -= 1;

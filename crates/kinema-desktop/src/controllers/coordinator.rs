@@ -9,6 +9,7 @@
 //! owns both workers and its polling task; no blocking work runs on the UI thread.
 //! `needs_quit_confirmation` includes pending launches, not just active sessions.
 mod continuity;
+mod library_export;
 mod neighbours;
 mod personal;
 mod playback;
@@ -17,6 +18,7 @@ mod search;
 pub(crate) use continuity::EpisodeLaunch;
 #[cfg(all(test, feature = "ui-probe-test"))]
 pub(crate) use continuity::{NeighbourEvent, SessionProbe, SwapError, SwapRequest, SwapStep};
+pub(crate) use library_export::ExportStatus;
 pub use neighbours::DirectPlay;
 use neighbours::FlowStore;
 #[cfg(all(test, feature = "ui-probe-test"))]
@@ -293,6 +295,7 @@ impl NoticeTopic {
 
 pub struct AppCoordinator {
     personal_state: PersonalStore,
+    library_export: library_export::ExportState,
     pub(crate) library: Resource<Vec<BrowseTitle>>,
     pub(crate) library_titles: Vec<BrowseTitle>,
     pub(crate) library_has_more: bool,
@@ -392,6 +395,7 @@ impl AppCoordinator {
             app: AppWorker::spawn().map_err(|error| { tracing::error!(worker = "application", io_kind = ?error.kind(), "UI worker could not start"); error.to_string() }),
             tracker: Tracker::default(),
             personal_state: PersonalStore::default(),
+            library_export: Default::default(),
             library: Resource::default(),
             library_titles: Vec::new(),
             library_has_more: false,
@@ -488,6 +492,7 @@ impl AppCoordinator {
             app: Err("Fixture source".into()),
             tracker: Tracker::default(),
             personal_state: PersonalStore::default(),
+            library_export: Default::default(),
             library: Resource::default(),
             library_titles: Vec::new(),
             library_has_more: false,

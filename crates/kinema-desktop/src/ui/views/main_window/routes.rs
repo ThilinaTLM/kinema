@@ -149,8 +149,8 @@ impl MainWindow {
         cx.notify();
     }
     /// Every toast the main window should show now, derived from state: the
-    /// global notice, the personal-state notice, the Transfers cleanup result
-    /// and the current route's conditions. See `ui::primitives::toast`.
+    /// global notice, the personal-state notice, the library export outcome,
+    /// the Transfers cleanup result and the current route's conditions. See `ui::primitives::toast`.
     pub(super) fn toast_specs(&self, cx: &mut Context<Self>) -> Vec<ToastSpec> {
         let mut specs = Vec::new();
         let (notice, topic) = {
@@ -174,6 +174,7 @@ impl MainWindow {
             );
         }
         specs.extend(self.personal_toast(cx));
+        specs.extend(self.export_toast(cx));
         specs.extend(self.transfers.update(cx, |t, cx| t.toast_spec(cx)));
         match &self.route {
             Route::Browse => specs.extend(self.browse.update(cx, |b, cx| b.toast_spec(cx))),
@@ -187,6 +188,32 @@ impl MainWindow {
     pub(super) fn sync_toasts(&mut self, cx: &mut Context<Self>) {
         let specs = self.toast_specs(cx);
         self.toasts.update(cx, |host, cx| host.sync(specs, cx));
+    }
+
+    /// The library export outcome: a confirmation that expires, or a sticky
+    /// failure. Nothing shows while the export runs (Settings shows progress).
+    fn export_toast(&self, cx: &mut Context<Self>) -> Option<ToastSpec> {
+        use crate::controllers::coordinator::ExportStatus;
+        let status = self.coordinator.read(cx).library_export_status()?.clone();
+        let (tone, label, message) = match &status {
+            ExportStatus::Running => return None,
+            ExportStatus::Done(message) => (AlertTone::Success, "Library exported", message),
+            ExportStatus::Failed(message) => (AlertTone::Error, "Library export failed", message),
+        };
+        let coordinator = self.coordinator.downgrade();
+        let spec = ToastSpec::new("library-export", tone, label)
+            .body(message.clone())
+            .on_close({
+                let status = status.clone();
+                move |cx| {
+                    let _ = coordinator.update(cx, |c, cx| c.dismiss_library_export(&status, cx));
+                }
+            });
+        Some(if tone == AlertTone::Success {
+            spec.timeout(timing::TOAST_TIMEOUT)
+        } else {
+            spec
+        })
     }
 
     /// The one global personal-state toast: confirmation (with Undo after a

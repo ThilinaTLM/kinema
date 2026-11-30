@@ -1420,3 +1420,148 @@ fn progress_timestamps_advance_beyond_all_prior_checkpoints_despite_older_wall_c
     );
     Ok(())
 }
+
+fn export_document(
+    service: &mut CatalogService,
+) -> Result<kinema_core::library_export::LibraryExport, CatalogError> {
+    match service.library_operation(LibraryOperation::Export)? {
+        LibraryResult::Export(document) => Ok(*document),
+        other => panic!("export result expected, got {other:?}"),
+    }
+}
+
+#[test]
+fn export_keys_personal_records_by_external_ids_only() -> TestResult {
+    use kinema_core::library_export::{ExportKind, ExportProgress, ExportWatched, SkippedCounts};
+    let dir = tempfile::tempdir()?;
+    let mut service = CatalogService::open(&dir.path().join("catalog"))?;
+    seed(&service)?;
+    // Title 1: tmdb movie with membership, watch and progress. Title 3: a movie
+    // with progress but no external ID (skipped). Title 4: a catalog-only movie
+    // with an ID but no personal record (absent). Series 2: episode records.
+    service.connection.execute_batch(
+        "INSERT INTO titles(id,kind,locale,updated_at) VALUES (4,'movie','en-US',1);
+         INSERT INTO metadata_fetches(id,title_id,provider,resource_key,locale,fetched_at,success_kind,completeness) VALUES(10001,1,'tmdb','title','en-US',1,'data','detail'),(10002,4,'tmdb','title','en-US',1,'data','detail');
+         INSERT INTO title_identifiers(namespace,media_kind,external_id,title_id,fetch_state_id,observed_at) VALUES('tmdb','movie','603',1,10001,1),('imdb','movie','tt0000004',4,10002,1);
+         INSERT INTO library_entries(title_id,added_at) VALUES (1,5),(3,6);
+         INSERT INTO movie_watch_state(title_id,watched,updated_at) VALUES (1,0,9);
+         INSERT INTO movie_playback_progress(title_id,position_ms,duration_ms,updated_at,revision) VALUES(1,500,1000,20,3),(3,100,NULL,30,7);
+         INSERT INTO episode_watch_state(episode_id,watched,updated_at) VALUES (101,1,60);
+         INSERT INTO episode_playback_progress(episode_id,position_ms,duration_ms,updated_at,revision) VALUES(100,800,NULL,40,2);",
+    )?;
+    let document = export_document(&mut service)?;
+    assert_eq!(
+        document.skipped,
+        SkippedCounts {
+            titles: 1,
+            episodes: 0
+        }
+    );
+    assert_eq!(document.items.len(), 2);
+    let movie = &document.items[0];
+    assert_eq!(movie.kind, ExportKind::Movie);
+    assert_eq!(movie.ids.tmdb.as_deref(), Some("603"));
+    assert_eq!(movie.library.map(|l| l.added_at), Some(5));
+    assert_eq!(
+        movie.watched,
+        Some(ExportWatched {
+            watched: false,
+            updated_at: 9
+        })
+    );
+    assert_eq!(
+        movie.progress,
+        Some(ExportProgress {
+            position_ms: 500,
+            duration_ms: Some(1000),
+            updated_at: 20
+        })
+    );
+    let show = &document.items[1];
+    assert_eq!(show.kind, ExportKind::Series);
+    assert_eq!(show.ids.imdb.as_deref(), Some("tt1234567"));
+    assert!(show.library.is_none());
+    let episodes = show
+        .episodes
+        .iter()
+        .map(|e| {
+            (
+                e.season,
+                e.episode,
+                e.watched.is_some(),
+                e.progress.is_some(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(episodes, vec![(1, 1, false, true), (1, 2, true, false)]);
+    // Reading never writes: a second export is byte-identical except for the time.
+    let mut again = export_document(&mut service)?;
+    again.exported_at = document.exported_at;
+    assert_eq!(again, document);
+    Ok(())
+}
+
+#[test]
+fn export_of_an_empty_library_is_an_empty_document() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let mut service = CatalogService::open(&dir.path().join("catalog"))?;
+    seed(&service)?;
+    let document = export_document(&mut service)?;
+    assert!(document.items.is_empty());
+    assert_eq!(document.skipped, Default::default());
+    assert!(document.exported_at > 0);
+    Ok(())
+}
+
+#[test]
+fn export_counts_episodes_of_unidentified_series_as_skipped() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let mut service = CatalogService::open(&dir.path().join("catalog"))?;
+    seed(&service)?;
+    service.connection.execute_batch(
+        "DELETE FROM title_identifiers WHERE title_id=2;
+         INSERT INTO episode_watch_state(episode_id,watched,updated_at) VALUES (100,1,1),(101,1,2);",
+    )?;
+    let document = export_document(&mut service)?;
+    assert!(document.items.is_empty());
+    assert_eq!(document.skipped.titles, 1);
+    assert_eq!(document.skipped.episodes, 2);
+    Ok(())
+}
+
+#[test]
+fn export_identifiers_are_one_per_namespace_and_ordered() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let mut service = CatalogService::open(&dir.path().join("catalog"))?;
+    seed(&service)?;
+    // Insert TMDB before IMDb for a series that already has an IMDb ID, and a
+    // second movie, so row order differs from namespace order.
+    service.connection.execute_batch(
+        "INSERT INTO titles(id,kind,locale,updated_at) VALUES (5,'movie','en-US',1);
+         INSERT INTO metadata_fetches(id,title_id,provider,resource_key,locale,fetched_at,success_kind,completeness) VALUES(10003,2,'tmdb','title','en-US',1,'data','detail'),(10004,5,'tmdb','title','en-US',1,'data','detail');
+         INSERT INTO title_identifiers(namespace,media_kind,external_id,title_id,fetch_state_id,observed_at) VALUES('tmdb','movie','550',5,10004,1),('tmdb','series','1396',2,10003,1),('imdb','movie','tt0137523',5,10004,1);
+         INSERT INTO library_entries(title_id,added_at) VALUES (2,1),(5,2);",
+    )?;
+    // Storage holds at most one ID per title and namespace.
+    assert!(service.connection.execute(
+        "INSERT INTO title_identifiers(namespace,media_kind,external_id,title_id,fetch_state_id,observed_at) VALUES('imdb','series','tt7654321',2,10003,1)",
+        [],
+    ).is_err());
+    let document = export_document(&mut service)?;
+    let ids = document
+        .items
+        .iter()
+        .map(|i| (i.ids.imdb.as_deref(), i.ids.tmdb.as_deref()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        ids,
+        vec![
+            (Some("tt0137523"), Some("550")),
+            (Some("tt1234567"), Some("1396"))
+        ]
+    );
+    let mut again = export_document(&mut service)?;
+    again.exported_at = document.exported_at;
+    assert_eq!(again.to_json()?, document.to_json()?);
+    Ok(())
+}

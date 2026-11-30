@@ -118,6 +118,8 @@ pub(crate) enum LibraryOperation {
         snapshot: SeasonSnapshot,
         watched: bool,
     },
+    /// Read-only snapshot of every personal record, keyed by external IDs.
+    Export,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum LibraryResult {
@@ -137,6 +139,7 @@ pub(crate) enum LibraryResult {
     Episode(PersonalEpisode),
     SeasonSnapshot(SeasonSnapshot),
     Season(Vec<PersonalEpisode>),
+    Export(Box<kinema_core::library_export::LibraryExport>),
 }
 
 pub(super) fn title_id(tx: &Transaction<'_>, reference: &TitleRef) -> Result<i64, CatalogError> {
@@ -215,6 +218,8 @@ fn episode_personal(tx: &Transaction<'_>, id: i64) -> Result<PersonalEpisode, Ca
     })
 }
 
+#[path = "catalog_library_export.rs"]
+mod export;
 #[path = "catalog_library_query.rs"]
 mod query;
 use query::{detail, listing, personal, snapshot};
@@ -255,6 +260,9 @@ impl CatalogService {
                 LibraryResult::Episodes(query::batch_episodes(&tx, &refs)?)
             }
             LibraryOperation::List(query) => LibraryResult::Page(listing(&tx, query)?),
+            LibraryOperation::Export => {
+                LibraryResult::Export(Box::new(export::export(&tx, wall_millis()?)?))
+            }
             LibraryOperation::Detail(reference) => {
                 LibraryResult::Detail(Box::new(detail(&tx, title_id(&tx, &reference)?)?))
             }

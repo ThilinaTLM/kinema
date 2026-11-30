@@ -20,9 +20,11 @@ them. Settings live in `config/settings.toml`. Logs go to `cache/logs`, artwork 
 these places. **Deleting the database deletes the Library, watched state and
 resume progress.**
 
-> **Known debt:** personal records exist only in `catalog.sqlite3`, with no
-> backup or export, so one corrupted or deleted file loses them. Do not add more
-> irreplaceable data to the database without a recovery path. Fix:
+> **Known debt:** personal records exist only in `catalog.sqlite3`. A manual
+> [export](#portability-export) is the only copy outside it; there is no
+> automatic backup and no import yet, so one corrupted or deleted file loses
+> everything since the last export. Do not add more irreplaceable data to the
+> database without a recovery path. Fix:
 > [watch history and portability](../proposals/watch-history-and-portability.md).
 
 > Never reset or migrate the developer's `data/catalog.sqlite3` by hand. It
@@ -150,6 +152,44 @@ Personal records are Library membership, watched state and playback progress.
   per-item epoch. Each checkpoint compares the epoch inside its transaction, so
   deleted progress can never come back from a late write. See
   [playback](playback.md#progress-and-resume).
+
+### Portability (export)
+
+**Settings → General → Export library** writes a versioned JSON file of the
+personal records. The format is `kinema_core::library_export` (pure, tested);
+`catalog_library_export.rs` reads it and `library_export.rs` writes the file.
+
+- **Format:** `{"format": "kinema-library", "version": 1, "exported_at", "items",
+  "skipped"}`. Times are UTC Unix milliseconds. A reader refuses another
+  `format`, any other `version` and unknown fields. Changing the shape means a
+  new version.
+- **Contents:** per title, Library membership (`added_at`), and for movies the
+  watched state and progress checkpoint; per episode, the watched state and
+  progress checkpoint. Watched state keeps its mutation time (`updated_at`),
+  including explicit *unwatched* rows, so a later import can apply "newest
+  mutation wins". Checkpoints carry `position_ms`, `duration_ms` (when known)
+  and `updated_at`; the position depends on the release played, and the
+  duration lets an importer judge that. Absent facts are omitted, never zero.
+- **MUST: keys are external IDs.** Titles are keyed by `kind` plus their valid
+  IMDb and/or TMDB IDs from `title_identifiers`; episodes by their series plus
+  `season` and `episode` numbers. Local row IDs, epochs, revisions and active
+  runs never appear.
+- **MUST: honest skips.** A title with personal records but no valid external
+  ID is not exported; it and its episode records are counted in `skipped`, and
+  the outcome toast names the count. Titles without personal records are not
+  exported at all.
+- **MUST: exclusions.** No credentials, tokens, URLs, file paths, stream
+  memory (release names, hashes, provider files) or catalog metadata.
+- **Deterministic:** items sort by kind, IMDb ID, then TMDB ID (numeric);
+  episodes by season, then episode.
+- **Off the UI thread:** `LibraryOperation::Export` is a read on the FIFO
+  local queue (one consistent transaction, not a mutation); serialization and
+  the write run on the background executor. One export runs at a time.
+- **Atomic write:** a temp file in the chosen directory is synced and renamed
+  over the destination, so a failure never leaves a truncated file. Logs carry
+  counts and I/O categories, never the path or contents.
+- **Unqualified:** only tested on Linux. Native save prompts and
+  replace-on-rename on Windows and macOS (and sandboxed portals) are untested.
 
 ### Stream memory
 
