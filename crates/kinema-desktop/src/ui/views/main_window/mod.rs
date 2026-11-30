@@ -33,6 +33,7 @@ mod routes;
 #[cfg(all(test, feature = "ui-probe-test"))]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
+mod welcome;
 
 use gpui::{prelude::*, *};
 use kinema_core::{MediaKind, library::LibraryKind, provider::ProviderId};
@@ -96,6 +97,11 @@ pub struct MainWindow {
     cancel_focus: FocusHandle,
     focus: FocusHandle,
     observed_query: String,
+    /// The welcome sheet's host view, while it is open.
+    welcome: Option<Entity<super::settings::SettingsWindow>>,
+    welcome_subscription: Option<Subscription>,
+    /// The automatic first-run check ran (once per start).
+    welcome_checked: bool,
     _subscriptions: Vec<Subscription>,
 }
 impl MainWindow {
@@ -136,6 +142,7 @@ impl MainWindow {
                     if matches!(event, CoordinatorEvent::OpenStreamPicker) {
                         this.open_stream_picker(window, cx);
                     }
+                    this.welcome_event(event, window, cx);
                 },
             ),
             cx.subscribe(&coordinator, |this, _, event: &CoordinatorEvent, cx| {
@@ -238,6 +245,9 @@ impl MainWindow {
             menu_subscription: None,
             chooser: None,
             cancel_focus: cx.focus_handle().tab_stop(true),
+            welcome: None,
+            welcome_subscription: None,
+            welcome_checked: false,
             _subscriptions: subscriptions,
         }
     }
@@ -316,6 +326,9 @@ impl Render for MainWindow {
             .track_focus(&self.focus)
             .key_context("KinemaMain")
             .on_action(cx.listener(|this, _: &V3Search, window, cx| {
+                if this.welcome_open() {
+                    return;
+                }
                 if !matches!(this.route, Route::Browse) {
                     this.leave_detail(window, cx);
                 }
@@ -324,9 +337,13 @@ impl Render for MainWindow {
             .on_action(cx.listener(|this, _: &V3Refresh, _, cx| {
                 this.refresh(cx);
             }))
-            .on_action(cx.listener(|this, _: &V3Local, window, cx| this.open_local(window, cx)))
+            .on_action(cx.listener(|this, _: &V3Local, window, cx| {
+                if !this.welcome_open() {
+                    this.open_local(window, cx)
+                }
+            }))
             .on_action(cx.listener(|this, _: &V3Transfers, window, cx| {
-                if this.coordinator.read(cx).quit_requested {
+                if this.coordinator.read(cx).quit_requested || this.welcome_open() {
                     return;
                 }
                 let handle = this.transfers_popover.borrow().clone();
@@ -343,7 +360,7 @@ impl Render for MainWindow {
                         c.quit_requested = false;
                         cx.notify();
                     });
-                } else if !matches!(this.route, Route::Browse) {
+                } else if !matches!(this.route, Route::Browse) && !this.welcome_open() {
                     this.back(window, cx);
                 }
             }))
@@ -352,6 +369,7 @@ impl Render for MainWindow {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let modifiers = event.keystroke.modifiers;
                 if matches!(this.route, Route::Browse)
+                    && !this.welcome_open()
                     && !modifiers.control
                     && !modifiers.platform
                     && !modifiers.alt
@@ -408,6 +426,7 @@ impl Render for MainWindow {
                     .with_priority(10),
                 )
             })
+            .when_some(self.welcome.clone(), |el, welcome| el.child(welcome))
             .when(confirmation, |el| {
                 el.child(super::quit::confirmation_for_close(
                     self.coordinator.clone(),

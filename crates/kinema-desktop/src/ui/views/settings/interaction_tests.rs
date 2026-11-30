@@ -367,3 +367,197 @@ fn opensubtitles_login_entry_needs_both_fields_and_clears_them(cx: &mut TestAppC
         })
         .unwrap();
 }
+
+// ── Welcome sheet ────────────────────────────────────────────────────────────
+use crate::settings::WelcomeState;
+use std::{cell::RefCell, rc::Rc};
+
+actions!(welcome_test, [HostEscape, HostTab]);
+/// Stands in for the main window: host bindings that the sheet must outrank.
+struct WelcomeHost {
+    welcome: Entity<SettingsWindow>,
+    host_actions: Rc<RefCell<u32>>,
+    _subscription: Subscription,
+}
+impl Render for WelcomeHost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (escape, tab) = (self.host_actions.clone(), self.host_actions.clone());
+        div()
+            .key_context("WelcomeTestHost")
+            .on_action(move |_: &HostEscape, _, _| *escape.borrow_mut() += 1)
+            .on_action(move |_: &HostTab, _, _| *tab.borrow_mut() += 1)
+            .size_full()
+            .relative()
+            .child(self.welcome.clone())
+    }
+}
+fn welcome_host(
+    step: WelcomeStep,
+    cx: &mut TestAppContext,
+) -> (
+    WindowHandle<WelcomeHost>,
+    Rc<RefCell<Vec<WelcomeState>>>,
+    Rc<RefCell<u32>>,
+) {
+    cx.update(|cx| {
+        theme::init(cx);
+        cx.bind_keys([
+            KeyBinding::new("escape", HostEscape, Some("WelcomeTestHost")),
+            KeyBinding::new("tab", HostTab, Some("WelcomeTestHost")),
+        ]);
+    });
+    let closed = Rc::new(RefCell::new(Vec::new()));
+    let host_actions = Rc::new(RefCell::new(0));
+    let handle = cx.add_window({
+        let (closed, host_actions) = (closed.clone(), host_actions.clone());
+        move |window, cx| {
+            let coordinator = cx.new(|cx| {
+                let mut state = AppCoordinator::fixture(Vec::new(), None, cx);
+                state.settings = Some(Settings::default());
+                state
+            });
+            let welcome =
+                cx.new(|cx| SettingsWindow::welcome_fixture(coordinator, step, window, cx));
+            let sink = closed;
+            let subscription = cx.subscribe(&welcome, move |_, _, event: &WelcomeClosed, _| {
+                sink.borrow_mut().push(event.0)
+            });
+            WelcomeHost {
+                welcome,
+                host_actions,
+                _subscription: subscription,
+            }
+        }
+    });
+    cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+    cx.run_until_parked();
+    (handle, closed, host_actions)
+}
+fn key(handle: WindowHandle<WelcomeHost>, keystroke: &str, cx: &mut TestAppContext) {
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.draw(cx).clear(cx);
+        window.dispatch_event(
+            KeyDownEvent {
+                keystroke: Keystroke::parse(keystroke).unwrap(),
+                is_held: false,
+                prefer_character_input: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.draw(cx).clear(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+fn welcome_of(
+    handle: WindowHandle<WelcomeHost>,
+    cx: &mut TestAppContext,
+) -> Entity<SettingsWindow> {
+    handle
+        .read_with(cx, |host, _| host.welcome.clone())
+        .unwrap()
+}
+
+#[gpui::test]
+fn welcome_walks_the_steps_and_done_records_completed(cx: &mut TestAppContext) {
+    let (handle, closed, _) = welcome_host(WelcomeStep::Metadata, cx);
+    let welcome = welcome_of(handle, cx);
+    welcome.update(cx, |view, cx| {
+        assert_eq!(view.welcome_step(), Some(WelcomeStep::Metadata));
+        // The Debrid step drives the same setting change as Settings › Accounts.
+        view.welcome_go(WelcomeStep::Debrid, cx);
+        view.change("Debrid", SettingChange::Debrid(DebridKind::AllDebrid), cx);
+        view.welcome_go(WelcomeStep::Storage, cx);
+        view.limit.update(cx, |input, cx| input.set_text("35", cx));
+        view.finish_welcome(WelcomeState::Completed, cx);
+        assert_eq!(view.settings.welcome, WelcomeState::Completed);
+        assert_eq!(view.settings.debrid, DebridKind::AllDebrid);
+        assert_eq!(view.settings.media_limit_bytes, 35 * 1024 * 1024 * 1024);
+    });
+    assert_eq!(*closed.borrow(), [WelcomeState::Completed]);
+}
+
+#[gpui::test]
+fn welcome_done_with_an_invalid_limit_stays_open_and_skip_still_closes(cx: &mut TestAppContext) {
+    let (handle, closed, _) = welcome_host(WelcomeStep::Storage, cx);
+    let welcome = welcome_of(handle, cx);
+    welcome.update(cx, |view, cx| {
+        view.limit.update(cx, |input, cx| input.set_text("0", cx));
+        view.finish_welcome(WelcomeState::Completed, cx);
+        assert!(view.errors.contains_key("Cache limit"));
+        assert_eq!(view.settings.welcome, WelcomeState::Pending);
+    });
+    assert!(closed.borrow().is_empty());
+    welcome.update(cx, |view, cx| {
+        view.finish_welcome(WelcomeState::Skipped, cx)
+    });
+    assert_eq!(*closed.borrow(), [WelcomeState::Skipped]);
+    welcome.read_with(cx, |view, _| {
+        assert_eq!(view.settings.welcome, WelcomeState::Skipped);
+        assert_eq!(
+            view.settings.media_limit_bytes,
+            Settings::default().media_limit_bytes
+        );
+    });
+}
+
+#[gpui::test]
+fn welcome_escape_skips_and_tab_stays_in_the_sheet(cx: &mut TestAppContext) {
+    let (handle, closed, host_actions) = welcome_host(WelcomeStep::Debrid, cx);
+    for _ in 0..4 {
+        key(handle, "tab", cx);
+    }
+    assert!(closed.borrow().is_empty());
+    key(handle, "escape", cx);
+    assert_eq!(*closed.borrow(), [WelcomeState::Skipped]);
+    assert_eq!(
+        *host_actions.borrow(),
+        0,
+        "host Tab/Esc bindings were outranked"
+    );
+}
+
+#[gpui::test]
+fn welcome_step_change_drops_a_half_typed_secret(cx: &mut TestAppContext) {
+    let (handle, _, _) = welcome_host(WelcomeStep::Metadata, cx);
+    let welcome = welcome_of(handle, cx);
+    welcome.update(cx, |view, cx| {
+        view.editing = Some(Account::Tmdb);
+        view.secret
+            .update(cx, |input, cx| input.set_text("fixture-only-value", cx));
+        view.welcome_go(WelcomeStep::Debrid, cx);
+        assert!(view.editing.is_none());
+        assert_eq!(view.secret.read(cx).text(), "");
+        assert_eq!(
+            view.status.get(&Account::Tmdb),
+            Some(&AccountStatus::Missing)
+        );
+    });
+}
+
+#[gpui::test]
+fn keyring_unavailable_shows_the_settings_guidance_on_welcome_rows(cx: &mut TestAppContext) {
+    let (handle, _, _) = welcome_host(WelcomeStep::Debrid, cx);
+    let welcome = welcome_of(handle, cx);
+    welcome.update(cx, |view, _| {
+        view.fixture_keyring_unavailable();
+        let guidance = view
+            .unavailable_guidance(Account::RealDebrid, AccountStatus::Unavailable)
+            .unwrap();
+        assert!(guidance.starts_with("Secure credential storage is unavailable"));
+        assert!(guidance.contains("OS keyring"));
+        // A field error already explains it; the row does not repeat it.
+        view.errors
+            .insert(Account::RealDebrid.label(), "fixture error".into());
+        assert!(
+            view.unavailable_guidance(Account::RealDebrid, AccountStatus::Unavailable)
+                .is_none()
+        );
+        assert!(
+            view.unavailable_guidance(Account::Tmdb, AccountStatus::Missing)
+                .is_none()
+        );
+    });
+}

@@ -2382,7 +2382,14 @@ impl Render for Lab {
 }
 
 // ── P4 Settings: append-only production fixture scene registrations ──────────
-const SETTINGS_SCENES: [&str; 11] = [
+const SETTINGS_SCENES: [&str; 17] = [
+    // First-run welcome sheet over a plain canvas, one scene per step.
+    "welcome-metadata",
+    "welcome-debrid",
+    "welcome-playback",
+    "welcome-playback-missing",
+    "welcome-storage",
+    "welcome-keyring-unavailable",
     "settings-general",
     "settings-accounts-no-token",
     "settings-accounts",
@@ -2431,6 +2438,12 @@ fn open_settings_fixture(
             }),
         ),
     }));
+    if scene.starts_with("welcome-") {
+        options.window_bounds = Some(WindowBounds::Windowed(Bounds {
+            origin: point(px(0.), px(0.)),
+            size: size(px(1100.), px(760.)),
+        }));
+    }
     if let Err(error) = cx.open_window(options, |window, cx| {
         let coordinator = cx.new(|cx| {
             let mut state = AppCoordinator::fixture(Vec::new(), None, cx);
@@ -2467,9 +2480,31 @@ fn open_settings_fixture(
             });
             state
         });
+        if let Some(step) = scene.strip_prefix("welcome-") {
+            use settings::WelcomeStep;
+            let step = match step {
+                "debrid" | "keyring-unavailable" => WelcomeStep::Debrid,
+                "playback" | "playback-missing" => WelcomeStep::Playback,
+                "storage" => WelcomeStep::Storage,
+                _ => WelcomeStep::Metadata,
+            };
+            let missing = scene == "welcome-playback-missing";
+            let keyring = scene == "welcome-keyring-unavailable";
+            let welcome = cx.new(|cx| {
+                let mut view = SettingsWindow::welcome_fixture(coordinator, step, window, cx);
+                if missing {
+                    view.fixture_environment(Err(kinema_mpv::PlaybackFailure::LibmpvUnavailable));
+                }
+                if keyring {
+                    view.fixture_keyring_unavailable();
+                }
+                view
+            });
+            return cx.new(|_| LabHost(welcome.into()));
+        }
         let no_token = scene == "settings-accounts-no-token";
         let no_subtitle_key = scene == "settings-accounts-no-subtitle-key";
-        cx.new(|cx| {
+        let view = cx.new(|cx| {
             let mut view = SettingsWindow::fixture(coordinator, section, window, cx);
             if no_token {
                 view.fixture_tmdb_missing();
@@ -2481,10 +2516,26 @@ fn open_settings_fixture(
                 view.fixture_login_entry(cx);
             }
             view
-        })
+        });
+        cx.new(|_| LabHost(view.into()))
     }) {
         eprintln!("Could not open production settings fixture: {error}");
         cx.quit();
+    }
+}
+/// Lab canvas for Settings fixtures; behind the welcome sheet it stands in for the main window.
+struct LabHost(AnyView);
+impl Render for LabHost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = *theme::palette(cx);
+        div()
+            .size_full()
+            .relative()
+            .bg(p.background)
+            .text_color(p.foreground)
+            .font_family(ui::theme::typography::UI_FAMILY)
+            .text(TextSize::Base)
+            .child(self.0.clone())
     }
 }
 // ── End P4 Settings registrations ───────────────────────────────────────────

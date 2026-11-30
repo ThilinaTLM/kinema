@@ -14,6 +14,7 @@ mod player;
 mod render;
 mod software;
 
+pub use library::{LIBRARY_NAMES, probe as probe_library};
 pub use player::{
     Config, MAX_SUBTITLE_FILES, MAX_SUBTITLE_LANG_BYTES, MAX_SUBTITLE_TITLE_BYTES, MAX_VOLUME,
     Player, SubtitleFile,

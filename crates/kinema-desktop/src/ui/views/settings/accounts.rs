@@ -345,13 +345,14 @@ impl SettingsWindow {
                     .child(
                         div()
                             .flex_1()
+                            .min_w_0()
                             .flex()
                             .items_center()
                             .gap(s::S8)
                             .text(TextSize::Sm)
                             .text_color(ink)
                             .child(div().size(s::S8).flex_none().bg(ink))
-                            .child(status.label()),
+                            .child(div().flex_1().min_w_0().child(status.label())),
                     )
                     .child(
                         Button::new(
@@ -422,7 +423,34 @@ impl SettingsWindow {
                             }),
                     ),
             )
+            .when_some(
+                self.unavailable_guidance(account, status),
+                |el, guidance| {
+                    el.child(
+                        div()
+                            .text(TextSize::Sm)
+                            .text_color(p.muted_foreground)
+                            .child(guidance),
+                    )
+                },
+            )
             .into_any_element()
+    }
+    /// The keyring-unavailable guidance under a row, unless a field error already
+    /// says it. The reason comes from the credential snapshot (no secret values).
+    pub(super) fn unavailable_guidance(
+        &self,
+        account: Account,
+        status: AccountStatus,
+    ) -> Option<String> {
+        if status != AccountStatus::Unavailable || self.errors.contains_key(account.label()) {
+            return None;
+        }
+        let reason = match self.snapshots.get(&account) {
+            Some(Some(CredentialState::Unavailable(reason))) => reason.clone(),
+            _ => crate::credentials::CredentialError::Unavailable.to_string(),
+        };
+        Some(unavailable_text(&reason))
     }
     /// Whether the TMDB token is saved; a still-loading status counts as inactive.
     pub(super) fn tmdb_active(&self) -> bool {
@@ -522,6 +550,18 @@ impl SettingsWindow {
         list.into_any_element()
     }
 }
+/// "Secure storage …" guidance; the reason is a reviewed credential error text.
+pub(super) fn unavailable_text(reason: &str) -> String {
+    let mut chars = reason.chars();
+    let reason: String = chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default();
+    format!(
+        "{reason}. Kinema keeps keys only in the OS keyring (Secret Service, Keychain or \
+         Credential Manager) and never in a file, so they cannot be saved until it is available."
+    )
+}
 pub(super) fn take_secret(input: &mut TextInput, cx: &mut Context<TextInput>) -> SecretString {
     let value = SecretString::new(input.text().to_owned());
     clear_secret(input, cx);
@@ -618,59 +658,76 @@ impl SettingsWindow {
         if let Some(note) = &self.os_note {
             body = body.child(text(note.clone(), p.success));
         }
-        if let Some(account) = self.editing {
-            let cancel = weak.clone();
-            body = body.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(s::S8)
-                    .p(s::S12)
-                    .bg(p.card)
-                    .border(size::HAIRLINE)
-                    .border_color(p.border)
-                    // Same verb as the row button that opened this card.
-                    .child(format!(
-                        "{} {}",
-                        if self.status.get(&account) == Some(&AccountStatus::Missing) {
-                            "Add"
-                        } else {
-                            "Replace"
-                        },
-                        account.label()
-                    ))
-                    .when(account == Account::OpenSubtitlesLogin, |el| {
-                        el.child(
-                            div()
-                                .w(size::CONTROL_SM * 10.)
-                                .child(self.secret_user.clone()),
-                        )
-                    })
-                    .child(div().w(size::CONTROL_SM * 10.).child(self.secret.clone()))
-                    .child(
-                        div()
-                            .flex()
-                            .gap(s::S8)
-                            .child(
-                                Button::new("submit-secret", account.entry_text().2).on_click(
-                                    move |_, _, cx| {
-                                        let _ = weak.update(cx, |this, cx| this.submit_secret(cx));
-                                    },
-                                ),
-                            )
-                            .child(Button::new("cancel-secret", "Cancel").on_click(
-                                move |_, _, cx| {
-                                    let _ = cancel.update(cx, |this, cx| {
-                                        this.editing = None;
-                                        this.secret.update(cx, clear_secret);
-                                        this.secret_user.update(cx, clear_secret);
-                                        cx.notify();
-                                    });
-                                },
-                            )),
-                    ),
-            );
+        if let Some(entry) = self.secret_entry(None, p, weak) {
+            body = body.child(entry);
         }
         body
+    }
+}
+
+impl SettingsWindow {
+    /// The Add/Replace entry card for the account being edited; `only` limits
+    /// it to the accounts a surface shows (the welcome steps).
+    pub(super) fn secret_entry(
+        &self,
+        only: Option<&[Account]>,
+        p: theme::Palette,
+        weak: WeakEntity<Self>,
+    ) -> Option<AnyElement> {
+        let account = self
+            .editing
+            .filter(|account| only.is_none_or(|only| only.contains(account)))?;
+        let cancel = weak.clone();
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(s::S8)
+                .p(s::S12)
+                .bg(p.card)
+                .border(size::HAIRLINE)
+                .border_color(p.border)
+                // Same verb as the row button that opened this card.
+                .child(format!(
+                    "{} {}",
+                    if self.status.get(&account) == Some(&AccountStatus::Missing) {
+                        "Add"
+                    } else {
+                        "Replace"
+                    },
+                    account.label()
+                ))
+                .when(account == Account::OpenSubtitlesLogin, |el| {
+                    el.child(
+                        div()
+                            .w(size::CONTROL_SM * 10.)
+                            .child(self.secret_user.clone()),
+                    )
+                })
+                .child(div().w(size::CONTROL_SM * 10.).child(self.secret.clone()))
+                .child(
+                    div()
+                        .flex()
+                        .gap(s::S8)
+                        .child(
+                            Button::new("submit-secret", account.entry_text().2).on_click(
+                                move |_, _, cx| {
+                                    let _ = weak.update(cx, |this, cx| this.submit_secret(cx));
+                                },
+                            ),
+                        )
+                        .child(
+                            Button::new("cancel-secret", "Cancel").on_click(move |_, _, cx| {
+                                let _ = cancel.update(cx, |this, cx| {
+                                    this.editing = None;
+                                    this.secret.update(cx, clear_secret);
+                                    this.secret_user.update(cx, clear_secret);
+                                    cx.notify();
+                                });
+                            }),
+                        ),
+                )
+                .into_any_element(),
+        )
     }
 }

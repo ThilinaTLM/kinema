@@ -894,3 +894,67 @@ fn notices_are_toasts_and_closing_clears_only_that_notice(cx: &mut TestAppContex
         assert_eq!(h.unread_count(), 1);
     });
 }
+
+fn settings_snapshot(welcome: crate::settings::WelcomeState) -> CoordinatorEvent {
+    CoordinatorEvent::App(AppEvent {
+        generation: 0,
+        outcome: AppOutcome::Settings {
+            settings: crate::settings::Settings {
+                welcome,
+                ..Default::default()
+            },
+            credentials: Vec::new(),
+            tmdb_credential: crate::app::CredentialState::Missing,
+        },
+    })
+}
+
+#[gpui::test]
+fn welcome_opens_once_on_first_run_and_on_request(cx: &mut TestAppContext) {
+    use crate::settings::WelcomeState;
+    cx.update(theme::init);
+    let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
+    let main =
+        cx.add_window(|window, cx| MainWindow::with_coordinator(coordinator.clone(), window, cx));
+    cx.run_until_parked();
+    let open = |cx: &mut TestAppContext| main.read_with(cx, |view, _| view.welcome_open()).unwrap();
+    assert!(!open(cx));
+    coordinator.update(cx, |_, cx| {
+        cx.emit(settings_snapshot(WelcomeState::Pending))
+    });
+    cx.run_until_parked();
+    assert!(open(cx), "first settings snapshot of a first run opens it");
+    // Closing (skip) removes it; later snapshots never reopen it this run.
+    let welcome = main
+        .read_with(cx, |view, _| view.welcome.clone().unwrap())
+        .unwrap();
+    welcome.update(cx, |view, cx| {
+        view.finish_welcome(WelcomeState::Skipped, cx)
+    });
+    cx.run_until_parked();
+    assert!(!open(cx));
+    coordinator.update(cx, |_, cx| {
+        cx.emit(settings_snapshot(WelcomeState::Pending))
+    });
+    cx.run_until_parked();
+    assert!(!open(cx));
+    // Settings › General › Run setup again.
+    coordinator.update(cx, |c, cx| c.open_welcome(cx));
+    cx.run_until_parked();
+    assert!(open(cx));
+}
+
+#[gpui::test]
+fn welcome_does_not_open_after_it_was_completed_or_skipped(cx: &mut TestAppContext) {
+    use crate::settings::WelcomeState;
+    cx.update(theme::init);
+    for state in [WelcomeState::Completed, WelcomeState::Skipped] {
+        let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
+        let main = cx
+            .add_window(|window, cx| MainWindow::with_coordinator(coordinator.clone(), window, cx));
+        cx.run_until_parked();
+        coordinator.update(cx, |_, cx| cx.emit(settings_snapshot(state)));
+        cx.run_until_parked();
+        assert!(!main.read_with(cx, |view, _| view.welcome_open()).unwrap());
+    }
+}

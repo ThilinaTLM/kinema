@@ -49,6 +49,28 @@ pub enum MotionChoice {
     Always,
 }
 
+/// Whether the first-run welcome sheets were finished or dismissed.
+///
+/// Only a fresh install (no settings file) starts `Pending`, and every save
+/// writes the state, so a change made before the welcome closes keeps it
+/// pending. An existing file without the key predates the welcome and counts
+/// as already set up (`Completed`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WelcomeState {
+    #[default]
+    Pending,
+    Completed,
+    Skipped,
+}
+impl WelcomeState {
+    /// The wizard opens by itself only until it has been completed or skipped;
+    /// afterwards it opens only on request.
+    pub fn opens_automatically(self) -> bool {
+        self == Self::Pending
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum StreamQuality {
@@ -98,6 +120,8 @@ pub struct Settings {
     pub reduce_motion: MotionChoice,
     /// Preferred subtitle languages, most wanted first.
     pub subtitle_languages: SubtitleLanguages,
+    /// First-run welcome progress.
+    pub welcome: WelcomeState,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -112,6 +136,7 @@ impl Default for Settings {
             poster_size: PosterSize::default(),
             reduce_motion: MotionChoice::default(),
             subtitle_languages: SubtitleLanguages::default(),
+            welcome: WelcomeState::Pending,
         }
     }
 }
@@ -316,6 +341,10 @@ struct Document {
     /// ISO 639-1 codes; aliases and case are normalized on load, never rewritten there.
     #[serde(default)]
     subtitle_languages: Option<Vec<String>>,
+    /// `pending`, `completed` or `skipped`; always written. A missing key means
+    /// the file predates the welcome, so it loads as `completed`.
+    #[serde(default)]
+    welcome: Option<WelcomeState>,
     indexer: String,
     debrid: String,
     media_limit_bytes: u64,
@@ -354,6 +383,7 @@ impl Document {
             poster_size: settings.poster_size,
             reduce_motion: settings.reduce_motion,
             subtitle_languages: Some(settings.subtitle_languages.to_vec()),
+            welcome: Some(settings.welcome),
             indexer: match settings.indexer {
                 IndexerKind::Torrentio => "torrentio",
                 IndexerKind::Peerflix => "peerflix",
@@ -389,6 +419,7 @@ impl Document {
                 None => SubtitleLanguages::default(),
                 Some(codes) => SubtitleLanguages::new(codes).map_err(|_| SettingsError::Invalid)?,
             },
+            welcome: self.welcome.unwrap_or(WelcomeState::Completed),
             indexer: match self.indexer.as_str() {
                 "torrentio" => IndexerKind::Torrentio,
                 "peerflix" => IndexerKind::Peerflix,
@@ -598,6 +629,83 @@ mod tests {
             assert_eq!(settings.theme, theme);
             assert_eq!(settings.poster_size, poster_size);
             assert_eq!(settings.reduce_motion, reduce_motion);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn welcome_is_pending_only_on_a_fresh_install() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let store = SettingsStore::open(&paths(dir.path()))?;
+        // No file yet: a fresh install.
+        assert_eq!(store.load()?.welcome, WelcomeState::Pending);
+        assert!(store.load()?.welcome.opens_automatically());
+        // A change saved before the welcome closes keeps it pending.
+        store.save(&Settings {
+            media_limit_bytes: 7 * 1024 * 1024 * 1024,
+            ..Settings::default()
+        })?;
+        assert!(std::fs::read_to_string(&store.path)?.contains("welcome = \"pending\""));
+        assert!(store.load()?.welcome.opens_automatically());
+        Ok(())
+    }
+
+    #[test]
+    fn existing_file_without_welcome_counts_as_set_up() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let store = SettingsStore::open(&paths(dir.path()))?;
+        let old = "version = 1\nindexer = \"torrentio\"\ndebrid = \"real-debrid\"\nmedia_limit_bytes = 1234\nplayer = \"mpv\"\n";
+        std::fs::write(&store.path, old)?;
+        let loaded = store.load()?;
+        assert_eq!(loaded.welcome, WelcomeState::Completed);
+        assert!(!loaded.welcome.opens_automatically());
+        // Loading never rewrites the file; the next save records the state.
+        assert_eq!(std::fs::read_to_string(&store.path)?, old);
+        store.save(&loaded)?;
+        assert!(std::fs::read_to_string(&store.path)?.contains("welcome = \"completed\""));
+        assert_eq!(store.load()?.media_limit_bytes, 1234);
+        Ok(())
+    }
+
+    #[test]
+    fn welcome_state_roundtrips() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let store = SettingsStore::open(&paths(dir.path()))?;
+        for state in [
+            WelcomeState::Pending,
+            WelcomeState::Completed,
+            WelcomeState::Skipped,
+        ] {
+            let settings = Settings {
+                welcome: state,
+                ..Settings::default()
+            };
+            store.save(&settings)?;
+            let loaded = store.load()?;
+            assert_eq!(loaded.welcome, state);
+            assert_eq!(
+                loaded.welcome.opens_automatically(),
+                state == WelcomeState::Pending
+            );
+            // Unrelated values survive.
+            assert_eq!(
+                loaded.media_limit_bytes,
+                Settings::default().media_limit_bytes
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_welcome_values_preserve_file() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let store = SettingsStore::open(&paths(dir.path()))?;
+        let old = "version = 1\nindexer = \"torrentio\"\ndebrid = \"real-debrid\"\nmedia_limit_bytes = 1234\nplayer = \"mpv\"\n";
+        for value in ["\"Pending\"", "\"Completed\"", "\"done\"", "true", "1"] {
+            let invalid = format!("{old}welcome = {value}\n");
+            std::fs::write(&store.path, &invalid)?;
+            assert!(matches!(store.load(), Err(SettingsError::Invalid)));
+            assert_eq!(std::fs::read_to_string(&store.path)?, invalid);
         }
         Ok(())
     }
