@@ -1,0 +1,23 @@
+# Kinema public pointer hiding for the embedded player's idle chrome.
+# Applies after patches 0001, 0010 and 0012 to gpui-pre-0.3.9.
+# Upstream license: Apache-2.0; retain upstream license files.
+# Apply from the vendored crate directory with patch -p1; never edit registry sources.
+
+diff --git a/src/app.rs b/src/app.rs
+index d07a06e..dd9f73c 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -1288,6 +1288,13 @@ impl App {
+         self.platform.is_cursor_visible()
+     }
+ 
++    /// Hides the cursor until the mouse next moves, using the same platform
++    /// operation as [`CursorHideMode`]. The platform restores the cursor on
++    /// movement; callers decide when hiding is appropriate.
++    pub fn hide_cursor_until_mouse_moves(&self) {
++        self.platform.hide_cursor_until_mouse_moves();
++    }
++
+     /// Returns whether non-essential animations (e.g. loading spinners) should
+     /// be rendered in a static state instead of animating.
+     pub fn reduce_motion(&self) -> bool {

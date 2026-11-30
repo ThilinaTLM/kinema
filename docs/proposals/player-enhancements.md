@@ -10,8 +10,8 @@ from a modern player.
 ## Current state
 
 See [playback](../architecture/playback.md). Seek previews show text only. The
-shortcuts are fixed and come from one catalog. The pointer is not hidden over
-video. Subtitle clearance moves `sub-pos`, which styled ASS subtitles may ignore.
+shortcuts are fixed and come from one catalog. Subtitle clearance moves
+`sub-pos`, which styled ASS subtitles may ignore.
 
 ## Options
 
@@ -23,7 +23,6 @@ video. Subtitle clearance moves `sub-pos`, which styled ASS subtitles may ignore
    planned. First qualify the default bindings on Windows and macOS and on
    non-US layouts. Ctrl+arrow conflicts with macOS system shortcuts, and symbol
    keys are logical, not physical.
-3. **Hide the pointer** over the video while the chrome is hidden.
 4. **Remember added subtitles** (a local file or a download) per title and
    reload them on resume. Local files and online search are implemented (see
    [playback](../architecture/playback.md#external-subtitles)); this would make

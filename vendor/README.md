@@ -28,7 +28,9 @@ GPUI upstream: <https://github.com/zed-industries/zed>, revision
 promoted unchanged from the GPU experiment. Patches `0010` and `0011` add retained
 per-window visibility for the approved close-to-background lifecycle. Patch
 `0012` exposes native key-repeat state before action dispatch so player shortcuts
-do not infer repeat from layout-dependent key-up names. Their
+do not infer repeat from layout-dependent key-up names. Patch `0013` exposes
+`App::hide_cursor_until_mouse_moves` so the player can hide the pointer over
+idle video. Their
 headers preserve provenance and license notices; modifications retain upstream
 licensing terms. Each crate keeps its original license files.
 

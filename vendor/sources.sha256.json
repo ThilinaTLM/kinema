@@ -131,7 +131,7 @@
   "gpui-pre/src/_accessibility.rs": "bcdeb209fa6309f5c507d9e8918235e75c18751c1985d0ebed632de643d7ea2e",
   "gpui-pre/src/_ownership_and_data_flow.rs": "4edbde237dc322ceac8969028811fd30d87a8bd108475a642c4fb961b2770258",
   "gpui-pre/src/action.rs": "90ea76a0f518791e51e0e0d3fcaf6415c5fcd0abeb4fd618881c82a3a30f5cc9",
-  "gpui-pre/src/app.rs": "2c01459370525fad45177fde4ec94b08d2d020cfe13bc1aa689ba1313b271348",
+  "gpui-pre/src/app.rs": "e6ee1953b40ad90878e1791bb2ba810a89b779317288bed6075848866de6c629",
   "gpui-pre/src/app/async_context.rs": "3a1948721bca22ccfae2926c6b40722ed3315a33e79c8d87885edc4bd610c115",
   "gpui-pre/src/app/bench_context.rs": "6bef320831a933502651903f85b849b6ea371b84c6822b7b88d3e064dc8c9818",
   "gpui-pre/src/app/context.rs": "b05a478fb75a5488887cb46e2ea151c5d85ea8543311aca9ac5e724200f03ecb",

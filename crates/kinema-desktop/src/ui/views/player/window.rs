@@ -253,6 +253,7 @@ impl PlayerWindow {
             last_activity: Instant::now(),
             dock_hover: false,
             chrome_was_visible: true,
+            pointer_hide: PointerHide::default(),
             surface_focus,
             controls,
             scrub: None,
@@ -754,6 +755,7 @@ impl PlayerWindow {
         ) {
             cx.notify();
         }
+        self.sync_pointer(window, cx);
         if let Some(meter) = self.cadence.as_mut() {
             let activity = activity_of(&self.state, self.player.is_some());
             meter.sample(Instant::now(), activity, frame_received);
@@ -1102,6 +1104,52 @@ impl PlayerWindow {
     pub(super) fn can_seek(&self) -> bool {
         self.backend_available() && desktop_can_seek(&self.state)
     }
+    fn has_video(&self) -> bool {
+        let has_video = false;
+        #[cfg(feature = "ui-probe")]
+        let has_video = has_video || self.fixture_image.is_some();
+        #[cfg(feature = "gpu-surface")]
+        let has_video = has_video || self.gpu_frame.is_some();
+        has_video
+    }
+    /// Anything drawn over the video besides the chrome: the pointer stays.
+    fn overlay_shown(&self) -> bool {
+        self.up_next.is_some()
+            || self.search.is_some()
+            || self.drop_hover.is_some()
+            || self.help_focus.is_some()
+            || self.menu.is_some()
+            || self.progress.as_ref().is_some_and(|p| {
+                p.notice
+                    || matches!(
+                        p.phase,
+                        ProgressPhase::Choice
+                            | ProgressPhase::Mismatch
+                            | ProgressPhase::Unavailable
+                    )
+            })
+    }
+    /// Hides the pointer once when the chrome auto-hides over bare video in the
+    /// focused, hovered window. The platform shows it again on movement, which
+    /// also reveals the chrome and re-arms the trigger. Sample tick only.
+    pub(super) fn sync_pointer(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let pointer = window.mouse_position();
+        let viewport = window.viewport_size();
+        let scene = PointerScene {
+            chrome_visible: self.chrome_visible(window),
+            video_shown: !self.failed() && self.has_video(),
+            window_active: window.is_window_active(),
+            pointer_inside: window.is_window_hovered()
+                && pointer.x >= Pixels::default()
+                && pointer.y >= Pixels::default()
+                && pointer.x < viewport.width
+                && pointer.y < viewport.height,
+            overlay_shown: self.overlay_shown(),
+        };
+        if self.pointer_hide.observe(pointer_hidden(scene)) {
+            cx.hide_cursor_until_mouse_moves();
+        }
+    }
     pub(super) fn chrome_visible(&self, window: &Window) -> bool {
         controls_visible(
             self.state.paused || self.state.ended,
@@ -1163,11 +1211,7 @@ impl Render for PlayerWindow {
         self.chrome_was_visible = visible;
         let failed = self.failed();
         let entity = cx.weak_entity();
-        let has_video = false;
-        #[cfg(feature = "ui-probe")]
-        let has_video = has_video || self.fixture_image.is_some();
-        #[cfg(feature = "gpu-surface")]
-        let has_video = has_video || self.gpu_frame.is_some();
+        let has_video = self.has_video();
         div().id("kinema-player").key_context("KinemaPlayer").relative().size_full().overflow_hidden().bg(p.background).text_color(p.foreground).font_family(typography::UI_FAMILY)
             .on_action(cx.listener(|view, _: &TogglePlayback, window, cx| view.shortcut(Sid::TogglePlayback, window, cx)))
             .on_action(cx.listener(|view, _: &SeekBack, window, cx| view.shortcut(Sid::SeekBack, window, cx)))

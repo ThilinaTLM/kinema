@@ -129,8 +129,8 @@ user's desktop. A visual-baseline pipeline is a
 ## Vendored patches
 
 GPUI 0.3.9 cannot present externally produced GPU textures, cannot hide
-individual windows and does not expose key repeat. Kinema therefore owns
-**reproducible patches** for `gpui-pre`, `gpui-pre-wgpu`, `gpui-pre-apple`,
+individual windows, does not expose key repeat and cannot hide the pointer on
+request. Kinema therefore owns **reproducible patches** for `gpui-pre`, `gpui-pre-wgpu`, `gpui-pre-apple`,
 `gpui-pre-windows` and `wgpu-hal`. They are applied through root
 `[patch.crates-io]` to sources in `vendor/`.
 
@@ -139,6 +139,7 @@ individual windows and does not expose key repeat. Kinema therefore owns
 | 0001–0005 | GPU-surface ownership and presentation, shared WGPU context and queue gate, Windows HWND WGPU adapter, Apple surface path, Vulkan external-semaphore extensions |
 | 0010–0011 | `Window::{hide_window, show_window}` for close-to-background |
 | 0012 | `KeystrokeEvent::is_held` (native key-repeat state) |
+| 0013 | `App::hide_cursor_until_mouse_moves` (pointer hiding over idle video) |
 
 `vendor/souvlaki` is a separate media-controls fork, documented in
 `vendor/souvlaki/KINEMA-PATCH.md`.
