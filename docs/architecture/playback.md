@@ -48,6 +48,18 @@ flowchart LR
   sampling tick alone quantizes 24 fps into uneven 33/50 ms frame durations
   (visible judder). The ~60 Hz tick remains for playback state, chrome and
   paused redraws. The wake is a coalescing hint (capacity one), never a frame.
+- **Frames are published at mpv's target time, after the native handoff.**
+  The GPU-surface renderer passes `BLOCK_FOR_TARGET_TIME=0`, runs the handoff
+  (which shares the presentation queue, so its latency varies with UI GPU
+  load), then sleeps until the frame's `target_time` from `NEXT_FRAME_INFO`.
+  Letting libmpv block first made every frame late by a different 6–16 ms.
+  Since client API 2.2 (mpv 0.37) `target_time` is in nanoseconds, despite
+  render.h saying microseconds; `mpv_get_time_ns` presence selects the unit.
+- **State changes ride on video-frame redraws.** While frames arrive, a
+  state-only change (position, cache) waits for the next frame's redraw
+  instead of presenting on its own; extra presents between frames delayed the
+  next frame's draw on Wayland. Once frames stop, a pending change redraws
+  within `STATE_REDRAW_DEFER`.
 - **Every async result carries a window, session and generation tag.** A frame
   or event from a closed or replaced session must never update another player.
 - **mpv is locked down.** Kinema sets `config=no`, `load-scripts=no`, `osc=no`

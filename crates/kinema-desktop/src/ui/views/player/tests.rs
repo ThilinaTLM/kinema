@@ -804,11 +804,33 @@ fn hides_only_while_playing_and_idle() {
 }
 #[test]
 fn idle_and_paused_ticks_do_not_redraw() {
-    assert!(!redraw_needed(false, false, true, true));
-    assert!(!redraw_needed(false, false, false, false));
-    assert!(redraw_needed(false, false, true, false));
-    assert!(redraw_needed(true, false, true, true));
-    assert!(redraw_needed(false, true, false, false));
+    let t0 = Instant::now();
+    let mut pacer = RedrawPacer::default();
+    // Nothing changed: no redraw, playing or not.
+    assert!(!pacer.observe(t0, false, false, false));
+    // Without video frames (paused, loading) a state change redraws at once.
+    assert!(pacer.observe(t0, true, false, false));
+    // Chrome visibility always redraws at once; a frame always redraws.
+    assert!(pacer.observe(t0, false, false, true));
+    assert!(pacer.observe(t0, false, true, false));
+}
+#[test]
+fn state_changes_ride_on_frame_redraws_while_video_flows() {
+    let t0 = Instant::now();
+    let at = |ms| t0 + Duration::from_millis(ms);
+    let mut pacer = RedrawPacer::default();
+    assert!(pacer.observe(at(0), false, true, false));
+    // Position ticks between frames wait for the next frame.
+    assert!(!pacer.observe(at(16), true, false, false));
+    assert!(!pacer.observe(at(32), true, false, false));
+    assert!(pacer.observe(at(42), false, true, false));
+    // The frame consumed the pending change.
+    assert!(!pacer.observe(at(58), false, false, false));
+    // Frames stop (pause/end/stall) with a change pending: it is not lost.
+    assert!(!pacer.observe(at(60), true, false, false));
+    assert!(!pacer.observe(at(120), false, false, false));
+    assert!(pacer.observe(at(42) + timing::STATE_REDRAW_DEFER, false, false, false));
+    assert!(!pacer.observe(at(300), false, false, false));
 }
 #[test]
 fn disabled_controls_are_skipped() {

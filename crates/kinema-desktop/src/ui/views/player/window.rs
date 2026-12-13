@@ -282,6 +282,7 @@ impl PlayerWindow {
             last_activity: Instant::now(),
             dock_hover: false,
             chrome_was_visible: true,
+            redraw: RedrawPacer::default(),
             pointer_hide: PointerHide::default(),
             surface_focus,
             controls,
@@ -782,11 +783,12 @@ impl PlayerWindow {
         // No animations: reduced motion and normal motion both settle instantly.
         // GPUI's is_visible is application hide/show, not a reliable cross-platform
         // minimized/occluded signal; do not pause or change lease state from it.
-        if redraw_needed(
-            state_changed || (transfer_changed && self.chrome_visible(window)),
+        let chrome_visible = self.chrome_visible(window);
+        if self.redraw.observe(
+            Instant::now(),
+            state_changed || (transfer_changed && chrome_visible),
             frame_received,
-            self.chrome_was_visible,
-            self.chrome_visible(window),
+            self.chrome_was_visible != chrome_visible,
         ) {
             cx.notify();
         }

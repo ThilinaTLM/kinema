@@ -71,7 +71,13 @@ impl Loaded {
                 render_callback: symbol!("mpv_render_context_set_update_callback"),
                 render_update: symbol!("mpv_render_context_update"),
                 render: symbol!("mpv_render_context_render"),
+                render_get_info: symbol!("mpv_render_context_get_info"),
                 render_free: symbol!("mpv_render_context_free"),
+                get_time_us: symbol!("mpv_get_time_us"),
+                // Optional: absent before client API 2.2 (see Api::get_time_ns).
+                get_time_ns: unsafe {
+                    library.get(b"mpv_get_time_ns\0").ok().map(|symbol| *symbol)
+                },
             };
             return Ok(Arc::new(Self {
                 api,
