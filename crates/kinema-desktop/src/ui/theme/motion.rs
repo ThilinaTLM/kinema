@@ -110,7 +110,8 @@ pub mod timing {
     pub const TRANSFER_POLL: Duration = Duration::from_secs(1);
     /// Interval of the player cadence sampler.
     pub const CADENCE_INTERVAL: Duration = Duration::from_secs(1);
-    /// Player state sampling tick (about 60 Hz).
+    /// Player state sampling tick (about 60 Hz). New video frames wake the
+    /// sampler early, so this bounds state latency, not frame pacing.
     pub const FRAME_TICK: Duration = Duration::from_millis(16);
     /// Period of the player metrics report.
     pub const METRICS_REPORT: Duration = Duration::from_secs(5);

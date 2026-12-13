@@ -258,14 +258,16 @@ impl Pipeline {
         state.render_size = size;
         Ok(())
     }
-    fn deliver(&mut self, frame: RenderedFrame) {
+    /// Returns whether the frame entered the mailbox.
+    fn deliver(&mut self, frame: RenderedFrame) -> bool {
         if frame.generation != self.generation || self.size.contains(&0) {
             self.stats.coalesced_frames += 1;
-            return;
+            return false;
         }
         if self.frame.replace(frame).is_some() {
             self.stats.coalesced_frames += 1;
         }
+        true
     }
     pub fn take(&mut self) -> Option<Frame> {
         let frame = self.frame.take()?;
@@ -468,6 +470,7 @@ pub(super) fn run(
         }
     }
     let _ = ready.send(Ok(()));
+    let frame_waker = config.frame_waker.clone();
     let mut last_generation = u64::MAX;
     let mut last_diagnostic_size = None;
     #[cfg(any(feature = "gpu-render", feature = "gpu-surface"))]
@@ -489,6 +492,9 @@ pub(super) fn run(
             last_diagnostic_size = Some(size);
         }
         let updates = renderer.update();
+        // Set when a frame entered the mailbox; the host is woken after every
+        // pipeline lock is released.
+        let mut published = false;
         let result = (|| -> Result<()> {
             match &mut renderer {
                 Renderer::Cpu(cpu) => {
@@ -507,7 +513,7 @@ pub(super) fn run(
                             pipeline.stats.render_call_ms += cpu.render_call_ms;
                             pipeline.stats.readback_copy_ms += cpu.copy_ms;
                             pipeline.readbacks += 1;
-                            pipeline.deliver(RenderedFrame {
+                            published |= pipeline.deliver(RenderedFrame {
                                 frame,
                                 generation,
                                 created_at,
@@ -575,6 +581,7 @@ pub(super) fn run(
                                 {
                                     pipeline.stats.coalesced_frames += 1;
                                 }
+                                published = true;
                             } else {
                                 pipeline.stats.coalesced_frames += 1;
                             }
@@ -597,7 +604,7 @@ pub(super) fn run(
                         pipeline.readbacks += 1;
                         pipeline.stats.readback_copy_ms += stats.readback_copy_ms;
                         pipeline.stats.fence_latency_ms += stats.fence_latency_ms;
-                        pipeline.deliver(frame);
+                        published |= pipeline.deliver(frame);
                     }
                     let stats = gpu.stats();
                     {
@@ -639,6 +646,9 @@ pub(super) fn run(
         if let Err(e) = result {
             shared.fail_render_typed(e);
             break;
+        }
+        if published && let Some(waker) = &frame_waker {
+            waker.wake();
         }
         thread::park_timeout(Duration::from_millis(if renderer.pending() {
             2
@@ -804,6 +814,52 @@ mod tests {
         assert_eq!(stats.rendered_frames, 0);
         assert_eq!(stats.readback_bytes, 0);
         assert_eq!(stats.upload_bytes_estimate, 0);
+    }
+
+    #[test]
+    fn deliver_reports_publication_only_for_current_nonempty_frames() {
+        let mut pipeline = Pipeline::new(Config {
+            resolution: ResolutionPolicy::Viewport,
+            ..Config::default()
+        });
+        let mut state = PlaybackState::default();
+        pipeline.viewport = [4, 2];
+        pipeline.metadata = [Some(4), Some(2), None, None, None];
+        pipeline.recompute(&mut state).unwrap();
+        let frame = |generation| RenderedFrame {
+            frame: Frame {
+                width: 4,
+                height: 2,
+                pixels: vec![0; 32],
+            },
+            generation,
+            created_at: Instant::now(),
+        };
+        // A stale generation is dropped and must not wake the host.
+        assert!(!pipeline.deliver(frame(pipeline.generation.wrapping_add(1))));
+        assert!(pipeline.deliver(frame(pipeline.generation)));
+        assert!(pipeline.take().is_some());
+        // A suspended (zero-size) viewport publishes nothing.
+        pipeline.viewport = [0, 0];
+        pipeline.recompute(&mut state).unwrap();
+        assert!(!pipeline.deliver(frame(pipeline.generation)));
+    }
+    #[test]
+    fn frame_waker_runs_the_host_callback() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let woken = Arc::new(AtomicUsize::new(0));
+        let counter = woken.clone();
+        let waker = super::super::player::FrameWaker::new(move || {
+            counter.fetch_add(1, Ordering::Relaxed);
+        });
+        let config = Config {
+            frame_waker: Some(waker),
+            ..Config::default()
+        };
+        config.clone().frame_waker.unwrap().wake();
+        assert_eq!(woken.load(Ordering::Relaxed), 1);
+        assert_eq!(format!("{:?}", config.frame_waker), "Some(FrameWaker)");
+        assert!(Config::default().frame_waker.is_none());
     }
 
     #[test]

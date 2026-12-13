@@ -78,6 +78,27 @@ impl<'a> SubtitleFile<'a> {
     }
 }
 
+/// Host callback run by the render worker right after a frame enters the
+/// latest-frame mailbox, outside every lock. It must be cheap and must not
+/// block (e.g. a coalescing `try_send`); the host then takes the frame from its
+/// own thread. A wake is a hint, not a frame: the frame may already be
+/// replaced or invalidated when the host looks.
+#[derive(Clone)]
+pub struct FrameWaker(Arc<dyn Fn() + Send + Sync>);
+impl FrameWaker {
+    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(wake))
+    }
+    pub(super) fn wake(&self) {
+        (self.0)();
+    }
+}
+impl std::fmt::Debug for FrameWaker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FrameWaker")
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Config {
     /// Presentation-device context for default GPU-resident SDR playback with
@@ -96,6 +117,9 @@ pub struct Config {
     pub max_frame_bytes: usize,
     pub egl_library_path: Option<PathBuf>,
     pub gles_library_path: Option<PathBuf>,
+    /// Wakes the host when a new frame is published, so it can present at
+    /// the next display refresh instead of on a polling tick.
+    pub frame_waker: Option<FrameWaker>,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -111,6 +135,7 @@ impl Default for Config {
             max_frame_bytes: 64 * 1024 * 1024,
             egl_library_path: None,
             gles_library_path: None,
+            frame_waker: None,
         }
     }
 }

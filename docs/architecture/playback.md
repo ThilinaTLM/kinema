@@ -42,6 +42,12 @@ flowchart LR
 - **Rendering never blocks** on I/O, decoder commands or worker shutdown. Frame
   handoff is bounded and keeps only the latest frame. Retired images use a
   bounded two-slot pipeline.
+- **Frames are pushed, state is polled.** The render worker calls the host's
+  `FrameWaker` (outside every lock) when a frame enters the mailbox; the window
+  takes it at once and presents it at the next display refresh. A fixed
+  sampling tick alone quantizes 24 fps into uneven 33/50 ms frame durations
+  (visible judder). The ~60 Hz tick remains for playback state, chrome and
+  paused redraws. The wake is a coalescing hint (capacity one), never a frame.
 - **Every async result carries a window, session and generation tag.** A frame
   or event from a closed or replaced session must never update another player.
 - **mpv is locked down.** Kinema sets `config=no`, `load-scripts=no`, `osc=no`
