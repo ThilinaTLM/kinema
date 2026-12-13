@@ -1,6 +1,28 @@
 //! Player window core: lifecycle, progress, transport commands and render.
 use super::*;
 
+/// Resolves on the sampling tick or as soon as the backend publishes a frame,
+/// whichever comes first. Frames are then taken right away and presented at
+/// the next display refresh, instead of waiting up to a whole tick (which
+/// turned a steady 24 fps into uneven 33/50 ms frame durations). A closed
+/// frame channel leaves only the tick.
+pub(super) async fn sample_due(
+    tick: impl std::future::Future,
+    frames: &smol::channel::Receiver<()>,
+) {
+    smol::future::or(
+        async {
+            tick.await;
+        },
+        async {
+            if frames.recv().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        },
+    )
+    .await;
+}
+
 impl PlayerWindow {
     pub(super) fn shortcut(&mut self, id: Sid, window: &mut Window, cx: &mut Context<Self>) {
         // Only the surface and our own controls participate. A future text editor
@@ -156,9 +178,14 @@ impl PlayerWindow {
                 .then(|| PlayerPerformance::new(Instant::now()));
         let source_url = url.clone();
         let startup_cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (frame_wake, frame_published) = smol::channel::bounded(1);
         let updates = cx.spawn_in(window, async move |view, cx| {
             loop {
-                cx.background_executor().timer(timing::FRAME_TICK).await;
+                sample_due(
+                    cx.background_executor().timer(timing::FRAME_TICK),
+                    &frame_published,
+                )
+                .await;
                 if cx
                     .update(|window, cx| view.update(cx, |view, cx| view.sample(window, cx)))
                     .is_err()
@@ -231,6 +258,7 @@ impl PlayerWindow {
                 .is_some()
                 .then(|| CadenceMeter::new(Instant::now())),
             cadence_text: None,
+            frame_wake,
             diagnostics,
             player: None,
             state: PlaybackState {
@@ -308,7 +336,15 @@ impl PlayerWindow {
         {
             return;
         }
-        let config = player_config();
+        let frame_wake = self.frame_wake.clone();
+        let config = player_config().map(|mut config| {
+            // Present each frame at the next display refresh rather than on
+            // the next sampling tick; a full channel already has a wake queued.
+            config.frame_waker = Some(kinema_mpv::FrameWaker::new(move || {
+                let _ = frame_wake.try_send(());
+            }));
+            config
+        });
         let url = self.source_url.clone();
         let paused_load = self.progress.is_some();
         let executor = cx.background_executor().clone();

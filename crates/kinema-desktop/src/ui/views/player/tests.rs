@@ -479,6 +479,37 @@ fn cadence_pause_buffering_and_reload_are_states_not_regressions() {
     assert!(replay.label().starts_with("Video updates: "));
 }
 #[test]
+fn published_frame_wakes_the_sample_loop_before_the_tick() {
+    let (wake, published) = smol::channel::bounded(1);
+    assert!(wake.try_send(()).is_ok());
+    // A burst before the loop runs coalesces into the one queued wake.
+    assert!(wake.try_send(()).is_err());
+    let started = Instant::now();
+    smol::block_on(super::window::sample_due(
+        smol::Timer::after(Duration::from_secs(60)),
+        &published,
+    ));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(published.is_empty());
+}
+#[test]
+fn sample_loop_keeps_ticking_without_frames_or_after_close() {
+    let (wake, published) = smol::channel::bounded::<()>(1);
+    // No frame: the tick alone resolves (state, chrome and paused playback).
+    smol::block_on(super::window::sample_due(
+        smol::Timer::after(Duration::from_millis(5)),
+        &published,
+    ));
+    // A closed channel must neither spin nor hang: it waits for the tick.
+    drop(wake);
+    let started = Instant::now();
+    smol::block_on(super::window::sample_due(
+        smol::Timer::after(Duration::from_millis(30)),
+        &published,
+    ));
+    assert!(started.elapsed() >= Duration::from_millis(30));
+}
+#[test]
 fn cadence_long_stall_yields_one_honest_report() {
     let t0 = Instant::now();
     let mut meter = CadenceMeter::new(t0);

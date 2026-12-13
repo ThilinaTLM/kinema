@@ -199,6 +199,9 @@ pub struct PlayerWindow {
     diagnostics: Option<PlayerPerformance>,
     cadence: Option<CadenceMeter>,
     cadence_text: Option<String>,
+    /// Wakes the sample loop as soon as the backend publishes a frame (see
+    /// `window::sample_due`); capacity one, so a burst coalesces into one sample.
+    frame_wake: smol::channel::Sender<()>,
     player: Option<BackgroundPlayer>,
     state: PlaybackState,
     error: Option<String>,
