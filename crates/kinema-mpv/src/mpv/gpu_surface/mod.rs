@@ -1,8 +1,14 @@
 //! Default GPU-resident rendering on the existing libmpv client.
-use super::{ffi::Param, library::Client};
+use super::{
+    ffi::{
+        Param, RENDER_PARAM_BLOCK_FOR_TARGET_TIME, RENDER_PARAM_NEXT_FRAME_INFO, RenderFrameInfo,
+    },
+    library::Client,
+};
 use crate::{Error, Result};
 #[cfg(not(target_os = "macos"))]
 use std::sync::Mutex;
+use std::time::Duration;
 use std::{
     ffi::{CStr, c_char, c_void},
     sync::Arc,
@@ -27,6 +33,24 @@ use objc2_core_foundation::CFRetained;
 use objc2_core_video::CVPixelBuffer;
 #[cfg(target_os = "windows")]
 use windows::NativeInterop;
+
+/// Upper bound on holding a rendered frame for its display time. libmpv hands
+/// frames out at most `video-timing-offset` (default 50 ms) early; anything
+/// longer is treated as bad timing information and published at the bound.
+const MAX_TARGET_WAIT: Duration = Duration::from_millis(100);
+
+/// How long to hold a rendered frame so it is published at mpv's target
+/// display time. `now` and `target_time` share mpv's clock, counted in units
+/// of `nanos_per_unit` (see `ffi::Api::get_time_ns`). `None` for redraws,
+/// untimed frames and frames already due.
+fn target_wait(info: RenderFrameInfo, now: i64, nanos_per_unit: u64) -> Option<Duration> {
+    if info.flags & RenderFrameInfo::PRESENT == 0 || info.target_time <= 0 {
+        return None;
+    }
+    let wait = u64::try_from(info.target_time.saturating_sub(now)).ok()?;
+    (wait > 0)
+        .then(|| Duration::from_nanos(wait.saturating_mul(nanos_per_unit)).min(MAX_TARGET_WAIT))
+}
 
 /// The host's actual presentation device, shared with the render worker.
 /// This does not create or qualify a native device. Windows requires Dx12;
@@ -153,8 +177,9 @@ struct MpvContext {
 impl MpvContext {
     /// ANGLE may flush D3D11On12 work from inside libmpv's GL entrypoints.
     /// Only Windows shares the UI's native queue. No native interop method or
-    /// explicit completion wait may run inside this guard. libmpv render itself
-    /// can still audio-time its call (potentially blocking the UI queue ~40ms).
+    /// explicit completion wait may run inside this guard. Frame renders pass
+    /// BLOCK_FOR_TARGET_TIME=0 and wait for the display time after the guard
+    /// (see `Renderer::render`); only a skip still lets libmpv time its call.
     fn render_call<T>(&mut self, call: impl FnOnce(&mut Self) -> T) -> Result<T> {
         #[cfg(target_os = "windows")]
         {
@@ -318,10 +343,33 @@ impl Renderer {
             h: size[1] as i32,
             internal_format: 0,
         };
+        // Timing of the frame this call consumes; queried first because render
+        // consumes it. A failed query only loses the wait, never the frame.
+        let mut info = RenderFrameInfo::default();
+        let info_code = unsafe {
+            (mpv.client.loaded.api.render_get_info)(
+                mpv.ptr,
+                Param::new(
+                    RENDER_PARAM_NEXT_FRAME_INFO,
+                    (&mut info as *mut RenderFrameInfo).cast(),
+                ),
+            )
+        };
         let mut flip = 0i32;
+        // Do not let libmpv wait for the display time inside render: the native
+        // handoff after it shares the presentation queue, so its latency varies
+        // with UI GPU load and would delay each frame by a different amount
+        // (measured 6-16 ms, i.e. visible judder). Hand off first, then wait
+        // for the target below. Windows also no longer holds the queue gate
+        // through that wait.
+        let mut block = 0i32;
         let mut params = [
             Param::new(3, (&mut fbo as *mut Fbo).cast()),
             Param::new(4, (&mut flip as *mut i32).cast()),
+            Param::new(
+                RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+                (&mut block as *mut i32).cast(),
+            ),
             Param::end(),
         ];
         let code = mpv.render_call(|mpv| unsafe {
@@ -329,6 +377,16 @@ impl Renderer {
         })?;
         mpv.client.loaded.check(code, "render GPU surface frame")?;
         let native = mpv.native.finish_frame().map_err(Error::Gpu)?;
+        if info_code >= 0 {
+            let api = &mpv.client.loaded.api;
+            let (now, nanos_per_unit) = match api.get_time_ns {
+                Some(time_ns) => (unsafe { time_ns(mpv.client.handle) }, 1),
+                None => (unsafe { (api.get_time_us)(mpv.client.handle) }, 1_000),
+            };
+            if let Some(wait) = target_wait(info, now, nanos_per_unit) {
+                thread::sleep(wait);
+            }
+        }
         let frame = GpuSurfaceFrame(Arc::new(FrameOwner { native, size }));
         self.retained.push(frame.0.clone());
         Ok(Some(frame))
@@ -728,6 +786,38 @@ mod tests {
         assert_eq!(*retained[0], 1);
         assert_eq!(*retained[1], 2);
         assert!(retained.iter().all(|owner| Arc::strong_count(owner) == 1));
+    }
+    #[test]
+    fn target_wait_holds_only_timed_future_frames_and_is_bounded() {
+        let timed = |target_time| RenderFrameInfo {
+            flags: RenderFrameInfo::PRESENT,
+            target_time,
+        };
+        // mpv 0.37+: nanoseconds; older libmpv: microseconds.
+        assert_eq!(
+            target_wait(timed(1_041_000_000), 1_000_000_000, 1),
+            Some(Duration::from_millis(41))
+        );
+        assert_eq!(
+            target_wait(timed(1_041_000), 1_000_000, 1_000),
+            Some(Duration::from_millis(41))
+        );
+        // Already due or late: publish at once.
+        assert_eq!(target_wait(timed(1_000_000), 1_000_000, 1), None);
+        assert_eq!(target_wait(timed(990_000), 1_000_000, 1), None);
+        // Redraws/untimed frames (no PRESENT, or target 0) never wait.
+        let redraw = RenderFrameInfo {
+            flags: 0,
+            target_time: 1_041_000,
+        };
+        assert_eq!(target_wait(redraw, 1_000_000, 1), None);
+        assert_eq!(target_wait(timed(0), 1_000_000, 1), None);
+        // Implausible timing is bounded rather than stalling the worker.
+        assert_eq!(target_wait(timed(i64::MAX), 0, 1), Some(MAX_TARGET_WAIT));
+        assert_eq!(
+            target_wait(timed(1), i64::MIN, 1_000),
+            Some(MAX_TARGET_WAIT)
+        );
     }
     #[test]
     fn queue_gate_covers_only_the_call_and_poison_refuses_work() {

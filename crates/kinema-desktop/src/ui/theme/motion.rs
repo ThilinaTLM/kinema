@@ -113,6 +113,9 @@ pub mod timing {
     /// Player state sampling tick (about 60 Hz). New video frames wake the
     /// sampler early, so this bounds state latency, not frame pacing.
     pub const FRAME_TICK: Duration = Duration::from_millis(16);
+    /// While video frames arrive at least this often, player state changes
+    /// wait for the next frame's redraw instead of redrawing on their own.
+    pub const STATE_REDRAW_DEFER: Duration = Duration::from_millis(100);
     /// Period of the player metrics report.
     pub const METRICS_REPORT: Duration = Duration::from_secs(5);
     /// Period of one indeterminate spinner/progress sweep.

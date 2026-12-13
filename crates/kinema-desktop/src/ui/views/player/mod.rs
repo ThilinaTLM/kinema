@@ -225,6 +225,7 @@ pub struct PlayerWindow {
     last_activity: Instant,
     dock_hover: bool,
     chrome_was_visible: bool,
+    redraw: RedrawPacer,
     /// Edge trigger for hiding the pointer over idle video.
     pointer_hide: PointerHide,
     surface_focus: FocusHandle,
@@ -286,13 +287,40 @@ fn progress(position: f64, duration: Option<f64>) -> Option<f64> {
         }
     })
 }
-fn redraw_needed(
-    state_changed: bool,
-    frame_received: bool,
-    was_visible: bool,
-    visible: bool,
-) -> bool {
-    state_changed || frame_received || was_visible != visible
+/// Decides when a sample redraws the window. Playback state (position, cache)
+/// changes on nearly every tick; redrawing for it between video frames made
+/// the window present about twice per frame, and on Wayland such an extra
+/// present can hold the next video frame's draw back by a refresh or more
+/// (visible judder). While frames flow, state changes therefore ride on the
+/// next frame's redraw, at most one frame later. Once frames stop (pause, end,
+/// stall), a pending change redraws after `timing::STATE_REDRAW_DEFER`, so the
+/// view never stays stale. Chrome visibility changes redraw at once.
+#[derive(Default)]
+struct RedrawPacer {
+    last_frame: Option<Instant>,
+    pending: bool,
+}
+impl RedrawPacer {
+    fn observe(
+        &mut self,
+        now: Instant,
+        state_changed: bool,
+        frame_received: bool,
+        chrome_toggled: bool,
+    ) -> bool {
+        if frame_received {
+            self.last_frame = Some(now);
+        }
+        self.pending |= state_changed;
+        let flowing = self
+            .last_frame
+            .is_some_and(|at| now.saturating_duration_since(at) < timing::STATE_REDRAW_DEFER);
+        let redraw = frame_received || chrome_toggled || (self.pending && !flowing);
+        if redraw {
+            self.pending = false;
+        }
+        redraw
+    }
 }
 #[derive(Clone, Copy)]
 struct Availability {

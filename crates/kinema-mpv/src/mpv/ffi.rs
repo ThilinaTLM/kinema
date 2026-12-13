@@ -32,6 +32,20 @@ pub struct EndFile {
     pub playlist_insert_id: i64,
     pub playlist_insert_num_entries: c_int,
 }
+/// render.h mpv_render_frame_info (MPV_RENDER_PARAM_NEXT_FRAME_INFO = 11).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RenderFrameInfo {
+    pub flags: u64,
+    pub target_time: i64,
+}
+impl RenderFrameInfo {
+    /// MPV_RENDER_FRAME_INFO_PRESENT: a frame is ready to render.
+    pub const PRESENT: u64 = 1 << 0;
+}
+pub const RENDER_PARAM_NEXT_FRAME_INFO: c_int = 11;
+pub const RENDER_PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
+
 #[repr(C)]
 pub struct Param {
     pub kind: c_int,
@@ -99,5 +113,14 @@ pub struct Api {
     pub render_callback: unsafe extern "C" fn(*mut RenderContext, Option<Callback>, *mut c_void),
     pub render_update: unsafe extern "C" fn(*mut RenderContext) -> u64,
     pub render: unsafe extern "C" fn(*mut RenderContext, *mut Param) -> c_int,
+    pub render_get_info: unsafe extern "C" fn(*mut RenderContext, Param) -> c_int,
     pub render_free: unsafe extern "C" fn(*mut RenderContext),
+    /// mpv's monotonic clock in microseconds: the unit of
+    /// `RenderFrameInfo::target_time` before client API 2.2 (mpv 0.37).
+    pub get_time_us: unsafe extern "C" fn(*mut Handle) -> i64,
+    /// The same clock in nanoseconds (client API 2.2+). mpv 0.37 also moved its
+    /// timers to nanoseconds, and render.c reports `target_time = frame->pts`
+    /// unconverted, so with this symbol `target_time` is in nanoseconds even
+    /// though render.h still documents microseconds.
+    pub get_time_ns: Option<unsafe extern "C" fn(*mut Handle) -> i64>,
 }
