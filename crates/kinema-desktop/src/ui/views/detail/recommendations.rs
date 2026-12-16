@@ -6,7 +6,8 @@ use crate::{
     tmdb::{TmdbPage, TmdbTitle},
     ui::blocks::POSTER_ASPECT,
     ui::blocks::ViewState,
-    ui::motion::interaction::focus_ring,
+    ui::primitives::Pressable,
+    ui::motion::transition::HOVER,
     ui::theme::elevation,
 };
 
@@ -184,10 +185,14 @@ impl Detail {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = *theme::palette(cx);
-        let ring = theme::metrics(cx).focus_ring;
-        let mut tile = div()
-            .id(("similar-title", title.id))
-            .debug_selector(|| format!("similar-title-{}", title.id))
+        let id = title.id;
+        let mut tile = Pressable::new(("similar-title", title.id), Role::Button)
+            .name(title.name.clone())
+            .tooltip(title.name.clone())
+            .transition(HOVER)
+            .hover_shadow(elevation::sm(&p), elevation::md(&p))
+            .hover_border(p.poster_edge, p.input)
+            .debug_selector(move || format!("similar-title-{id}"))
             .w(tile_width)
             .h(tile_width * POSTER_ASPECT)
             .flex_none()
@@ -195,15 +200,7 @@ impl Detail {
             .overflow_hidden()
             .rounded(radius::LG)
             .bg(p.muted)
-            .border(size::HAIRLINE)
-            .border_color(p.poster_edge)
-            .shadow(elevation::sm(&p))
-            .focusable()
-            .tab_stop(true)
-            .cursor_pointer()
-            .hover(move |el| el.shadow(elevation::md(&p)).border_color(p.input))
-            .focus_visible(move |el| el.shadow(vec![focus_ring(&p, ring)]))
-            .tooltip(tooltip(title.name.clone()));
+            .border(size::HAIRLINE);
         if let Some(image) = self.image(
             title.poster_url(),
             ArtworkKind::Poster,

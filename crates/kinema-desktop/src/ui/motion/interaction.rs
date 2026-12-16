@@ -1,12 +1,25 @@
-//! Interaction helpers shared by primitives: hover/press spring fills, shadow
-//! interpolation, the focus ring and the state-style helper.
-
+//! Interaction state shared by every interactive surface: the one hover and
+//! pressed mechanism ([`StateFill`] on a keyed spring), the one focus ring
+//! ([`focus_ring`]) and shadow interpolation.
+//!
+//! - **Hover** is a keyed `bool` ([`hover_state`]) driving a spring
+//!   ([`state_spring`]) with the caller's preset (`FEEDBACK` for fills), so it
+//!   animates in and out and a reversal keeps its progress. Reduced motion
+//!   snaps.
+//! - **Pressed** is GPUI's `.active` style over the spring: immediate on press,
+//!   released on mouse up.
+//! - **Focus** is [`focus_ring`], an inset ring layer painted over the host's
+//!   content while [`focus_visible`] holds. It follows the host radius and
+//!   never changes layout.
+//!
+//! `primitives::Pressable` applies all three; a non-interactive face inside
+//! an interactive owner (a popover trigger face) uses [`StateFill::apply`].
 use std::time::Duration;
 
 use gpui::{prelude::*, *};
 
 use super::{resolve, transition::Transition};
-use crate::ui::theme::{Metrics, Palette};
+use crate::ui::theme::{Metrics, Palette, opacity, size};
 
 /// Critically damped spring used by hover/press fills (same curve as `Button`).
 pub(crate) fn spring(duration: Duration) -> SpringConfig {
@@ -42,19 +55,27 @@ pub(crate) fn state_spring<E: IntoElement + 'static>(
     }
 }
 
-/// Fade a fill between `rest` and `hover` while `active`. Apply last: the
-/// returned element can no longer be styled.
-pub(crate) fn state_fill(
-    face: Stateful<Div>,
-    key: impl Into<ElementId>,
-    active: bool,
-    rest: Hsla,
-    hover: Hsla,
-    preset: Transition,
-    cx: &App,
-) -> AnyElement {
-    state_spring(face, key, active, preset, cx, move |el, t| {
-        el.bg(rest.blend(hover.opacity(t)))
+/// Interpolate two colours in premultiplied sRGB: `t = 0` is exactly `from`
+/// and `t = 1` exactly `to`, and a transparent end fades only its alpha (so a
+/// fill fading in from `transparent_black` never passes through grey).
+pub(crate) fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
+    if t <= 0.0 {
+        return from;
+    }
+    if t >= 1.0 {
+        return to;
+    }
+    let (a, b) = (Rgba::from(from), Rgba::from(to));
+    let alpha = a.a + (b.a - a.a) * t;
+    if alpha <= 0.0 {
+        return from;
+    }
+    let channel = |x: f32, y: f32| (x * a.a * (1.0 - t) + y * b.a * t) / alpha;
+    Hsla::from(Rgba {
+        r: channel(a.r, b.r),
+        g: channel(a.g, b.g),
+        b: channel(a.b, b.b),
+        a: alpha,
     })
 }
 
@@ -62,88 +83,145 @@ pub(crate) fn state_fill(
 /// Layers are paired by index; surplus layers are kept unchanged.
 pub(crate) fn lerp_shadows(from: &[BoxShadow], to: &[BoxShadow], t: f32) -> Vec<BoxShadow> {
     let t = t.clamp(0.0, 1.0);
-    let mix = |a: f32, b: f32| a + (b - a) * t;
+    let lerp = |a: f32, b: f32| a + (b - a) * t;
     from.iter()
         .zip(to)
         .map(|(a, b)| BoxShadow {
-            color: a.color.alpha(mix(a.color.a, b.color.a)),
+            color: a.color.alpha(lerp(a.color.a, b.color.a)),
             offset: point(
-                px(mix(f32::from(a.offset.x), f32::from(b.offset.x))),
-                px(mix(f32::from(a.offset.y), f32::from(b.offset.y))),
+                px(lerp(f32::from(a.offset.x), f32::from(b.offset.x))),
+                px(lerp(f32::from(a.offset.y), f32::from(b.offset.y))),
             ),
-            blur_radius: px(mix(f32::from(a.blur_radius), f32::from(b.blur_radius))),
-            spread_radius: px(mix(f32::from(a.spread_radius), f32::from(b.spread_radius))),
+            blur_radius: px(lerp(f32::from(a.blur_radius), f32::from(b.blur_radius))),
+            spread_radius: px(lerp(f32::from(a.spread_radius), f32::from(b.spread_radius))),
             inset: a.inset,
         })
         .collect()
 }
 
-/// Inset focus ring that follows the host's radius and never shifts layout;
-/// `width` is the density's `Metrics::focus_ring`.
-pub(crate) fn focus_ring(palette: &Palette, width: Pixels) -> BoxShadow {
-    BoxShadow::new(Pixels::ZERO, Pixels::ZERO, palette.ring)
-        .spread_radius(width)
-        .inset()
+/// GPUI's `focus_visible` rule, read at render: `focus` holds keyboard focus
+/// and the last input was the keyboard.
+pub fn focus_visible(focus: &FocusHandle, window: &Window) -> bool {
+    window.last_input_was_keyboard() && focus.is_focused(window)
 }
 
-/// Rest/hover/pressed/focus-visible/disabled styling shared by interactive
-/// surfaces. Disabled keeps the fill and only dims the ink to the muted text
-/// color (no opacity fade).
-#[derive(Clone, Debug)]
-pub struct StateStyle {
+/// The one focus ring: a `Metrics::focus_ring` wide `ring` band at the host's
+/// edge with a hairline `background` gap inside it, so it reads on any fill
+/// (including `primary`, which shares the ring hue). Add it as the **last**
+/// child of a `relative` host while [`focus_visible`] holds: it is absolute,
+/// paints over the content, takes no input and never shifts layout. `radius`
+/// is the host's corner radius.
+pub fn focus_ring(palette: &Palette, metrics: &Metrics, radius: Pixels) -> Div {
+    let width = metrics.focus_ring;
+    div()
+        .absolute()
+        .inset_0()
+        .rounded(radius)
+        .border(width)
+        .border_color(palette.ring)
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded((radius - width).max(Pixels::ZERO))
+                .border(size::HAIRLINE)
+                .border_color(palette.background),
+        )
+}
+
+/// Keyed hover flag of the element `key` names; returns the current value and
+/// the `on_hover` listener that keeps it. `key` must be the id of the element
+/// that registers the listener, or another id unique among its siblings.
+pub fn hover_state(
+    key: impl Into<ElementId>,
+    window: &mut Window,
+    cx: &mut App,
+) -> (bool, impl Fn(&bool, &mut Window, &mut App) + 'static) {
+    let state = window.use_keyed_state(key, cx, |_, _| false);
+    let hovered = *state.read(cx);
+    (hovered, move |value: &bool, _: &mut Window, cx: &mut App| {
+        state.update(cx, |state, cx| {
+            if *state != *value {
+                *state = *value;
+                cx.notify();
+            }
+        })
+    })
+}
+
+/// Rest, hover and pressed fills of an interactive surface. Derive them from
+/// the palette (`Palette::hover`/`pressed`/`primary_*`, `accent`, `selection`),
+/// never by hand.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StateFill {
     pub rest: Hsla,
     pub hover: Hsla,
     pub pressed: Hsla,
-    pub ring: BoxShadow,
-    pub ink: Hsla,
-    pub disabled_ink: Hsla,
 }
 
-impl StateStyle {
-    pub fn new(
-        palette: &Palette,
-        metrics: &Metrics,
-        rest: Hsla,
-        hover: Hsla,
-        pressed: Hsla,
-        ink: Hsla,
-    ) -> Self {
+impl StateFill {
+    pub const fn new(rest: Hsla, hover: Hsla, pressed: Hsla) -> Self {
         Self {
             rest,
             hover,
             pressed,
-            ring: focus_ring(palette, metrics.focus_ring),
-            ink,
-            disabled_ink: palette.subtle_foreground,
         }
     }
 
-    /// Ink for the settled state.
-    pub fn ink(&self, disabled: bool) -> Hsla {
-        if disabled {
-            self.disabled_ink
+    /// Hover and pressed share one fill (rows, chips and tiles).
+    pub const fn hover(rest: Hsla, hover: Hsla) -> Self {
+        Self::new(rest, hover, hover)
+    }
+
+    /// A fill that never changes (selected or open states).
+    pub const fn fixed(fill: Hsla) -> Self {
+        Self::new(fill, fill, fill)
+    }
+
+    /// List and tab rows: transparent with an `accent` hover, or the
+    /// `selection` tint deepened by `SELECTED_HOVER` when selected.
+    pub fn row(p: &Palette, selected: bool) -> Self {
+        if selected {
+            Self::hover(
+                p.selection,
+                p.selection.blend(p.accent.opacity(opacity::SELECTED_HOVER)),
+            )
         } else {
-            self.ink
+            Self::hover(transparent_black(), p.accent)
         }
     }
 
-    /// Visible focus ring that never shifts layout.
-    pub fn focus<E: StatefulInteractiveElement>(&self, el: E) -> E {
-        let ring = self.ring.clone();
-        el.focus_visible(move |s| s.shadow(vec![ring.clone()]))
+    /// The fill at hover progress `t` (0 = rest, 1 = hover).
+    pub fn at(&self, t: f32) -> Hsla {
+        mix(self.rest, self.hover, t)
     }
 
-    /// Pressed fill.
-    pub fn press<E: StatefulInteractiveElement>(&self, el: E) -> E {
+    /// Fill `el` with this state: the rest fill when `enabled` is false, else
+    /// the hover spring toward `hovered` (keyed by `key`) under the pressed
+    /// fill. Apply last: the returned element can no longer be styled.
+    pub fn apply(
+        self,
+        el: Stateful<Div>,
+        key: impl Into<ElementId>,
+        hovered: bool,
+        enabled: bool,
+        preset: Transition,
+        cx: &App,
+    ) -> AnyElement {
+        if !enabled {
+            return el.bg(self.rest).into_any_element();
+        }
         let pressed = self.pressed;
-        el.active(move |s| s.bg(pressed))
+        let el = el.active(move |s| s.bg(pressed));
+        state_spring(el, key, hovered, preset, cx, move |el, t| el.bg(self.at(t)))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::lerp_shadows;
+    use super::{StateFill, lerp_shadows, mix};
     use crate::ui::theme::{Palette, elevation};
+    use gpui::transparent_black;
 
     #[test]
     fn shadow_lerp_hits_both_ends() {
@@ -155,5 +233,20 @@ mod tests {
         assert_eq!(end[0].blur_radius, b[0].blur_radius);
         let mid = lerp_shadows(&a, &b, 0.5);
         assert!(mid[0].blur_radius > a[0].blur_radius && mid[0].blur_radius < b[0].blur_radius);
+    }
+
+    #[test]
+    fn mix_is_exact_at_the_ends_and_fades_alpha_from_transparent() {
+        let p = Palette::dark();
+        let fill = StateFill::hover(transparent_black(), p.accent);
+        assert_eq!(fill.at(0.0), transparent_black(), "rest is exact");
+        assert_eq!(fill.at(1.0), p.accent, "hover is exact");
+        let mid = fill.at(0.5);
+        assert!((mid.a - p.accent.a * 0.5).abs() < 1e-3, "alpha fades in");
+        // A transparent start keeps the target hue instead of passing through black.
+        assert!((mid.l - p.accent.l).abs() < 1e-3, "{mid:?} vs {:?}", p.accent);
+        let opaque = mix(p.secondary, p.accent, 0.5);
+        assert!(opaque.l > p.secondary.l && opaque.l < p.accent.l);
+        assert_eq!(opaque.a, 1.0);
     }
 }

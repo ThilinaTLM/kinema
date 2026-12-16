@@ -59,19 +59,12 @@ impl MainWindow {
         let (icon, label) = scope_face(scope);
         let next = other_scope(scope);
         let hint: SharedString = format!("Switch to {}", scope_face(next).1).into();
-        let p = *theme::palette(cx);
-        let ring = theme::metrics(cx).focus_ring;
-        div()
-            .id("scope-toggle")
+        Pressable::new("scope-toggle", Role::Button)
+            .name(SharedString::from(format!("{label}. {hint}")))
+            .tooltip(hint)
             .debug_selector(|| "scope-toggle".into())
             .flex_none()
             .rounded(theme::radius::LG)
-            .role(Role::Button)
-            .aria_label(SharedString::from(format!("{label}. {hint}")))
-            .focusable()
-            .tab_stop(true)
-            .focus_visible(move |s| s.border(ring).border_color(p.ring))
-            .tooltip(crate::ui::primitives::tooltip::tooltip(hint))
             .on_click(cx.listener(move |this, _, window, cx| this.switch_scope(next, window, cx)))
             .child(
                 ToolbarChip::new(icon, label)

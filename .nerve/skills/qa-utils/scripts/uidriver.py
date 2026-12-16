@@ -469,7 +469,12 @@ class Session:
         self.info["density"] = density
         self.info["window"] = self.info["main_window"] = _wait(lambda: self._find_window(), 20, "the lab window")
         self.path(self.name).write_text(json.dumps(self.info, indent=2))
-        _wait(lambda: self._atspi_app() is not None, 15, "the accessibility tree")
+        try:
+            _wait(lambda: self._atspi_app() is not None, 15, "the accessibility tree")
+        except DriverError as error:
+            log = home / "app.log"
+            tail = log.read_text(errors="replace")[-1500:] if log.exists() else ""
+            raise DriverError(f"{error}\n{tail}" if tail.strip() else str(error)) from None
         self.settle(timeout=10)
 
     def _spawn_stack(self, home: Path, env: dict, pids: dict, scale: float) -> None:

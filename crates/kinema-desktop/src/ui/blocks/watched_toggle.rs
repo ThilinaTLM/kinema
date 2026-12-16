@@ -15,6 +15,7 @@
 //! clickable.
 use crate::{
     ui::blocks::watch_mark::{WatchMark, WatchMarkState},
+    ui::primitives::ToggleState,
     ui::primitives::button::{Button, ButtonSize, ButtonVariant},
 };
 use gpui::{prelude::*, *};
@@ -73,8 +74,8 @@ pub struct ToggleFace {
     pub word: String,
     pub count: Option<String>,
     pub mark: WatchMarkState,
-    pub on: bool,
-    pub mixed: bool,
+    /// `On` for all watched, `Mixed` for partial progress.
+    pub toggle: ToggleState,
     /// Glyph of the state a click leads to (the action form shows it).
     pub target_mark: WatchMarkState,
     /// Why the button is inert, also its tooltip.
@@ -120,8 +121,13 @@ pub fn face(
         word,
         count,
         mark,
-        on: all,
-        mixed: unavailable.is_none() && state == Some(WatchedState::Partial),
+        toggle: if all {
+            ToggleState::On
+        } else if unavailable.is_none() && state == Some(WatchedState::Partial) {
+            ToggleState::Mixed
+        } else {
+            ToggleState::Off
+        },
         target_mark: if state == Some(WatchedState::All) {
             WatchMarkState::None
         } else {
@@ -243,10 +249,9 @@ impl RenderOnce for WatchedToggle {
             .size(ButtonSize::Md)
             .square(self.compact)
             .glyph(WatchMark::new(face.mark))
-            .selected(face.on)
+            .selected(face.toggle.is_on())
             .busy(self.busy)
-            .toggled(face.on)
-            .mixed(face.mixed)
+            .toggled(face.toggle)
             .name(name)
             .tooltip(face.action.clone());
         if let Some(count) = face.count.clone() {
@@ -315,17 +320,17 @@ mod tests {
         let f = |t, u: Option<&str>| face(t, WatchedLabels::SERIES_HERO, "series", u, true);
         let none = f(tally(0, 10), None);
         assert_eq!(
-            (none.word.as_str(), none.on, none.mixed),
-            ("Not watched", false, false)
+            (none.word.as_str(), none.toggle),
+            ("Not watched", ToggleState::Off)
         );
         assert_eq!(none.intent, Some(true));
         let part = f(tally(2, 10), None);
         assert_eq!(part.word, "Watching");
         assert_eq!(part.count.as_deref(), Some("2 of 10"));
-        assert!(part.mixed && !part.on);
+        assert_eq!(part.toggle, ToggleState::Mixed);
         assert_eq!(part.intent, Some(true));
         let all = f(tally(10, 10), None);
-        assert!(all.on && !all.mixed);
+        assert_eq!(all.toggle, ToggleState::On);
         assert_eq!(all.action, "Mark series as unwatched");
         assert_eq!(all.intent, Some(false));
         assert_eq!(all.target_mark, WatchMarkState::None);
@@ -344,12 +349,12 @@ mod tests {
         );
         assert_eq!(off.blocked_reason.as_deref(), Some("No storage"));
         assert_eq!(off.intent, None);
-        assert!(!off.on && off.count.is_none());
+        assert!(!off.toggle.is_on() && off.count.is_none());
         assert_eq!(off.mark, WatchMarkState::None);
         let empty = face(tally(0, 0), WatchedLabels::DEFAULT, "season", None, true);
         assert_eq!(empty.intent, None);
         assert!(empty.blocked_reason.is_some());
-        assert!(!empty.on);
+        assert!(!empty.toggle.is_on());
     }
 
     #[test]
@@ -358,7 +363,7 @@ mod tests {
         assert_eq!((f.word.as_str(), f.count), ("Mark watched", None));
         assert_eq!(f.action, "Mark Dune as watched");
         let f = face(tally(1, 1), WatchedLabels::MOVIE, "Dune", None, false);
-        assert!(f.on);
+        assert!(f.toggle.is_on());
         assert_eq!(f.word, "Watched");
     }
 }

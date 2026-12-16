@@ -20,6 +20,10 @@ use crate::ui::theme::layout::{
     controls,
 };
 use crate::{
+    ui::motion::{
+        interaction::{StateFill, hover_state},
+        transition::FEEDBACK,
+    },
     ui::primitives::Icon,
     ui::primitives::IconName,
     ui::theme::typography::{TextSize, TypeExt, Weight},
@@ -258,13 +262,23 @@ impl ToolbarChip {
     }
 }
 impl RenderOnce for ToolbarChip {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
-        let (_, hover, _) = p.glass();
+        let (rest, hover, _) = p.glass();
         let active = self.count > 0;
         let ink = if active { p.primary_text } else { p.foreground };
         let m = metrics(cx);
-        glass_surface(div(), &p, &m)
+        let (hovered, on_hover) = hover_state("toolbar-chip", window, cx);
+        // Open keeps the shared glass edge: only the fill changes, so an open
+        // chip reads like a pressed header control, not a brighter outline.
+        let fill = if self.open {
+            StateFill::fixed(hover)
+        } else {
+            StateFill::hover(rest, hover)
+        };
+        let face = glass_surface(div(), &p, &m)
+            .id("toolbar-chip")
+            .on_hover(on_hover)
             .flex_none()
             .flex()
             .items_center()
@@ -277,10 +291,6 @@ impl RenderOnce for ToolbarChip {
                     .pr(if self.chevron { space::S6 } else { space::S12 })
             })
             .cursor_pointer()
-            // Open keeps the shared glass edge: only the fill changes, so an open
-            // chip reads like a pressed header control, not a brighter outline.
-            .when(self.open, |el| el.bg(hover))
-            .when(!self.open, |el| el.hover(move |s| s.bg(hover)))
             .when(active && !self.open, |el| el.border_color(p.selection))
             .child(Icon::new(self.icon).color(ink))
             .when(!self.compact, |el| {
@@ -321,7 +331,8 @@ impl RenderOnce for ToolbarChip {
                     .size(space::S12)
                     .color(p.muted_foreground),
                 )
-            })
+            });
+        fill.apply(face, "toolbar-chip-fill", hovered, true, FEEDBACK, cx)
     }
 }
 
@@ -354,12 +365,19 @@ impl NotificationBell {
     }
 }
 impl RenderOnce for NotificationBell {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
         let (_, hover, _) = p.glass();
         let description = Self::description(self.unread);
-        div()
+        let (hovered, on_hover) = hover_state("notifications-bell", window, cx);
+        let fill = if self.open {
+            StateFill::fixed(hover)
+        } else {
+            StateFill::hover(transparent_black(), hover)
+        };
+        let face = div()
             .id("notifications-bell")
+            .on_hover(on_hover)
             .relative()
             .size(metrics(cx).icon_target)
             .flex_none()
@@ -368,8 +386,6 @@ impl RenderOnce for NotificationBell {
             .justify_center()
             .rounded(radius::MD)
             .cursor_pointer()
-            .when(self.open, |el| el.bg(hover))
-            .when(!self.open, |el| el.hover(move |s| s.bg(hover)))
             .tooltip(crate::ui::primitives::tooltip::tooltip(description))
             .child(Icon::new(IconName::Bell).color(if self.unread > 0 {
                 p.foreground
@@ -396,7 +412,8 @@ impl RenderOnce for NotificationBell {
                         .text_color(p.primary_foreground)
                         .child(text),
                 )
-            })
+            });
+        fill.apply(face, "notifications-bell-fill", hovered, true, FEEDBACK, cx)
     }
 }
 
@@ -483,13 +500,15 @@ impl TransferStatus {
     }
 }
 impl RenderOnce for TransferStatus {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         use kinema_core::transfer_rate::TransferSummary as S;
         let p = *palette(cx);
         let (_, hover, _) = p.glass();
         let description = self.description();
+        let (hovered, on_hover) = hover_state("transfers-status", window, cx);
         let mut face = div()
             .id("transfers-status")
+            .on_hover(on_hover)
             .relative()
             .h(metrics(cx).icon_target)
             .flex_none()
@@ -503,7 +522,6 @@ impl RenderOnce for TransferStatus {
             .text_color(p.muted_foreground)
             .text(TextSize::Sm)
             .whitespace_nowrap()
-            .hover(move |s| s.bg(hover))
             .aria_label(SharedString::from(description.clone()))
             .tooltip(crate::ui::primitives::tooltip::tooltip(description))
             .child(Icon::new(IconName::Transfers).color(p.muted_foreground));
@@ -544,7 +562,14 @@ impl RenderOnce for TransferStatus {
                 );
             }
         }
-        face
+        StateFill::hover(transparent_black(), hover).apply(
+            face,
+            "transfers-status-fill",
+            hovered,
+            true,
+            FEEDBACK,
+            cx,
+        )
     }
 }
 

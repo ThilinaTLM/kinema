@@ -1,17 +1,23 @@
-//! Controlled rounded boolean controls. Switch is for immediate settings only.
+//! Controlled rounded boolean controls on [`Pressable`]. Switch is for
+//! immediate settings only. A `Checkbox` also takes a [`ToggleState`], whose
+//! `Mixed` draws a dash.
 //!
 //! Accessibility: `Switch` is `Role::Switch`, `Checkbox` is `CheckBox` and
 //! `Radio` is `RadioButton`; the label is the name and the checked state is
-//! reported as toggled. The whole row is one tab stop; Enter/Space (or a click
-//! on the label) activates it. A switch flips, a radio only selects and never
+//! reported as toggled (`Mixed` too). The whole row is one tab stop;
+//! Enter/Space (or a click on the label) activates it. A switch flips, a
+//! mixed or unchecked checkbox checks, and a radio only selects and never
 //! clears. Disabled controls leave the tab order and ignore input (GPUI has no
-//! disabled attribute). The focus ring follows the row radius; state shows in
-//! the knob position / check / dot as well as colour. The host owns grouping,
-//! so arrow-key navigation between radios is not provided here.
+//! disabled attribute). The row reserves `space::S2 + focus_ring` around its
+//! content (layout-neutral, so it is also a larger hit area) and the focus
+//! ring sits at that edge, following the row radius; state shows in the knob
+//! position / check / dash / dot as well as colour. The host owns grouping, so
+//! arrow-key navigation between radios is not provided here.
 use crate::{
     ui::motion::{interaction::state_spring, transition::FEEDBACK},
     ui::primitives::Icon,
     ui::primitives::IconName,
+    ui::primitives::pressable::{Pressable, ToggleState},
     ui::theme::typography::{TextSize, TypeExt},
     ui::theme::{ControlSize, layout::controls, metrics, palette, radius, size, space},
 };
@@ -22,17 +28,22 @@ type ToggleHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 pub struct Checkbox {
     id: ElementId,
     label: SharedString,
-    checked: bool,
+    checked: ToggleState,
     disabled: bool,
     handler: Option<ToggleHandler>,
     role: Role,
 }
 impl Checkbox {
-    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, checked: bool) -> Self {
+    /// `checked` is a `bool` or a [`ToggleState`] (`Mixed` for a partial set).
+    pub fn new(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        checked: impl Into<ToggleState>,
+    ) -> Self {
         Self {
             id: id.into(),
             label: label.into(),
-            checked,
+            checked: checked.into(),
             disabled: false,
             handler: None,
             role: Role::CheckBox,
@@ -51,8 +62,11 @@ impl RenderOnce for Checkbox {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
         let m = metrics(cx);
+        let state = self.checked;
+        let on = state.is_on();
+        let marked = state != ToggleState::Off;
         let indicator = match self.role {
-            Role::Switch => switch_indicator(self.checked, self.disabled, cx),
+            Role::Switch => switch_indicator(on, self.disabled, cx),
             Role::RadioButton => div()
                 .size(m.icon_sm)
                 .flex_none()
@@ -61,12 +75,12 @@ impl RenderOnce for Checkbox {
                 .justify_center()
                 .rounded(radius::FULL)
                 .border(size::HAIRLINE)
-                .border_color(if self.checked && !self.disabled {
+                .border_color(if on && !self.disabled {
                     p.primary
                 } else {
                     p.input
                 })
-                .when(self.checked, |el| {
+                .when(on, |el| {
                     el.child(
                         div()
                             .size(space::S6)
@@ -84,24 +98,22 @@ impl RenderOnce for Checkbox {
                 .flex_none()
                 .rounded(radius::SM)
                 .border(size::HAIRLINE)
-                .border_color(if self.checked && !self.disabled {
+                .border_color(if marked && !self.disabled {
                     p.primary
                 } else {
                     p.input
                 })
-                .bg(if self.checked {
-                    p.selection
-                } else {
-                    p.secondary
-                })
-                .when(self.checked, |el| {
-                    el.child(Icon::new(IconName::Check).size(m.icon - space::S4).color(
-                        if self.disabled {
-                            p.subtle_foreground
-                        } else {
-                            p.primary_text
-                        },
-                    ))
+                .bg(if marked { p.selection } else { p.secondary })
+                .when(marked, |el| {
+                    el.child(
+                        Icon::new(if on { IconName::Check } else { IconName::Minus })
+                            .size(m.icon - space::S4)
+                            .color(if self.disabled {
+                                p.subtle_foreground
+                            } else {
+                                p.primary_text
+                            }),
+                    )
                 })
                 .into_any_element(),
         };
@@ -110,40 +122,25 @@ impl RenderOnce for Checkbox {
         } else {
             p.foreground
         };
-        div()
-            .id(self.id)
+        let inset = space::S2 + m.focus_ring;
+        let radio = self.role == Role::RadioButton;
+        let handler = self.handler;
+        Pressable::new(self.id, self.role)
+            .name(self.label.clone())
+            .toggled(state)
+            .disabled(self.disabled)
             .flex()
             .items_center()
             .gap(space::S8)
-            .h(m.control(ControlSize::Sm) + space::S8)
-            .border(m.focus_ring)
-            .border_color(transparent_black())
-            .p(space::S2)
-            .m(-(m.focus_ring + space::S2))
-            .rounded(radius::MD + space::S2 + m.focus_ring)
-            .role(self.role)
-            .aria_label(self.label.clone())
-            .aria_toggled(toggled_state(self.checked))
-            .when(!self.disabled, |el| {
-                el.focusable()
-                    .tab_stop(true)
-                    .cursor_pointer()
-                    .focus_visible(move |s| s.border_color(p.ring))
-            })
+            .h(m.control(ControlSize::Sm) + inset * 2.)
+            .p(inset)
+            .m(-inset)
+            .rounded(radius::MD + inset)
             .child(indicator)
             .child(div().text(TextSize::Base).text_color(ink).child(self.label))
-            .when_some(self.handler.filter(|_| !self.disabled), |el, handler| {
-                el.on_click(move |_, window, cx| {
-                    handler(self.role == Role::RadioButton || !self.checked, window, cx)
-                })
+            .when_some(handler, |el, handler| {
+                el.on_click(move |_, window, cx| handler(radio || !on, window, cx))
             })
-    }
-}
-fn toggled_state(checked: bool) -> Toggled {
-    if checked {
-        Toggled::True
-    } else {
-        Toggled::False
     }
 }
 fn switch_indicator(checked: bool, disabled: bool, cx: &App) -> AnyElement {
@@ -241,7 +238,7 @@ impl RenderOnce for Radio {
     reason = "test setup and event dispatch must succeed"
 )]
 mod interaction_tests {
-    use super::{Radio, Switch, toggled_state};
+    use super::{Radio, Switch};
     use gpui::{AppContext, Context, InputEvent, IntoElement, Render, TestAppContext, Window};
     use std::{cell::Cell, rc::Rc};
 
@@ -266,12 +263,6 @@ mod interaction_tests {
                     .into_any_element()
             }
         }
-    }
-
-    #[test]
-    fn checked_state_maps_to_toggled() {
-        assert_eq!(toggled_state(true), gpui::Toggled::True);
-        assert_eq!(toggled_state(false), gpui::Toggled::False);
     }
 
     #[test]

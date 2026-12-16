@@ -919,7 +919,7 @@ impl Lab {
                         },
                     )
                     .selected(library == to_library)
-                    .on_click(move |window, cx| {
+                    .on_click(move |_, window, cx| {
                         handle.dismiss(window, cx);
                         let _ = weak.update(cx, |this, cx| {
                             this.scene = if to_library { "library" } else { "browse" }.into();
@@ -1507,7 +1507,7 @@ impl Lab {
         .into_iter()
         .enumerate()
         {
-            let mut toast = Toast::new(("lab-toast", i), kind, title).on_close(|_, _| {});
+            let mut toast = Toast::new(("lab-toast", i), kind, title).on_close(|_, _, _| {});
             if let Some(body) = body {
                 toast = toast.body(body);
             }
@@ -2364,10 +2364,10 @@ impl Lab {
                             .child("Raised"),
                     )
                     .child(
-                        Card::new()
+                        Card::interactive("pat-card-lift", "Lift")
                             .raised(true)
                             .hover_lift(true)
-                            .on_click("pat-card-lift", |_, _, _| {})
+                            .on_click(|_, _, _| {})
                             .w(px(120.))
                             .h(px(72.))
                             .p(s::S12)

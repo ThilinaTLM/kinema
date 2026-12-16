@@ -5,8 +5,8 @@
 //! image beneath. Hosts position them absolutely inside a `Thumb`.
 use crate::ui::theme::opacity;
 use crate::{
-    ui::motion::interaction::focus_ring,
-    ui::primitives::tooltip::tooltip,
+    ui::motion::interaction::StateFill,
+    ui::primitives::Pressable,
     ui::theme::typography::{TextSize, TypeExt, Weight},
     ui::theme::{ControlSize, Palette, metrics, palette, radius, space},
 };
@@ -109,42 +109,30 @@ impl OverlayButton {
 impl RenderOnce for OverlayButton {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let dark = Palette::dark();
-        let p = *palette(cx);
         let m = metrics(cx);
         let hover = dark.popover.opacity(opacity::OVERLAY_HOVER);
-        let mut button = div()
-            .id(self.id)
-            .role(Role::Button)
-            .aria_label(self.accessible.unwrap_or_else(|| self.name.clone()))
+        let handler = self.on_click;
+        Pressable::new(self.id, Role::Button)
+            .name(self.accessible.unwrap_or_else(|| self.name.clone()))
+            .tooltip(self.name)
+            .disabled(self.inert)
+            .fill(StateFill::hover(dark.chip_on_art, hover))
             .size(m.control(ControlSize::Sm))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
             .rounded(radius::MD)
-            .bg(dark.chip_on_art)
             .children(self.child)
             // The card below never sees this activation.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .tooltip(tooltip(self.name));
-        if self.inert {
-            button = button.opacity(opacity::DISABLED_OVER_ART).cursor_default();
-        } else {
-            let handler = self.on_click;
-            button = button
-                .cursor_pointer()
-                .focusable()
-                .tab_stop(true)
-                .hover(move |el| el.bg(hover))
-                .focus_visible(move |el| el.shadow(vec![focus_ring(&p, m.focus_ring)]))
-                .on_click(move |event, window, cx| {
-                    cx.stop_propagation();
-                    if let Some(handler) = &handler {
-                        handler(event, window, cx);
-                    }
-                });
-        }
-        button
+            .when(self.inert, |el| el.opacity(opacity::DISABLED_OVER_ART))
+            .on_click(move |event, window, cx| {
+                cx.stop_propagation();
+                if let Some(handler) = &handler {
+                    handler(event, window, cx);
+                }
+            })
     }
 }

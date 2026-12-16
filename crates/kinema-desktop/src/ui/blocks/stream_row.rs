@@ -4,19 +4,20 @@
 //! is the v3 list rule (accent tint plus a 2 px leading accent marker).
 //!
 //! The row is presentation only. [`StreamRow::build`] returns the styled
-//! element so the screen attaches focus, click, key and context-menu
-//! behaviour without this pattern knowing about sources or playback.
+//! [`Pressable`] so the screen attaches focus (`focus_handle`), click, key
+//! and context-menu behaviour without this pattern knowing about sources or
+//! playback.
 use crate::ui::theme::layout::detail::{STREAM_SEEDERS_WIDTH, STREAM_SIZE_WIDTH};
 use gpui::{prelude::*, *};
 
 use crate::{
+    ui::motion::interaction::StateFill,
     ui::primitives::Icon,
+    ui::primitives::Pressable,
     ui::primitives::IconName,
     ui::theme::typography::{TextSize, TypeExt, Weight},
     ui::theme::{metrics, palette, radius, space},
 };
-
-use crate::ui::motion::interaction::focus_ring;
 
 /// Seeder count at which the value earns the success ink (the arrow glyph
 /// and the "seeders" caption keep the meaning without color).
@@ -67,8 +68,8 @@ impl StreamRow {
         self
     }
 
-    /// The styled, focusable row; callers add listeners and `track_focus`.
-    pub fn build(self, cx: &App) -> Stateful<Div> {
+    /// The styled, focusable row; callers add the focus handle and listeners.
+    pub fn build(self, cx: &App) -> Pressable {
         let p = *palette(cx);
         let m = metrics(cx);
         let numeric = |value: AnyElement, caption: &'static str, width: Pixels| {
@@ -116,9 +117,14 @@ impl StreamRow {
             None => div().child("\u{2014}").into_any_element(),
         };
         let selected = self.selected;
-        div()
-            .id(self.id)
-            .relative()
+        Pressable::new(self.id, Role::ListItem)
+            .name(self.title.clone())
+            .selected(selected)
+            .fill(if selected {
+                StateFill::fixed(p.selection)
+            } else {
+                StateFill::hover(transparent_black(), p.surface)
+            })
             .w_full()
             .min_h(m.row_tall)
             .px(space::S12 + space::S2)
@@ -127,13 +133,6 @@ impl StreamRow {
             .items_center()
             .gap(space::S16)
             .rounded(radius::LG)
-            .role(Role::ListItem)
-            .aria_label(self.title.clone())
-            .aria_selected(selected)
-            .cursor_pointer()
-            .when(selected, |el| el.bg(p.selection))
-            .when(!selected, |el| el.hover(move |s| s.bg(p.surface)))
-            .focus_visible(move |s| s.shadow(vec![focus_ring(&p, m.focus_ring)]))
             .when(selected, |el| {
                 el.child(
                     div()

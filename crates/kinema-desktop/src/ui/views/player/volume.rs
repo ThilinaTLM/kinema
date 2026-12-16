@@ -1,5 +1,6 @@
 //! Volume panel and volume control.
 use super::*;
+use crate::ui::motion::interaction;
 
 impl PlayerWindow {
     pub(super) fn set_volume_at(&mut self, y: Pixels, cx: &mut Context<Self>) {
@@ -28,7 +29,7 @@ impl PlayerWindow {
     }
     pub(super) fn volume_panel(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = Palette::cinema();
-        let ring = metrics(cx).focus_ring;
+        let m = metrics(cx);
         let viewport = window.viewport_size().height;
         let rail = px(volume_rail_height(f32::from(viewport)));
         let dock = if self.dock_height > Pixels::default() {
@@ -72,7 +73,9 @@ impl PlayerWindow {
             } else {
                 CursorStyle::Arrow
             })
-            .focus_visible(move |style| style.border(ring).border_color(p.ring))
+            .when(interaction::focus_visible(&self.controls[VOLUME], window), |el| {
+                el.child(interaction::focus_ring(&p, &m, radius::MD))
+            })
             .child(
                 div()
                     .relative()

@@ -168,7 +168,7 @@ impl MainWindow {
             specs.push(
                 ToastSpec::new("app-notice", tone, topic.label())
                     .body(message)
-                    .on_close(move |cx| {
+                    .on_closed(move |cx| {
                         let _ = coordinator.update(cx, |c, cx| c.dismiss_notice(&seen, cx));
                     }),
             );
@@ -203,7 +203,7 @@ impl MainWindow {
         let coordinator = self.coordinator.downgrade();
         let spec = ToastSpec::new("library-export", tone, label)
             .body(message.clone())
-            .on_close({
+            .on_closed({
                 let status = status.clone();
                 move |cx| {
                     let _ = coordinator.update(cx, |c, cx| c.dismiss_library_export(&status, cx));
@@ -254,7 +254,7 @@ impl MainWindow {
         });
         let mut spec = ToastSpec::new("personal-notice", tone, label)
             .body(message)
-            .on_close(close);
+            .on_closed(close);
         if retry || undo {
             let coordinator = self.coordinator.downgrade();
             spec = spec.action(if retry { "Retry" } else { "Undo" }, move |_, cx| {

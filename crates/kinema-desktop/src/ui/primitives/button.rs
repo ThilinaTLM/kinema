@@ -4,30 +4,29 @@
 //! `Button::icon_button` replaces the old `IconButton` and the `Icon`/`Secondary`
 //! kinds of the old `ActionButton` map to `.square(true)` on a `Md` button.
 //!
-//! Accessibility: `Role::Button`; the accessible name is `name(..)`, else the
-//! tooltip, else the label (icon-only buttons therefore need a tooltip or
-//! name). `toggled(..)` (implied by `selected(..)`) reports toggled/mixed.
-//! Disabled and busy buttons drop the tab stop, the focus handle's tab stop
-//! and the click action; GPUI has no `disabled` attribute, so assistive
-//! technology sees a button without a click action. Tab focuses, Enter/Space
-//! activate. The focus ring is a transparent out-of-flow border that follows
-//! the face radius plus gap and is never removed. A selected button also gets
-//! a tinted fill, ink and edge, but that is colour-only for the glyph: pair it
-//! with `toggled` semantics and a distinct label or glyph where it matters.
+//! Built on [`Pressable`]: `Role::Button`; the accessible name is `name(..)`,
+//! else the tooltip, else the label (icon-only buttons therefore need a
+//! tooltip or name). `toggled(..)` (implied by `selected(..)`) reports a
+//! [`ToggleState`]. Disabled and busy buttons drop the tab stop, the focus
+//! handle's tab stop and the click action; GPUI has no `disabled` attribute,
+//! so assistive technology sees a button without a click action. Tab focuses,
+//! Enter/Space activate. The focus ring is Pressable's inset ring. A selected
+//! button also gets a tinted fill, ink and edge, but that is colour-only for
+//! the glyph: pair it with `toggled` semantics and a distinct label or glyph
+//! where it matters.
 use std::rc::Rc;
 
 use gpui::{prelude::*, *};
 
 use crate::{
-    ui::motion::{self, AnimateExt, interaction::state_fill, transition::FEEDBACK},
+    ui::motion::{self, AnimateExt, interaction::StateFill},
+    ui::primitives::pressable::{ClickHandler, Pressable, ToggleState},
     ui::primitives::Icon,
     ui::primitives::IconName,
     ui::theme::motion::timing,
     ui::theme::typography::{TextSize, TypeExt, Weight},
     ui::theme::{ControlSize, Palette, metrics, opacity, palette, radius, size, space},
 };
-
-pub type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonVariant {
@@ -84,9 +83,7 @@ pub struct Button {
     /// Selected look (tinted fill, edge and ink); ignored when disabled.
     selected: bool,
     /// Toggle semantics; `None` for ordinary actions and unknown state.
-    aria_toggled: Option<bool>,
-    /// Report `Toggled::Mixed` when `aria_toggled` is `Some(false)`.
-    aria_mixed: bool,
+    aria_toggled: Option<ToggleState>,
     /// Custom leading glyph (e.g. a watch mark) drawn instead of `icon`.
     glyph: Option<AnyElement>,
     /// Muted trailing text after the label (e.g. a count).
@@ -126,7 +123,6 @@ impl Button {
             tooltip: None,
             selected: false,
             aria_toggled: None,
-            aria_mixed: false,
             glyph: None,
             sub: None,
             aria_name: None,
@@ -205,14 +201,9 @@ impl Button {
         self.selected = selected;
         self
     }
-    /// Expose toggle semantics without changing the look.
-    pub fn toggled(mut self, on: bool) -> Self {
-        self.aria_toggled = Some(on);
-        self
-    }
-    /// Report a partial state while `toggled(false)`.
-    pub fn mixed(mut self, mixed: bool) -> Self {
-        self.aria_mixed = mixed;
+    /// Expose toggle semantics (`bool` or a tri-state) without changing the look.
+    pub fn toggled(mut self, state: impl Into<ToggleState>) -> Self {
+        self.aria_toggled = Some(state.into());
         self
     }
     /// Dark-surface ink and fills regardless of theme, for dark artwork banners.
@@ -239,17 +230,14 @@ impl Button {
         self.square || self.size == ButtonSize::Icon
     }
     /// Disabled and busy buttons are inert: no tab stop, no click action.
+    #[cfg(test)]
     fn is_blocked(&self) -> bool {
         self.disabled || self.busy
     }
     /// Toggle state exposed to assistive technology; `selected` implies on.
-    fn toggled_state(&self) -> Option<Toggled> {
-        let on = self.aria_toggled.or(self.selected.then_some(true))?;
-        Some(match (on, self.aria_mixed) {
-            (true, _) => Toggled::True,
-            (false, true) => Toggled::Mixed,
-            (false, false) => Toggled::False,
-        })
+    fn toggled_state(&self) -> Option<ToggleState> {
+        self.aria_toggled
+            .or(self.selected.then_some(ToggleState::On))
     }
     /// Name exposed to assistive technology.
     fn accessible_name(&self) -> SharedString {
@@ -312,10 +300,9 @@ fn busy_bar(ink: Hsla, cx: &App) -> AnyElement {
 }
 
 impl RenderOnce for Button {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = surface_palette(self.over_art, *palette(cx));
         let m = metrics(cx);
-        let blocked = self.is_blocked();
         let square = self.is_square();
         let selected = self.selected && !self.disabled;
         let (rest, hover, pressed, ink, border) = match self.variant {
@@ -371,19 +358,22 @@ impl RenderOnce for Button {
         } else {
             (rest, ink, border)
         };
-        // A keyed spring retains interpolated progress when hover reverses.
-        let hovered = window.use_keyed_state(self.id.clone(), cx, |_, _| false);
-        let target = !blocked && *hovered.read(cx);
-        let hover_state = hovered.clone();
         let name = self.accessible_name();
         let toggled = self.toggled_state();
         let tooltip = self
             .tooltip
             .clone()
             .or_else(|| square.then(|| self.label.clone()));
-        let button = div()
-            .id("button-face")
-            .relative()
+        Pressable::new(self.id, Role::Button)
+            .name(name)
+            .when_some(toggled, |el, state| el.toggled(state))
+            .disabled(self.disabled)
+            .busy(self.busy)
+            .when_some(self.focus, |el, focus| el.focus_handle(focus))
+            .when_some(tooltip, |el, text| el.tooltip(text))
+            .on_click_rc(self.handler)
+            .fill(StateFill::new(rest, hover, pressed))
+            .flex_none()
             .flex()
             .items_center()
             .justify_center()
@@ -397,7 +387,6 @@ impl RenderOnce for Button {
             .rounded(radius::MD)
             .border(size::HAIRLINE)
             .border_color(border)
-            .bg(rest)
             .text_color(ink)
             .text(TextSize::Base)
             .weight(Weight::Semibold)
@@ -406,9 +395,6 @@ impl RenderOnce for Button {
             })
             .when(square && self.badge.is_some(), |el| {
                 el.min_w(m.icon_target).px(space::S6).gap(space::S4)
-            })
-            .when(!blocked, |el| {
-                el.group_active("button", move |s| s.bg(pressed))
             })
             .when_some(self.icon, |el, icon| el.child(Icon::new(icon).color(ink)))
             .children(self.glyph)
@@ -436,50 +422,7 @@ impl RenderOnce for Button {
                 )
             })
             // Absolute placement preserves label metrics and keeps the sweep inside.
-            .when(self.busy, |el| el.child(busy_bar(ink, cx)));
-        let face = if blocked {
-            button.into_any_element()
-        } else {
-            state_fill(button, "button-feedback", target, rest, hover, FEEDBACK, cx)
-        };
-        // Transparent, out-of-flow ring geometry avoids layout shifts on focus.
-        // Ring, then a 2 px gap, offset outwards by ring + gap on each side.
-        div()
-            .id(self.id)
-            .group("button")
-            .relative()
-            .flex_none()
-            .border(m.focus_ring)
-            .border_color(transparent_black())
-            .p(space::S2)
-            .m(-(m.focus_ring + space::S2))
-            // Ring follows the host radius: face radius + gap + ring width.
-            .rounded(radius::MD + space::S2 + m.focus_ring)
-            .role(Role::Button)
-            .aria_label(name)
-            .when_some(toggled, |el, toggled| el.aria_toggled(toggled))
-            .when(!blocked, |el| {
-                el.focusable()
-                    .cursor_pointer()
-                    .focus_visible(move |s| s.border_color(p.ring))
-                    .on_hover(move |value, _, cx| {
-                        hover_state.update(cx, |state, cx| {
-                            *state = *value;
-                            cx.notify();
-                        })
-                    })
-            })
-            .when_some(self.focus, |el, focus| {
-                el.track_focus(&focus.tab_stop(!blocked))
-            })
-            .tab_stop(!blocked)
-            .when_some(tooltip, |el, label| {
-                el.tooltip(crate::ui::primitives::tooltip::tooltip(label))
-            })
-            .when_some(self.handler.filter(|_| !blocked), |el, handler| {
-                el.on_click(move |event, window, cx| handler(event, window, cx))
-            })
-            .child(face)
+            .when(self.busy, |el| el.child(busy_bar(ink, cx)))
     }
 }
 
@@ -567,23 +510,22 @@ mod tests {
     }
 
     #[test]
-    fn toggle_state_follows_selected_toggled_and_mixed() {
-        use gpui::Toggled;
+    fn toggle_state_follows_selected_and_toggled() {
+        use crate::ui::primitives::ToggleState;
         assert_eq!(Button::new("b", "x").toggled_state(), None);
         assert_eq!(
             Button::new("b", "x").selected(true).toggled_state(),
-            Some(Toggled::True)
+            Some(ToggleState::On)
         );
         assert_eq!(
             Button::new("b", "x").toggled(false).toggled_state(),
-            Some(Toggled::False)
+            Some(ToggleState::Off)
         );
         assert_eq!(
             Button::new("b", "x")
-                .toggled(false)
-                .mixed(true)
+                .toggled(ToggleState::Mixed)
                 .toggled_state(),
-            Some(Toggled::Mixed)
+            Some(ToggleState::Mixed)
         );
         // Selected is visual-only for the owner that never calls `selected`.
         assert_eq!(
@@ -591,7 +533,7 @@ mod tests {
                 .toggled(true)
                 .selected(false)
                 .toggled_state(),
-            Some(Toggled::True)
+            Some(ToggleState::On)
         );
     }
 

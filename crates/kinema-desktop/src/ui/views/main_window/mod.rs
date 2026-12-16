@@ -15,6 +15,7 @@ use crate::{
     },
     ui::motion::{AnimateExt, transition::DISCLOSE},
     ui::primitives::alert::AlertTone,
+    ui::primitives::Pressable,
     ui::primitives::button::Button,
     ui::primitives::icon::IconName,
     ui::primitives::menu::Menu,
@@ -282,18 +283,12 @@ impl Render for MainWindow {
                     // Same glass chip face and height as the other header
                     // controls; the visible label is the destination, the
                     // accessible name and tooltip keep the plain Back wording.
-                    let p = *theme::palette(cx);
-                    div()
-                        .id("detail-back")
+                    Pressable::new("detail-back", Role::Button)
+                        .name(back_name)
+                        .tooltip(back_name)
                         .debug_selector(|| "detail-back".into())
                         .flex_none()
                         .rounded(theme::radius::LG)
-                        .role(Role::Button)
-                        .aria_label(SharedString::from(back_name))
-                        .focusable()
-                        .tab_stop(true)
-                        .focus_visible(move |s| s.border(m.focus_ring).border_color(p.ring))
-                        .tooltip(crate::ui::primitives::tooltip::tooltip(back_name))
                         .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
                         .child(ToolbarChip::new(IconName::ArrowLeft, back_label).chevron(false))
                 })

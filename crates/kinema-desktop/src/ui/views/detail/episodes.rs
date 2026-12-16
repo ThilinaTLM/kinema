@@ -13,7 +13,8 @@ use crate::{
     ui::blocks::thumb::{Thumb, ThumbState},
     ui::blocks::watch_mark::{WatchMark, WatchMarkState},
     ui::blocks::watched_toggle::WatchedToggle,
-    ui::motion::interaction::focus_ring,
+    ui::motion::interaction::StateFill,
+    ui::primitives::Pressable,
 };
 use kinema_core::watch_progress::{self, Tally, WatchedState};
 
@@ -551,7 +552,6 @@ impl Detail {
         .flatten()
         .collect::<Vec<_>>()
         .join(", ");
-        let ring = theme::metrics(cx).focus_ring;
         let poster = Thumb::new(
             self.season_thumb_state(n, tile.poster.as_deref(), cx),
             POSTER_RATIO,
@@ -569,20 +569,21 @@ impl Detail {
                 .overflow_hidden()
                 .child(div().h_full().w(relative(t.fraction())).bg(p.primary))
         });
-        let hover = p.accent;
-        div()
-            .id(("season-tile", n as usize))
-            .debug_selector(|| format!("season-tile-{n}"))
-            .track_focus(&focus)
-            .tab_stop(true)
-            .role(Role::RadioButton)
-            .aria_label(a11y)
-            .aria_toggled(if selected {
-                Toggled::True
+        let rest = if special {
+            theme::transparent(p.background)
+        } else {
+            p.card
+        };
+        Pressable::new(("season-tile", n as usize), Role::RadioButton)
+            .name(a11y)
+            .toggled(selected)
+            .focus_handle(focus)
+            .fill(if selected {
+                StateFill::fixed(p.selection)
             } else {
-                Toggled::False
+                StateFill::hover(rest, p.accent)
             })
-            .relative()
+            .debug_selector(move || format!("season-tile-{n}"))
             .w(fit.item)
             .flex_none()
             .flex()
@@ -592,18 +593,8 @@ impl Detail {
             .pl(s::S8)
             .pr(s::S12)
             .rounded(radius::LG)
-            .border_1()
+            .border(theme::size::HAIRLINE)
             .border_color(if selected { p.primary } else { p.border })
-            .bg(if selected {
-                p.selection
-            } else if special {
-                theme::transparent(p.background)
-            } else {
-                p.card
-            })
-            .cursor_pointer()
-            .hover(move |el| if selected { el } else { el.bg(hover) })
-            .focus_visible(move |el| el.shadow(vec![focus_ring(&p, ring)]))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 click_focus.focus(window, cx)
             })
@@ -729,7 +720,6 @@ impl Detail {
             toggle = toggle.unavailable("Watched status for this season isn\u{2019}t known yet.");
         }
         let poster = self.season_poster_cached(season, cx);
-        let ring = theme::metrics(cx).focus_ring;
         let poster = Thumb::new(
             self.season_thumb_state(season, poster.as_deref(), cx),
             POSTER_RATIO,
@@ -776,22 +766,17 @@ impl Detail {
                     .children(overview_el)
                     .when(long, |el| {
                         el.child(
-                            div()
-                                .id("season-overview-more")
-                                .role(Role::Button)
-                                .aria_label(if open {
+                            Pressable::new("season-overview-more", Role::Button)
+                                .name(if open {
                                     "Show less of the season overview"
                                 } else {
                                     "Show more of the season overview"
                                 })
-                                .aria_toggled(if open { Toggled::True } else { Toggled::False })
-                                .tab_stop(true)
-                                .cursor_pointer()
+                                .toggled(open)
                                 .self_start()
                                 .pt(s::S4)
                                 .text(TextSize::Sm)
                                 .text_color(p.primary_text)
-                                .focus_visible(move |el| el.shadow(vec![focus_ring(&p, ring)]))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.season_overview_open = (!open).then_some(season);
                                     cx.notify();
@@ -1033,20 +1018,13 @@ impl Detail {
                     .children(overview),
             );
         let progress_items = self.progress_menu(Some((ep.season, ep.number)), cx);
-        let ring = BoxShadow::new(Pixels::ZERO, Pixels::ZERO, p.ring)
-            .spread_radius(theme::metrics(cx).focus_ring);
-        let card = div()
-            .id(("episode", id))
-            .debug_selector(|| format!("episode-{id}"))
-            .track_focus(&focus)
-            .tab_stop(true)
-            .role(Role::ListItem)
-            .aria_label(format!("{marker} {name}"))
+        let card = Pressable::new(("episode", id), Role::ListItem)
+            .name(format!("{marker} {name}"))
+            .focus_handle(focus)
+            .debug_selector(move || format!("episode-{id}"))
             .w(tile)
             .flex_none()
             .rounded(radius::LG)
-            .cursor_pointer()
-            .focus_visible(move |el| el.shadow(vec![ring.clone()]))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 click_focus.focus(window, cx)
             })
