@@ -8,7 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from uidriver import (  # noqa: E402
-    DriverError, Rect, Session, audit, build_tree, format_tree, image_diff, parse_selector)
+    DENSITIES, PROFILES, DriverError, Rect, Session, audit, build_tree, format_tree, image_diff, parse_selector,
+    sweep_density)
 
 VIEWPORT = Rect(0, 0, 400, 300)
 
@@ -124,6 +125,20 @@ class AuditTests(unittest.TestCase):
                 node("page tab", "Movies", [100, 0, 100, 60], states=("enabled",))]))
         self.assertEqual(rules(audit(s, "tv")), [("not-focusable", "e1")])
         self.assertEqual(rules(audit(s, "desktop")), [])
+
+
+class DensityTests(unittest.TestCase):
+    def test_sweep_keeps_the_session_density_unless_asked(self):
+        self.assertEqual(sweep_density("phone", None, "pointer"), "pointer")
+        self.assertEqual(sweep_density("tv", None, "touch"), "touch")
+        self.assertEqual(sweep_density("phone", "tv", "pointer"), "tv")
+
+    def test_auto_follows_the_profile_input(self):
+        self.assertEqual([sweep_density(p, "auto", "pointer") for p in ("phone", "tablet", "tv", "desktop")],
+                         ["touch", "touch", "tv", "pointer"])
+        self.assertTrue(all(spec["density"] in DENSITIES for spec in PROFILES.values()))
+        with self.assertRaises(DriverError):
+            sweep_density("phone", "compact", "pointer")
 
 
 class DiffTests(unittest.TestCase):

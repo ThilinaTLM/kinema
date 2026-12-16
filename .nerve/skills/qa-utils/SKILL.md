@@ -25,7 +25,7 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
 2. **Read [learnings.md](learnings.md)**: "Driver" and the section for your scene (confirmed quirks, such as unnamed elements).
 3. **Start a session** on the scene that shows your change: `$D start --scene browse-live --profile desktop`. Scenes are listed in `SCENES` and `SETTINGS_SCENES` in `crates/kinema-desktop/src/design_lab.rs`; prefer `-live` scenes, which render the production views with fixture data.
    - Size: `--profile NAME` (table below) or `--size WxH`. The default, 1280×800, is `tablet-landscape`, not desktop.
-   - `--reduce-motion` keeps screenshots stable; leave it off when you check motion. `--light` for Light mode, `--scale 2` for HiDPI.
+   - `--reduce-motion` keeps screenshots stable; leave it off when you check motion. `--light` for Light mode, `--scale 2` for HiDPI, `--density touch|tv` for touch or TV metrics (default `pointer`, the desktop app).
    - Parallel sessions: `--session NAME` before the command on every call (`$D --session phone tree`).
 4. **Observe:** `$D tree -i` lists interactive elements as `e12 button 'Settings' [x, y, w, h] [states]`. Drop `-i` to see containers too.
 5. **Act** on a ref from the last `tree`/`find`, a selector, or `X,Y`. Every action waits for the UI to settle before it returns. When an action opens or closes a window (Settings, for example), the output says so with a `note:` line.
@@ -48,7 +48,7 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
 | Look at a video | `frames video.mp4 [out.png] [--fps 4] [--crop X,Y,W,H]`: grid of timestamped frames (max 48); `--crop` enlarges one region |
 | Compare images | `diff before.png after.png [--out marked.png] [--threshold N]`; exit 1 when they differ |
 | Layout audit | `audit --profile phone` for the current size |
-| Every size at once | `sweep [--profiles phone,tv] [--out DIR]` |
+| Every size at once | `sweep [--profiles phone,tv] [--out DIR] [--density auto\|NAME]` |
 
 **Targets:** a ref (`e12`), a selector, or `X,Y` in window pixels. Selectors: `role`, `role:text` (case-insensitive substring of the name), `role=Exact name`, `role~regex`; an empty role matches any (`:Settings`). Roles are AT-SPI names: `button`, `toggle button`, `entry`, `page tab`, `page tab list`, `list item`, `check box`, `radio button`, `combo box`, `menu item`, `dialog`, `scroll pane`. A ref is re-found by its role/name path, so after the UI changes a ref may report as stale. Run `tree` again then.
 
@@ -62,14 +62,16 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
 
 ## Layout audits
 
-`sweep` resizes the active window through the profiles, with the pointer parked outside it, and writes per profile a screenshot, an annotated screenshot (findings boxed in red) and the findings, plus `contact.png` (all sizes) and `report.json`, to `target/ui-driver/sweeps/` or `--out`. Read `contact.png` first, then the annotated image of each profile with findings.
+`sweep` resizes the active window through the profiles at the session's density, with the pointer parked outside it, and writes per profile a screenshot, an annotated screenshot (findings boxed in red) and the findings, plus `contact.png` (all sizes) and `report.json`, to `target/ui-driver/sweeps/` or `--out`. Read `contact.png` first, then the annotated image of each profile with findings.
 
-| Profile | Logical size | Minimum target |
-| --- | --- | --- |
-| `phone`, `phone-landscape` | 360×780, 780×360 | 48 |
-| `tablet`, `tablet-landscape` | 800×1280, 1280×800 | 48 |
-| `tv` | 960×540 (1080p at 2×) | 48, and every element must take focus |
-| `desktop` | 1440×900 | 24 |
+With `--density auto` it relaunches the lab at each profile's density (column below; UI state resets), and `--density NAME` uses one density everywhere.
+
+| Profile | Logical size | Minimum target | `auto` density |
+| --- | --- | --- | --- |
+| `phone`, `phone-landscape` | 360×780, 780×360 | 48 | touch |
+| `tablet`, `tablet-landscape` | 800×1280, 1280×800 | 48 | touch |
+| `tv` | 960×540 (1080p at 2×) | 48, and every element must take focus | tv |
+| `desktop` | 1440×900 | 24 | pointer |
 
 | Rule | Means | Usually fix by |
 | --- | --- | --- |
@@ -81,7 +83,7 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
 
 `not-focusable` checks only the elements in the tree, and grids create items as they scroll into view. Whether a remote can reach everything is a traversal question: press `Tab` and the arrow keys, and check `[focused]` and that the focused item is scrolled fully into view.
 
-Judge findings against your change: `small-target` on touch profiles is expected until touch metrics exist, while a new `overlap` or `cut-off` at desktop size is a regression. Report counts per profile before and after, and look at the images, because the audit sees only elements in the tree.
+Judge findings against your change: `small-target` on touch profiles is expected at pointer density (use `--density auto` to audit touch metrics), while a new `overlap` or `cut-off` at desktop size is a regression. Report counts per profile before and after, and look at the images, because the audit sees only elements in the tree.
 
 ## Done
 
