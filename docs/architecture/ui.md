@@ -47,26 +47,61 @@ flowchart LR
 
 ### Toolbar
 
-There is one floating 52 px header language for every main-window view, and only
-the contents of its slots change. Every header control uses the **glass**
-material (`Palette::glass`), is `CONTROL` high and uses `radius::MD`. The
-toolbar owns pointer hits across its height, and the wheel still scrolls the
-page. Once content scrolls under the toolbar, a canvas-colored top scrim fades
-in.
+There is one floating header language for every main-window view, and only the
+contents of its slots change. Header controls are `toolbar_control()` high
+(`ControlSize::Md`). The toolbar owns pointer hits across its height, and the
+wheel still scrolls the page. Once content scrolls under the toolbar, a
+canvas-colored top scrim fades in; its strip follows the window's corner arc
+when the frame is rounded.
 
 | Slot | Browse | Detail / Streams |
 | --- | --- | --- |
-| Leading | Scope chip (one click switches Discover ⇄ Library), kind segmented control | Back |
-| Center | Search, 180–440 px | — |
-| Trailing | **Filters** chip with an active-count badge, then the global capsule | Global capsule |
+| Leading | Logo mark, **Discover / Library** text tabs (lamp underline), kind segmented control (Movies/Series; All/Movies/Series in Library) | Back |
+| Center | Search, 180–440 px (112 px minimum when the header also holds window controls) | — |
+| Trailing | **Filters** chip with an active-count badge, then the global capsule, then the [window controls](#window-frame) | Global capsule, window controls |
 
-The global capsule holds Open local file, Refresh, the transfers status, the
+The global capsule holds the transfers status, the
 [notifications](#toasts) bell, Settings and the overflow menu (Open local file,
 Refresh, About, Quit). **Filters** is the only home for
 advanced options, so the header never grows. Facets are never faked: if the
 primary provider can't filter server-side, Kinema offers only "sort loaded
-results" and says why. Below 1100 px, chips become icon-only and keep their
-accessible names.
+results" and says why. Below 1100 px (`HEADER_COMPACT_BELOW`) the header is
+compact: the logo is hidden, the kind control shows glyphs only
+(`Segmented::icon_only`), chips become icon-only, and every control keeps its
+accessible name. At phone widths the trailing controls can still run past the
+right edge; Kinema is a desktop app and this is a known gap.
+
+### Window frame
+
+Main, Settings and Player windows ask for **client-side decorations**
+(`window_frame::client_decorated`), and the header row becomes the title bar.
+The `ui::blocks::window_frame` block owns all of it; views only place
+`WindowFrame`, `DragRegion` and `WindowControls`.
+
+| Frame (`FrameKind`) | When | Header |
+| --- | --- | --- |
+| `Native` | The platform kept server decorations | Unchanged, no controls (never a double title bar) |
+| `Client(tiling)` | Linux, decorations granted | Drag region + Minimize, Maximize/Restore, Close; resize edges |
+| `Caption` | Windows | Drag region + drawn caption buttons |
+| `TrafficLights` | macOS | Native traffic lights (`appears_transparent`), leading inset `TRAFFIC_LIGHTS` |
+
+- **Dragging.** Pressing empty header space and moving starts
+  `start_window_move`; a double click runs `titlebar_double_click`; a right
+  click opens `show_window_menu` (Linux). The drag layer sits behind the slot
+  contents, and every control is occluded, so pressing a control never moves
+  the window. The drag region has no a11y node and no tab stop.
+- **Controls** always sit at the far right, filtered by `window_controls()`
+  (the desktop's button layout is not followed). They are quiet icon buttons
+  with role Button and names Minimize, Maximize or Restore, and Close; Close
+  hovers `err`. In the player they replace the close button.
+- **Frame.** An untiled client frame is inset by `FRAME_INSET` (room for the
+  `window_lift` shadow and the resize edges, with the matching cursors),
+  rounded to `radius::PANEL` with a rim. Maximized, fullscreen or tiled edges
+  are full-bleed. Full-bleed layers (canvas, hero art, player, settings) round
+  with `rounded_to_frame`, and layout measures `content_size`, not the
+  viewport, because the surface includes the inset.
+- **Settings** gets its own title row ("Settings") when the frame is a title
+  bar; the embedded welcome sheet does not.
 
 ### Browse grid
 

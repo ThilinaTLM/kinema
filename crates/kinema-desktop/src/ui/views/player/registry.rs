@@ -308,6 +308,7 @@ pub fn open(
         }),
         ..Default::default()
     };
+    let options = crate::ui::blocks::window_frame::client_decorated(options);
     let handle = cx
         .open_window(options, |window, cx| {
             cx.new(|cx| PlayerWindow::new_mode(title, Some(url), mode.clone(), window, cx))

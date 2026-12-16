@@ -18,7 +18,7 @@
 //! - [`TransferStatus`]: the Transfers face: a glyph while idle, the rate and
 //!   a thin lamp line while downloading.
 use crate::ui::theme::layout::{
-    browse::{SEARCH_MIN_WIDTH, SEARCH_WIDTH},
+    browse::{SEARCH_MIN_WIDTH, SEARCH_MIN_WIDTH_FRAMED, SEARCH_WIDTH},
     controls, header,
 };
 use crate::{
@@ -34,6 +34,8 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 
+use super::window_frame::{self, WindowControls};
+
 /// The floating header row. Slots are laid out so the center stays centered
 /// regardless of what each side holds.
 #[derive(IntoElement)]
@@ -45,6 +47,7 @@ pub struct Toolbar {
     inset: Option<Pixels>,
     center_width: Pixels,
     center_min_width: Pixels,
+    controls: Option<WindowControls>,
 }
 impl Default for Toolbar {
     fn default() -> Self {
@@ -60,7 +63,14 @@ impl Toolbar {
             inset: None,
             center_width: SEARCH_WIDTH,
             center_min_width: SEARCH_MIN_WIDTH,
+            controls: None,
         }
+    }
+    /// The window controls drawn at the very end when the header is the
+    /// window's title bar (see `window_frame`).
+    pub fn window_controls(mut self, controls: WindowControls) -> Self {
+        self.controls = Some(controls);
+        self
     }
     /// Horizontal inset so the row lines up with the page content beneath.
     pub fn inset(mut self, inset: Pixels) -> Self {
@@ -87,8 +97,13 @@ impl Toolbar {
     }
 }
 impl RenderOnce for Toolbar {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let m = metrics(cx);
+        let frame = window_frame::frame_kind(window, cx);
+        // Controls occlude the drag layer behind them: pressing one never
+        // moves the window.
+        let solid = |child: AnyElement| div().flex_none().occlude().child(child);
+        let leading_inset = frame.leading_inset(window);
         // Sides never shrink below their controls: the center (search)
         // yields first, down to its minimum width.
         let side = || div().flex_1().flex().items_center();
@@ -108,17 +123,36 @@ impl RenderOnce for Toolbar {
             .items_center()
             .gap(space::S16)
             .px(self.inset.unwrap_or(m.page_inset.x))
-            .child(side().gap(header::LEADING_GAP).children(self.leading))
+            .when(leading_inset > Pixels::ZERO, |el| el.pl(leading_inset))
+            .when(frame.header_is_titlebar(), |el| {
+                el.child(window_frame::DragRegion::new("toolbar-drag"))
+            })
+            .child(
+                side()
+                    .gap(header::LEADING_GAP)
+                    .children(self.leading.into_iter().map(solid)),
+            )
             .when_some(self.center, |el, center| {
                 el.child(
                     div()
                         .flex_shrink(1.)
                         .w(self.center_width)
-                        .min_w(self.center_min_width)
+                        .min_w(if frame.draws_controls() {
+                            self.center_min_width.min(SEARCH_MIN_WIDTH_FRAMED)
+                        } else {
+                            self.center_min_width
+                        })
+                        .occlude()
                         .child(center),
                 )
             })
-            .child(side().gap(space::S8).justify_end().children(self.trailing))
+            .child(
+                side()
+                    .gap(space::S8)
+                    .justify_end()
+                    .children(self.trailing.into_iter().map(solid))
+                    .when(frame.draws_controls(), |el| el.children(self.controls)),
+            )
     }
 }
 

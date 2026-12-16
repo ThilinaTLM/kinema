@@ -24,7 +24,7 @@ impl PlayerWindow {
         let p = Palette::cinema();
         let chip = metrics(cx).chip;
         let groups = shortcuts::reference_groups();
-        let width = window.viewport_size().width;
+        let width = crate::ui::blocks::window_frame::content_size(window, cx).width;
         let columns = if width >= HELP_COLUMN * 3. + s::S24 * 2. + s::S48 * 2. {
             3
         } else if width >= HELP_COLUMN * 2. + s::S24 + s::S48 * 2. {

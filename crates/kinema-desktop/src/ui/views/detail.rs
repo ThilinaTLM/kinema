@@ -1208,6 +1208,7 @@ impl Render for Detail {
             .child(page);
         let content = content.animate_enter("detail-open", CONTENT, cx);
         crate::ui::blocks::ambient_background::AmbientBackground::new(ambient, mode)
+            .corners(crate::ui::blocks::window_frame::frame_corners(window, cx))
             .child(div().relative().size_full().child(content))
     }
 }

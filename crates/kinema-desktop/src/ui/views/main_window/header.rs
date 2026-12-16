@@ -7,6 +7,7 @@ pub(super) fn scroll_scrim(
     scrolled: Rc<dyn Fn(&App) -> Pixels>,
     canvas_color: Hsla,
     toolbar_height: Pixels,
+    corners: Corners<Pixels>,
 ) -> impl IntoElement {
     let height = toolbar_height + s::S24;
     canvas(
@@ -29,9 +30,13 @@ pub(super) fn scroll_scrim(
                     1. - u * u * (3. - 2. * u)
                 };
                 let color = canvas_color.alpha(opacity::HEADER_SCRIM * strength * falloff);
+                // Thin strips trace the rounded window corners (client frame).
+                let y = step * i as f32;
+                let left = corner_inset(corners.top_left, y);
+                let right = corner_inset(corners.top_right, y);
                 let strip = Bounds::new(
-                    point(bounds.origin.x, bounds.origin.y + step * i as f32),
-                    size(bounds.size.width, step + size::SUBPIXEL),
+                    point(bounds.origin.x + left, bounds.origin.y + y),
+                    size(bounds.size.width - left - right, step + size::SUBPIXEL),
                 );
                 window.paint_quad(fill(strip, color));
             }
@@ -44,6 +49,16 @@ pub(super) fn scroll_scrim(
     .h(height)
 }
 pub(super) const SCRIM_STEPS: usize = 36;
+
+/// How far a rounded corner of `radius` reaches in at height `y` from the top.
+pub(super) fn corner_inset(radius: Pixels, y: Pixels) -> Pixels {
+    if y >= radius {
+        return Pixels::ZERO;
+    }
+    let r = f32::from(radius);
+    let dy = r - f32::from(y);
+    px(r - (r * r - dy * dy).max(0.).sqrt())
+}
 
 /// Header controls. Every view composes the same primitives (see
 /// `ui::blocks::toolbar`), so only the slot contents differ between routes.
@@ -220,8 +235,8 @@ impl MainWindow {
         let coordinator = self.coordinator.read(cx);
         let summary = coordinator.transfer_summary();
         let speed = coordinator.transfer_bytes_per_second();
-        let compact =
-            window.viewport_size().width < theme::layout::thresholds::HEADER_COMPACT_BELOW;
+        let compact = crate::ui::blocks::window_frame::content_size(window, cx).width
+            < theme::layout::thresholds::HEADER_COMPACT_BELOW;
         let transfer_trigger = div().child(TransferStatus::new(summary, speed, compact));
         let transfer_trigger = if self.launch_pulse > 0 {
             transfer_trigger.animate_with(

@@ -51,6 +51,8 @@ fn run_desktop() -> ExitCode {
             }),
             ..Default::default()
         };
+        // The header is the title bar (`ui::blocks::window_frame`).
+        let options = ui::blocks::window_frame::client_decorated(options);
         match cx.open_window(options, |window, cx| {
             cx.new(|cx| ui::views::main_window::MainWindow::new(window, cx))
         }) {

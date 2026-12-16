@@ -33,6 +33,8 @@ mod tests;
 mod welcome;
 pub use welcome::{WelcomeClosed, WelcomeStep};
 
+use crate::ui::blocks::toolbar::Toolbar;
+use crate::ui::blocks::window_frame::{self, WindowControls, WindowFrame};
 use crate::ui::motion::{Axis, SmoothWheel, interaction::StateFill};
 use accounts::*;
 use gpui::{prelude::*, *};
@@ -258,6 +260,7 @@ pub fn open(coordinator: Entity<AppCoordinator>, section: Section, cx: &mut App)
         )),
         ..Default::default()
     };
+    let options = window_frame::client_decorated(options);
     match cx.open_window(options, |window, cx| {
         cx.new(|cx| SettingsWindow::new(coordinator, section, window, cx))
     }) {
@@ -749,13 +752,16 @@ impl Render for SettingsWindow {
         let selected = self.section;
         let wheel = self.wheel.listener(&self.scroll, Axis::Y, window, cx);
         let probe = self.wheel.probe(&self.scroll);
-        div()
+        let corners = window_frame::frame_corners(window, cx);
+        let titlebar = window_frame::frame_kind(window, cx).header_is_titlebar();
+        let body = div()
             .key_context("KinemaSettings")
             .on_action(|_: &NextFocus, window, cx| window.focus_next(cx))
             .on_action(|_: &PreviousFocus, window, cx| window.focus_prev(cx))
-            .size_full()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .flex()
-            .bg(p.canvas)
             .text_color(p.ink_1)
             .font_family(typography::UI_FAMILY)
             .text(TextRole::Body)
@@ -775,6 +781,8 @@ impl Render for SettingsWindow {
                     .flex_col()
                     .gap(s::S2)
                     .bg(p.surface_1)
+                    .rounded_bl(corners.bottom_left)
+                    .when(!titlebar, |el| el.rounded_tl(corners.top_left))
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                         if let Some(section) = this.section.navigate(&event.keystroke.key) {
                             this.section = section;
@@ -832,6 +840,30 @@ impl Render for SettingsWindow {
                     .child(probe)
                     .p(s::S32)
                     .child(self.content(cx)),
+            );
+        // With client decorations the title bar is a header row of its own:
+        // the window name, the drag region and the window controls.
+        let header = titlebar.then(|| {
+            div().relative().flex_none().h(m.toolbar_height()).child(
+                Toolbar::new()
+                    .leading(
+                        div()
+                            .text(TextRole::Title)
+                            .weight(Weight::Semibold)
+                            .child("Settings"),
+                    )
+                    .window_controls(WindowControls::new()),
+            )
+        });
+        WindowFrame::new()
+            .child(
+                window_frame::rounded_to_frame(div(), corners)
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .bg(p.canvas)
+                    .children(header)
+                    .child(body),
             )
             .into_any_element()
     }

@@ -296,6 +296,7 @@ caller may override store `Option<Pixels>` and resolve `None` at render
 | --- | --- | --- | --- | --- |
 | `control(ControlSize::Sm)` | 28 | 48 | 48 | Inline and form controls |
 | `control(ControlSize::Md)`, `toolbar_control()` | 32 | 48 | 56 | Prominent and header controls |
+| `control(ControlSize::Lg)` | 40 | 48 | 64 | Hero actions (detail Play), radius `CONTROL_LG` |
 | `row` / `row_tall` | 32 / 56 | 48 / 72 | 56 / 80 | Menu and list rows; two-line rows |
 | `chip` | 20 | 24 | 24 | Chips and badges (not targets) |
 | `icon` / `icon_sm` | 16 / 14 | 20 / 16 | 24 / 20 | Glyphs |
@@ -307,7 +308,7 @@ caller may override store `Option<Pixels>` and resolve `None` at render
 | `focus_ring` | 2 | 2 | 3 | Ring width |
 | `type_step` | 0 | 0 | 1 | Type steps on TV (`text_at`) |
 
-- `ControlSize` is the height step of sizable controls (`Sm`, `Md`). Add a
+- `ControlSize` is the height step of sizable controls (`Sm`, `Md`, `Lg`). Add a
   variant only when a component needs one.
 - Touch `Sm` equals `Md` until hit areas can exceed the visual control.
 - Rings drawn outside a host (`Button`, `Segmented`, `Switch`, `TextInput`) sit
@@ -537,8 +538,8 @@ lists it too).
 
 | Component | Variants |
 | --- | --- |
-| `Button` | `Primary` (the lamp: `accent` with a white top highlight, glows on hover), `Secondary` (`surface_3` + rim), `Ghost` (ink only until hovered), `Quiet` (`surface_2`), `Destructive` (secondary with `err` ink); sizes `Sm` 28, `Md` 32 (`ControlSize`), `Icon` (`Md` square); `.square(true)` gives the icon form; `.selected(bool)` gives the toggled state (`accent_wash`), and a toggled-on icon is drawn filled; `.in_panel(true)` steps a secondary one tone above a raised panel (toasts, menus). Disabled is `surface_2` with `ink_4` (a dimmed lamp for the primary). Busy keeps its width, hides the label under a `Spinner` and blocks repeats |
-| `Segmented` / `Tabs` | Segmented: a `well` track with a gliding `surface_4` thumb (`rim_strong`); `.icons`, `.counts`, `.size(ControlSize)`. Tabs: text tabs with a gliding lamp underline that glows. Both are one tab stop with arrow keys (`segmented::navigate`) |
+| `Button` | `Primary` (the lamp: `accent` with a white top highlight, glows on hover), `Secondary` (`surface_3` + rim), `Ghost` (ink only until hovered), `Quiet` (`surface_2`), `Destructive` (secondary with `err` ink), `Disc` (a round white disc with dark ink: the player's play/pause); sizes `Sm` 28, `Md` 32, `Lg` 40 (`ControlSize`), `Icon` (`Md` square); `.square(true)` gives the icon form; `.selected(bool)` gives the toggled state (`accent_wash`), and a toggled-on icon is drawn filled; `.in_panel(true)` steps a secondary one tone above a raised panel (toasts, menus). Disabled is `surface_2` with `ink_4` (a dimmed lamp for the primary). Busy keeps its width, hides the label under a `Spinner` and blocks repeats |
+| `Segmented` / `Tabs` | Segmented: a `well` track with a gliding `surface_4` thumb (`rim_strong`); `.icons`, `.counts`, `.size(ControlSize)`, `.icon_only(bool)` (glyphs only, names kept; segments stay at least `min_target`), `.label(..)` (the group's accessible name, required). Tabs: text tabs with a gliding lamp underline that glows. Both are one tab stop with arrow keys (`segmented::navigate`) |
 | `Switch` / `Checkbox` / `Radio` | Switch: a 34×20 sunken `surface_5` track that blends to the lamp, a white knob springing across (`TOGGLE`, with overshoot). Checkbox: an 18 px `surface_4` box with a rim that fills with the lamp while the check scales in from 0.6. Disabled dims the indicator to `DISABLED_LAMP` and the label to `ink_4` |
 | Fields (`TextInput`, `SearchField`, `field::Field`) | A sunken `well` with `lighting::field`; hover lifts it, focus brightens it to `surface_2` with a 1.5 px `accent_text` inset ring and a glow (`field_focus`), invalid draws the ring in `err`. `Field` stacks a label, the control and a hint or error. `Kbd` is the keycap hint (fields, menu rows, tooltips) |
 | `Badge` | `Neutral`, `Primary`, `Success`, `Warning`, `Destructive`, `OnArt`; never outlined. Labels are capitals in the wide display face (`Overline`); `Badge::status(label, tone)` adds the tone's wash and filled glyph; the rating chip is the UI face with the filled star; `.strong(true)` raises a neutral badge |
@@ -548,6 +549,8 @@ lists it too).
 | `Alert` | `Info`, `Success`, `Warning`, `Error`, `Empty`; a `surface_2` tone (status tones add their wash) with a rim and a distinct icon; at most one action. Inline only, for content that belongs on the page (confirmations, workflow phases) |
 | `Toast` | `AlertTone` tones on a `surface_3` card (radius `POPOVER`, `rim_strong` and `lift_3`, like the header panels): the tone glyph on a 28 px tile of its status wash, a semibold label, a muted description clamped to three lines, at most one action under the text (one tone above the card), a quiet close button, and for timed toasts a 2 px lamp timer line along the bottom (hidden under reduced motion). The notification panel reuses the same tone mark. `ToastHost` (one per window) takes derived `ToastSpec`s, enters with `POPUP_IN`, leaves with `POPUP_OUT`, and keeps the session's activity log (`log`, `unread_count`, `open_log`). The header `NotificationBell` block shows the unread badge. Product rules are in [UI › Toasts](ui.md#toasts) |
 | `Popover` | `on_open` runs each time the panel opens (click, key or handle); `.align(Start/End)`; `.presentation(..)` forces a [presentation](#overlays-uiprimitivesoverlay) |
+| `window_frame` (block) | `WindowFrame` (inset, resize edges, `radius::PANEL` rim and `lighting::window_lift`; full-bleed when tiled), `DragRegion`, `WindowControls` (quiet icon buttons, Close hovers `err`). Rules in [UI › Window frame](ui.md#window-frame) |
+| Artwork edge | `lighting::inner_edge(poster_edge)`: a 1 px line inside posters, stills and photos that follows the radius; never a border |
 | `adaptive` | Not a variant set: content built for its container's `SizeClass` (see [Layout](#layout-themelayout)) |
 
 - Every component implements all of its states: rest, hover, pressed,

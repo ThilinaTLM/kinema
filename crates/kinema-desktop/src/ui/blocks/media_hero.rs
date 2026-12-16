@@ -275,11 +275,22 @@ impl RenderOnce for MediaHero {
             }
         });
         let previous = state.read(cx).previous.clone();
-        let image_layer = |image: Arc<RenderImage>| {
-            div()
-                .absolute()
-                .inset_0()
-                .child(img(image).object_fit(ObjectFit::Cover).size_full())
+        // The hero sits at the top of the window: its full-bleed layers
+        // follow the rounded client frame's top corners (zero otherwise).
+        let corners = {
+            let frame = super::window_frame::frame_corners(window, cx);
+            Corners {
+                bottom_left: Pixels::ZERO,
+                bottom_right: Pixels::ZERO,
+                ..frame
+            }
+        };
+        let round = move |el: Div| super::window_frame::rounded_to_frame(el, corners);
+        let image_layer = move |image: Arc<RenderImage>| {
+            round(div().absolute().inset_0()).child(super::window_frame::rounded_to_frame(
+                img(image).object_fit(ObjectFit::Cover).size_full(),
+                corners,
+            ))
         };
         let backdrop = self.backdrop.clone().map(|image| {
             let key = Arc::as_ptr(&image) as *const () as usize;
@@ -359,7 +370,7 @@ impl RenderOnce for MediaHero {
             })
         });
         let has_actions = self.primary.is_some() || !self.secondary.is_empty();
-        div()
+        round(div())
             .id(self.id)
             .relative()
             .w_full()
@@ -374,8 +385,8 @@ impl RenderOnce for MediaHero {
             // Even veil keeps the art readable but present; the side scrim
             // protects the title.
             .when(has_backdrop, |el| {
-                el.child(div().absolute().inset_0().bg(p.backdrop.opacity(self.veil)))
-                    .child(div().absolute().inset_0().bg(linear_gradient(
+                el.child(round(div().absolute().inset_0()).bg(p.backdrop.opacity(self.veil)))
+                    .child(round(div().absolute().inset_0()).bg(linear_gradient(
                         90.,
                         linear_color_stop(canvas.opacity(self.side_scrim), 0.),
                         linear_color_stop(
@@ -383,7 +394,7 @@ impl RenderOnce for MediaHero {
                             HERO_SIDE_SCRIM_REACH,
                         ),
                     )))
-                    .child(div().absolute().inset_0().bg(linear_gradient(
+                    .child(round(div().absolute().inset_0()).bg(linear_gradient(
                         270.,
                         linear_color_stop(canvas.opacity(opacity::HERO_END_SCRIM), 0.),
                         linear_color_stop(transparent(canvas), HERO_END_SCRIM_REACH),

@@ -178,6 +178,8 @@ pub mod browse {
     use gpui::{Pixels, px};
     pub const SEARCH_WIDTH: Pixels = px(440.);
     pub const SEARCH_MIN_WIDTH: Pixels = px(180.);
+    /// The search's minimum when the header also holds the window controls.
+    pub const SEARCH_MIN_WIDTH_FRAMED: Pixels = px(112.);
     /// Height of the header scrim ramp (`main_window.rs` SCRIM_RAMP).
     pub const SCRIM_RAMP: Pixels = px(24.);
     /// Fraction of the header scrim ramp that stays at full strength.
@@ -220,6 +222,18 @@ pub mod header {
     pub const LEADING_GAP: Pixels = super::super::space::S16;
     /// Gap between the quiet icon buttons at the end of the header.
     pub const TRAILING_GAP: Pixels = super::super::space::S2;
+}
+
+/// The client-side window frame (`blocks::window_frame`).
+pub mod window_frame {
+    use gpui::{Pixels, Point, point, px};
+    /// Transparent border around an untiled client-decorated window: room
+    /// for the lift shadow, and the resize hit area.
+    pub const FRAME_INSET: Pixels = px(10.);
+    /// Header space kept clear for the macOS traffic lights.
+    pub const TRAFFIC_LIGHTS: Pixels = px(76.);
+    /// Where the traffic lights sit, centred on the header's control row.
+    pub const TRAFFIC_LIGHTS_ORIGIN: Point<Pixels> = point(px(20.), px(30.));
 }
 
 pub mod settings {

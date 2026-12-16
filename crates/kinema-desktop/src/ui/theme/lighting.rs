@@ -65,6 +65,12 @@ pub fn lift_2(p: &Palette) -> Vec<BoxShadow> {
     lift(p, [(2.0, 6.0, 0.45), (16.0, 36.0, 0.45)])
 }
 
+/// A client-decorated window panel: tight enough to fit the frame's
+/// transparent border (0 1 3 / 0 3 9).
+pub fn window_lift(p: &Palette) -> Vec<BoxShadow> {
+    lift(p, [(1.0, 3.0, 0.45), (3.0, 9.0, 0.50)])
+}
+
 /// Floating: menus, popovers, toasts and sheets (0 4 10 / 0 28 64).
 pub fn lift_3(p: &Palette) -> Vec<BoxShadow> {
     lift(p, [(4.0, 10.0, 0.50), (28.0, 64.0, 0.60)])

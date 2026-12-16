@@ -886,7 +886,10 @@ impl Browse {
             self.search_scroll.top_item().saturating_sub(overscan)
                 ..(self.search_scroll.bottom_item() + 1 + overscan).min(rows.len())
         } else {
-            let screen = (f32::from(window.viewport_size().height) / row_height).ceil() as usize;
+            let screen =
+                (f32::from(crate::ui::blocks::window_frame::content_size(window, cx).height)
+                    / row_height)
+                    .ceil() as usize;
             0..rows.len().min(screen + 2 + overscan)
         };
         let visible_cards: Vec<usize> = rows[visible]
@@ -1112,7 +1115,7 @@ impl Render for Browse {
             .map(|s| s.poster_size.preferred_width())
             .unwrap_or(172.);
         let (cols, width) = columns(
-            f32::from(window.viewport_size().width),
+            f32::from(crate::ui::blocks::window_frame::content_size(window, cx).width),
             preferred,
             m.page_inset.x,
         );
@@ -1241,7 +1244,10 @@ impl Render for Browse {
             let layout = LoadingLayout::new(
                 count,
                 cols,
-                (f32::from(window.viewport_size().height) / row_height).ceil() as usize + 2,
+                (f32::from(crate::ui::blocks::window_frame::content_size(window, cx).height)
+                    / row_height)
+                    .ceil() as usize
+                    + 2,
                 busy,
                 append_in_flight,
             );
@@ -1451,7 +1457,9 @@ impl Render for Browse {
                     return;
                 }
                 let page_rows =
-                    (f32::from(window.viewport_size().height) / row_height).floor() as usize;
+                    (f32::from(crate::ui::blocks::window_frame::content_size(window, cx).height)
+                        / row_height)
+                        .floor() as usize;
                 let target = if this.search_mode {
                     navigate_rows(current, key, &card_rows(&this.search_rows), page_rows)
                 } else {

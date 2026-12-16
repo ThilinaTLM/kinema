@@ -31,7 +31,7 @@ impl PlayerWindow {
     pub(super) fn volume_panel(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = Palette::cinema();
         let m = metrics(cx);
-        let viewport = window.viewport_size().height;
+        let viewport = crate::ui::blocks::window_frame::content_size(window, cx).height;
         let rail = px(volume_rail_height(f32::from(viewport)));
         let dock = if self.dock_height > Pixels::default() {
             self.dock_height

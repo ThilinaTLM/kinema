@@ -288,7 +288,7 @@ impl Detail {
         let title = self.display_title(cx);
         let status = self.meta_status(cx);
         let p = self.tinted_palette(cx);
-        let viewport_size = window.viewport_size();
+        let viewport_size = crate::ui::blocks::window_frame::content_size(window, cx);
         let viewport = viewport_size.width;
         let gutter = gutter(cx);
         let width = content_width(viewport, gutter);

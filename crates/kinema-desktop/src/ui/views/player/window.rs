@@ -1060,7 +1060,7 @@ impl PlayerWindow {
             self.chrome_visible(window),
             // Controls, bottom inset and the fade above them, so subtitles are not dimmed.
             f32::from(dock + DOCK_BOTTOM_INSET + DOCK_FADE + s::S8),
-            f32::from(window.viewport_size().height),
+            f32::from(crate::ui::blocks::window_frame::content_size(window, cx).height),
         );
         if self.subtitle_position != Some(desired) {
             // Recorded even on failure so an unsupported backend is not retried
@@ -1287,7 +1287,8 @@ impl Render for PlayerWindow {
         };
         let entity = cx.weak_entity();
         let has_video = self.has_video();
-        div().id("kinema-player").key_context("KinemaPlayer").relative().size_full().overflow_hidden().bg(p.canvas).text_color(p.ink_1).font_family(typography::UI_FAMILY)
+        let corners = crate::ui::blocks::window_frame::frame_corners(window, cx);
+        crate::ui::blocks::window_frame::WindowFrame::new().child(crate::ui::blocks::window_frame::rounded_to_frame(div(), corners).id("kinema-player").key_context("KinemaPlayer").relative().size_full().overflow_hidden().bg(p.canvas).text_color(p.ink_1).font_family(typography::UI_FAMILY)
             .on_action(cx.listener(|view, _: &TogglePlayback, window, cx| view.shortcut(Sid::TogglePlayback, window, cx)))
             .on_action(cx.listener(|view, _: &SeekBack, window, cx| view.shortcut(Sid::SeekBack, window, cx)))
             .on_action(cx.listener(|view, _: &SeekForward, window, cx| view.shortcut(Sid::SeekForward, window, cx)))
@@ -1419,6 +1420,6 @@ impl Render for PlayerWindow {
                         .text_color(p.ink_2)
                         .child(text),
                 )
-            })
+            }))
     }
 }

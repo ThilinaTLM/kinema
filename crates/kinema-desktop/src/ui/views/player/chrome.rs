@@ -1,5 +1,6 @@
 //! Top bar and dock chrome.
 use super::*;
+use crate::ui::blocks::window_frame::{self, WindowControls};
 use crate::ui::primitives::button::ButtonSize;
 use crate::ui::primitives::overlay::{Anchored, Placement};
 
@@ -57,15 +58,16 @@ impl PlayerWindow {
             .any(|t| t.kind == TrackKind::Subtitle && t.selected);
         // Definite geometry: the menu opens above the dock's top-right corner,
         // aligned with its right edge (no measured-bounds round trip).
-        let viewport = window.viewport_size();
+        let frame = window_frame::content_bounds(window, cx);
+        let frame_kind = window_frame::frame_kind(window, cx);
         let dock_extent = if self.dock_height > Pixels::default() {
             self.dock_height
         } else {
             DOCK_ESTIMATE
         };
         let menu_anchor = point(
-            viewport.width - DOCK_SIDE_INSET,
-            viewport.height - DOCK_BOTTOM_INSET - dock_extent,
+            frame.right() - DOCK_SIDE_INSET,
+            frame.bottom() - DOCK_BOTTOM_INSET - dock_extent,
         );
         let dock_entity = cx.entity();
         // (compact item, full wording for the tooltip)
@@ -300,12 +302,17 @@ impl PlayerWindow {
                     .flex()
                     .items_center()
                     .gap(s::S12)
-                    .pl(DOCK_SIDE_INSET)
+                    .pl(DOCK_SIDE_INSET + frame_kind.leading_inset(window))
                     .pr(DOCK_SIDE_INSET - s::S8)
                     .pt(s::S12)
                     .pb(s::S4)
                     .occlude()
                     .bg(p.scrim)
+                    // The title row is the window's title bar with client
+                    // decorations: drag layer behind, our controls at the end.
+                    .when(frame_kind.header_is_titlebar(), |el| {
+                        el.child(window_frame::DragRegion::new("player-drag"))
+                    })
                     .child(
                         div()
                             .absolute()
@@ -328,10 +335,15 @@ impl PlayerWindow {
                             .truncate()
                             .child(self.chrome_title(window)),
                     )
-                    .child(
-                        self.control(CLOSE, "player-close", IconName::Close, "Close player")
-                            .on_click(|_, window, _| window.remove_window()),
-                    ),
+                    .when(!frame_kind.draws_controls(), |el| {
+                        el.child(
+                            self.control(CLOSE, "player-close", IconName::Close, "Close player")
+                                .on_click(|_, window, _| window.remove_window()),
+                        )
+                    })
+                    .when(frame_kind.draws_controls(), |el| {
+                        el.child(WindowControls::new())
+                    }),
             )
             .child(
                 // Edge-attached, full-bleed scrim fading up into the video; the

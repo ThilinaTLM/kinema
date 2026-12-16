@@ -112,6 +112,7 @@ starts a real player.
 ```sh
 cargo run -p kinema-desktop --bin ui-probe --features ui-probe --locked -- --lab --scene browse
 # Options: --light, --reduce-motion, --size WxH, --density pointer|touch|tv
+#          --frame client|client-tiled|caption|traffic-lights|native (or KINEMA_LAB_FRAME)
 ```
 
 The scenes include `components`, `browse`, `menus`, `sheet`, `detail`,
@@ -124,6 +125,12 @@ and `player`/`player-native` (real libmpv on supplied media,
 `--smoke-seconds` 1–15). The full list is in `design_lab.rs` and
 `bin/ui-probe.rs`. **Add a scene or row for every new component or visual
 token.**
+
+Production scenes (`*-live`, settings) open with client decorations like the
+app. Xvfb has no compositor, so it keeps server decorations and the frame is
+`Native`; `--frame` (or `KINEMA_LAB_FRAME` for the driver) forces a frame kind
+to draw the title bar, controls and rounded panel. The lab prints a
+`lab frame:` line with the decorations the platform granted.
 
 Never capture the user's desktop. Lab captures are candidates for review, not
 baselines. A visual-baseline pipeline is a
@@ -221,6 +228,7 @@ the change. CI results never count as qualification.
 | Build + unit tests (CI) | ✓ | ✓ | ✓ |
 | Hands-on GUI use | ✓ (Wayland/X11) | — | — |
 | Embedded GPU-surface playback | Scoped SDR tests on Intel/Mesa | Compiles only | Compiles only |
+| Client window frame (header as title bar) | Wayland (KDE): Client; X11 with a compositor: Client; X11 without one (Xvfb): falls back to server decorations | Unqualified (caption buttons drawn) | Unqualified (traffic-light origin unverified) |
 | Keyring, tray, media keys, inhibition | Scoped | Unqualified | Unqualified |
 | HDR | Rejected by design | Rejected | Rejected |
 

@@ -21,6 +21,7 @@ pub mod thumb;
 pub mod toolbar;
 pub mod watch_mark;
 pub mod watched_toggle;
+pub mod window_frame;
 
 pub use media_hero::{MediaHero, MetaItem, POSTER_ASPECT, uses_over_art};
 pub use state_toggle::{StateToggle, ToggleKind, ToggleStatus};

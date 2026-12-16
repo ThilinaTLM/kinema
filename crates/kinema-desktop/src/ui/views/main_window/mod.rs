@@ -13,6 +13,7 @@ use crate::{
     ui::blocks::toolbar::{
         LogoMark, NotificationBell, Toolbar, ToolbarChip, ToolbarGroup, TransferStatus, icon_cell,
     },
+    ui::blocks::window_frame::{self, WindowControls, WindowFrame},
     ui::motion::{AnimateExt, transition::DISCLOSE},
     ui::primitives::Tabs,
     ui::primitives::alert::AlertTone,
@@ -254,6 +255,21 @@ impl MainWindow {
     }
 }
 
+impl MainWindow {
+    /// Close goes through the main-window close route (quit confirmation
+    /// while sessions are active), like the window manager's close.
+    fn window_controls(&self) -> WindowControls {
+        let coordinator = self.coordinator.downgrade();
+        WindowControls::new().on_close(move |window, cx| {
+            if let Some(coordinator) = coordinator.upgrade() {
+                crate::controllers::lifecycle::close_main(&coordinator, window, cx);
+            } else {
+                cx.quit();
+            }
+        })
+    }
+}
+
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *theme::palette(cx);
@@ -262,12 +278,15 @@ impl Render for MainWindow {
         self.sync_toasts(cx);
         let in_detail = matches!(self.route, Route::Detail(_));
         let inset = if in_detail {
-            super::detail::page_inset(window.viewport_size().width, m.page_inset.x)
+            super::detail::page_inset(
+                crate::ui::blocks::window_frame::content_size(window, cx).width,
+                m.page_inset.x,
+            )
         } else {
             m.page_inset.x
         };
-        let compact =
-            window.viewport_size().width < theme::layout::thresholds::HEADER_COMPACT_BELOW;
+        let compact = crate::ui::blocks::window_frame::content_size(window, cx).width
+            < theme::layout::thresholds::HEADER_COMPACT_BELOW;
         let toolbar = if in_detail {
             let on_streams =
                 matches!(&self.route, Route::Detail(d) if d.read(cx).on_streams_page());
@@ -297,6 +316,7 @@ impl Render for MainWindow {
                         ),
                 )
                 .trailing(self.global_group(window, cx))
+                .window_controls(self.window_controls())
         } else {
             Toolbar::new()
                 .inset(inset)
@@ -307,6 +327,7 @@ impl Render for MainWindow {
                 .center(self.search.clone())
                 .trailing(self.filters_control(scope, compact, cx))
                 .trailing(self.global_group(window, cx))
+                .window_controls(self.window_controls())
         };
         let scrolled: Rc<dyn Fn(&App) -> Pixels> = match &self.route {
             Route::Browse => {
@@ -324,7 +345,8 @@ impl Render for MainWindow {
         };
         let confirmation = self.coordinator.read(cx).quit_requested
             && self.coordinator.read(cx).needs_quit_confirmation();
-        div()
+        let corners = window_frame::frame_corners(window, cx);
+        let root = div()
             .id("v3-main")
             .track_focus(&self.focus)
             .key_context("KinemaMain")
@@ -399,11 +421,19 @@ impl Render for MainWindow {
             .relative()
             .flex()
             .flex_col()
-            .bg(p.canvas)
             .text_color(p.ink_1)
             .text(TextRole::Body)
+            .child(window_frame::rounded_to_frame(
+                div().absolute().inset_0().bg(p.canvas),
+                corners,
+            ))
             .child(div().flex_1().min_h_0().child(body))
-            .child(scroll_scrim(scrolled, p.canvas, m.toolbar_height()))
+            .child(scroll_scrim(
+                scrolled,
+                p.canvas,
+                m.toolbar_height(),
+                corners,
+            ))
             .child(toolbar)
             .child({
                 // One toast region per window: top-right, just below the header
@@ -417,10 +447,10 @@ impl Render for MainWindow {
             })
             .when_some(self.menu.clone(), |el, menu| {
                 el.child(
-                    Anchored::point(
-                        "overflow-menu",
-                        point(window.viewport_size().width - inset, m.toolbar_height()),
-                    )
+                    Anchored::point("overflow-menu", {
+                        let frame = window_frame::content_bounds(window, cx);
+                        point(frame.right() - inset, frame.top() + m.toolbar_height())
+                    })
                     .placement(Placement::BOTTOM_END)
                     .offset(s::S8)
                     .presentation(menu.read(cx).presentation())
@@ -435,6 +465,7 @@ impl Render for MainWindow {
                     self.coordinator.read(cx).active_sessions(),
                     crate::controllers::lifecycle::is_close_fallback(cx),
                 ))
-            })
+            });
+        WindowFrame::new().child(root)
     }
 }

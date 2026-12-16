@@ -126,6 +126,8 @@ icon_names! {
     Volume => "volume";
     VolumeMuted => "volume-muted";
     Warning => "warning";
+    WindowMaximize => "window-maximize";
+    WindowRestore => "window-restore";
     Zap => "zap";
 }
 

@@ -702,7 +702,8 @@ impl PlayerWindow {
         let model = &sheet.model;
         let busy = model.adding.is_some();
         let row_tall = metrics(cx).row_tall;
-        let list_max = (window.viewport_size().height - player::SEARCH_SHEET_RESERVE)
+        let list_max = (crate::ui::blocks::window_frame::content_size(window, cx).height
+            - player::SEARCH_SHEET_RESERVE)
             .max(row_tall * 2.)
             .min(player::SEARCH_LIST_MAX);
         let mut out = Sheet::new("subtitle-search", "Search subtitles").on_dismiss({

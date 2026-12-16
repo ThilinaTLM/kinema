@@ -333,6 +333,10 @@ fn run_probe_inner(
             titlebar: Some(TitlebarOptions { title: Some(if gpu_playback { "Kinema / EMBEDDED GPU SMOKE" } else { "Kinema Design Lab / Player — FIXTURE ONLY" }.into()), ..Default::default() }),
             ..Default::default()
         };
+        if let Some(frame) = crate::ui::blocks::window_frame::FrameOverride::from_env() {
+            cx.set_global(frame);
+        }
+        let options = crate::ui::blocks::window_frame::client_decorated(options);
         let handle = cx.open_window(options, |window, cx| cx.new(|cx| {
             let mut view = PlayerWindow::new_mode(if gpu_playback { playback_title("Offline fixture", None) } else { playback_title("The Outsider", Some((1, 4, Some("Que Viene el Coco")))) }, media.map(|path| path.to_string_lossy().into_owned()), mode, window, cx);
             if gpu_playback { cx.defer_in(window, |_, _, _| install_probe_gpu_guard()); }

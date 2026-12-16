@@ -102,6 +102,8 @@ glyphs! {
     "volume",
     "volume-muted",
     "warning",
+    "window-maximize",
+    "window-restore",
     "zap",
 }
 

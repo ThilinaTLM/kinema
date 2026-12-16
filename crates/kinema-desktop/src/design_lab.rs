@@ -150,6 +150,20 @@ pub fn run_native() {
                 .unwrap_or_else(|| panic!("--density requires one of pointer, touch, tv"))
         })
         .unwrap_or_default();
+    // `--frame client|client-tiled|caption|traffic-lights|native` draws that window
+    // frame whatever the session grants (Xvfb has no compositor, so X11
+    // falls back to server decorations). Default: what the platform gives.
+    // `KINEMA_LAB_FRAME` sets the same for drivers that cannot pass flags.
+    let frame = args
+        .iter()
+        .position(|a| a == "--frame")
+        .and_then(|i| args.get(i + 1))
+        .map(|name| {
+            crate::ui::blocks::window_frame::FrameOverride::parse(name).unwrap_or_else(|| {
+                panic!("--frame requires client, client-tiled, caption, traffic-lights or native")
+            })
+        })
+        .or_else(crate::ui::blocks::window_frame::FrameOverride::from_env);
     // `--size WxH` opens the lab window at that logical size (default 1280x800).
     let window_size = args
         .iter()
@@ -178,6 +192,30 @@ pub fn run_native() {
             theme::set_reduce_motion(reduce, cx);
             // Production fixtures install Settings, which applies the fixture
             // coordinator's (System) theme; the lab flag wins afterwards.
+            // Report the decorations each window was granted (stderr, once
+            // the platform has configured them): evidence for frame support.
+            cx.spawn(async move |cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(800))
+                    .await;
+                cx.update(|cx| {
+                    for handle in cx.windows() {
+                        let _ = handle.update(cx, |_, window, cx| {
+                            let controls = window.window_controls();
+                            eprintln!(
+                                "lab frame: decorations={:?} kind={:?} maximize={} minimize={} window_menu={} maximized={}",
+                                window.window_decorations(),
+                                crate::ui::blocks::window_frame::frame_kind(window, cx),
+                                controls.maximize,
+                                controls.minimize,
+                                controls.window_menu,
+                                window.is_maximized(),
+                            );
+                        });
+                    }
+                });
+            })
+            .detach();
             cx.defer(move |cx| {
                 use crate::settings::{MotionChoice, ThemeChoice};
                 theme::apply_preferences(
@@ -203,6 +241,12 @@ pub fn run_native() {
                 }
             })
             .detach();
+            if let Some(frame) = frame {
+                cx.set_global(frame);
+            }
+            // Production windows draw their own frame; lab component scenes
+            // keep the window manager's.
+            let production = scene.contains("-live") || SETTINGS_SCENES.contains(&scene.as_str());
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: point(px(0.), px(0.)),
@@ -213,6 +257,11 @@ pub fn run_native() {
                     ..Default::default()
                 }),
                 ..Default::default()
+            };
+            let options = if production {
+                crate::ui::blocks::window_frame::client_decorated(options)
+            } else {
+                options
             };
             // P4: production Settings scenes (registration lives in the appended block).
             if SETTINGS_SCENES.contains(&scene.as_str()) {

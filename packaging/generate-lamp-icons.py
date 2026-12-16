@@ -105,6 +105,9 @@ GLYPHS = {
     "sparkle": ("sparkle", "Board"),
     "subtitles": ("subtitles", "Board"),
     "user": ("user", "Board"),
+    # Client-side window controls (header title bar).
+    "window-maximize": ("square", "Window control"),
+    "window-restore": ("copy-simple", "Window control"),
 }
 
 # IconName variant -> (Kinema glyph, style). Two variants become styles.
@@ -170,6 +173,8 @@ ICON_NAMES = {
     "Sparkle": ("sparkle", "regular"),
     "Subtitles": ("subtitles", "regular"),
     "User": ("user", "regular"),
+    "WindowMaximize": ("window-maximize", "regular"),
+    "WindowRestore": ("window-restore", "regular"),
 }
 
 TODO = [

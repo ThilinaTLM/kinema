@@ -84,6 +84,8 @@ The Lamp fonts have no ★ (U+2605); draw ratings with the `star` glyph.
 | `volume` | [`speaker-high`](https://phosphoricons.com/?q=speaker-high) |  |
 | `volume-muted` | [`speaker-x`](https://phosphoricons.com/?q=speaker-x) |  |
 | `warning` | [`warning`](https://phosphoricons.com/?q=warning) |  |
+| `window-maximize` | [`square`](https://phosphoricons.com/?q=square) | Window control |
+| `window-restore` | [`copy-simple`](https://phosphoricons.com/?q=copy-simple) | Window control |
 | `zap` | [`lightning`](https://phosphoricons.com/?q=lightning) |  |
 
 ## `IconName` mapping
@@ -156,6 +158,8 @@ Transport controls (play, pause, skip, stop) default to Fill, as on the board.
 | `IconName::Sparkle` | `sparkle.regular.svg` |
 | `IconName::Subtitles` | `subtitles.regular.svg` |
 | `IconName::User` | `user.regular.svg` |
+| `IconName::WindowMaximize` | `window-maximize.regular.svg` |
+| `IconName::WindowRestore` | `window-restore.regular.svg` |
 
 ## TODO: Kinema redraws
 
