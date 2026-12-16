@@ -375,6 +375,7 @@ impl Detail {
                 .map(|(kind, _)| (*kind, SharedString::from(service_name(*kind)))),
             current,
         )
+        .label("Service")
         .on_change(move |kind, _, cx| {
             let _ = weak.update(cx, |this, cx| this.choose_service(*kind, cx));
         })

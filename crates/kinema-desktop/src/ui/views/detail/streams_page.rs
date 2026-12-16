@@ -656,6 +656,7 @@ impl Detail {
             )
             .counts(providers.map(|kind| self.stream_page.counts.get(&kind).copied()))
             .size(crate::ui::theme::ControlSize::Md)
+            .label("Provider")
             .on_change(move |kind, _, cx| {
                 let _ = weak.update(cx, |this, cx| this.choose_indexer(*kind, cx));
             }),
@@ -678,6 +679,7 @@ impl Detail {
             hero = hero.secondary(
                 Segmented::new("streams-quality", options, self.filter)
                     .counts(counts)
+                    .label("Quality")
                     .size(crate::ui::theme::ControlSize::Md)
                     .on_change(move |q, _, cx| {
                         let q = *q;
