@@ -4,6 +4,7 @@
 //! and expanded state; arrows/Home/End/type-ahead move within the menu, Enter
 //! chooses and Esc closes and returns focus to the trigger.
 use super::*;
+use crate::ui::primitives::overlay::Anchored;
 use crate::ui::theme::typography::{TextSize, TypeExt, Weight};
 
 /// A typed compact select. Subscribe to `SelectEvent::Changed` for updates.
@@ -188,10 +189,10 @@ impl<T: Clone + PartialEq + 'static> Render for Select<T> {
             }))
             .when_some(self.menu.clone(), |el, menu| {
                 el.child(
-                    div().absolute().top_full().left_0().child(
-                        deferred(anchored().snap_to_window_with_margin(space::S8).child(menu))
-                            .priority(10),
-                    ),
+                    Anchored::parent("select-menu")
+                        .offset(Pixels::ZERO)
+                        .presentation(menu.read(cx).presentation())
+                        .child(menu),
                 )
             })
     }

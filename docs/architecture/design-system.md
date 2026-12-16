@@ -299,6 +299,7 @@ are not allowed. Write derived values as arithmetic of other tokens, for example
 | `layout::settings`, `layout::transfers` | Window and popover sizes; Settings form control and list widths |
 | `layout::player` | Window, dock, top bar, timeline, volume, help and diagnostics metrics |
 | `layout::controls` | Primitive metrics that are not component sizes (choice tile, carousel slop, scrollbar, menu min width, indicator, toast width, accent, visible and log limits, count badge, switch track, notification list height) |
+| `layout::overlay` | Overlay placement: `MARGIN` 8 (window edge clearance), `GAP` 6 (trigger to popover), `SHEET_TOP_CLEARANCE` 48 |
 
 **Size classes.** `SizeClass { width, compact_height }` is the pure class of a
 window or container. `WidthClass` is `Compact` (< 600), `Medium` (< 840) or
@@ -428,7 +429,7 @@ preset to the test's `ALL` list.**
 | `Badge` | `Neutral`, `Primary`, `Success`, `Warning`, `Destructive`, `OnArt`; `.strong(true)` gives the info look |
 | `Alert` | `Info`, `Success`, `Warning`, `Error`, `Empty`; each tone is paired with a distinct icon; at most one action. Inline only, for content that belongs on the page (confirmations, workflow phases) |
 | `Toast` | `AlertTone` tones on a `popover` card (radius `XL`, `lg` elevation, like the header panels): the tone icon on a `BADGE_WASH` circle, a semibold label, a muted description clamped to three lines, at most one action under the text, and a close button. The notification panel reuses the same tone mark. `ToastHost` (one per window) takes derived `ToastSpec`s, enters with `POPUP_IN`, leaves with `POPUP_OUT`, and keeps the session's activity log (`log`, `unread_count`, `open_log`). The header `NotificationBell` block shows the unread badge. Product rules are in [UI › Toasts](ui.md#toasts) |
-| `Popover` | `on_open` runs each time the panel opens (click, key or handle) |
+| `Popover` | `on_open` runs each time the panel opens (click, key or handle); `.align(Start/End)`; `.presentation(..)` forces a [presentation](#overlays-uiprimitivesoverlay) |
 | `adaptive` | Not a variant set: content built for its container's `SizeClass` (see [Layout](#layout-themelayout)) |
 
 - Every component implements all of its states: rest, hover, pressed,
@@ -468,6 +469,62 @@ sizes of their own.
   `container_query` cannot size to content, so a grid cannot measure itself.
 
 The `layout` lab scene shows each builder and the grid rule at several widths.
+
+### Overlays: `ui::primitives::overlay`
+
+Every floating overlay (popover, select and context menus, the header
+overflow menu, the player's track menus) is placed by **`Anchored`**. Do not
+call GPUI's `anchored()` or `deferred()` for an overlay.
+
+```rust
+div().relative().child(trigger).child(
+    Anchored::parent("sort-menu")
+        .placement(Placement::BOTTOM_END)
+        .presentation(menu.read(cx).presentation())
+        .child(menu),
+)
+```
+
+- **Anchor:** `Anchored::parent(id)` uses the bounds of the element it is a
+  child of, in the same frame; `Anchored::point(id, p)` a window point (the
+  pointer, a corner of the chrome).
+- **Placement** is logical: `Placement { side: Top/Bottom/Start/End, align:
+  Start/Center/End }` (`BOTTOM_START` by default; `Start` is left, as GPUI has
+  no right-to-left layout). `.offset(..)` is the distance from the anchor
+  (`layout::overlay::GAP` by default).
+- **One rule, `overlay::place`** (pure, tested): the content goes on the
+  preferred side, moves to the opposite side when only that side fits, and is
+  clamped inside the window minus `layout::overlay::MARGIN` (plus the
+  client-decoration inset). Content limits itself to `overlay::max_size` (the
+  window minus the margin on each side) and scrolls beyond it.
+- **Layers:** the overlay is deferred; `Layer::Popover` paints below
+  `Layer::Menu` so a select inside a popover opens above it.
+- The content keeps its own size (laid out as if nothing were around it), so
+  give a panel its width. `overlay::surface(presentation, ..)` draws the
+  `popover` card (radius `XL`, hairline `border`, `lg` elevation).
+- The content owns its lifecycle and focus: `Presence` plays enter and exit,
+  and Esc or a press outside dismisses it and returns focus to the trigger.
+
+**Presentation.** `Presentation::Anchored` or `Presentation::BottomSheet`.
+`overlay::presentation_for(SizeClass, Density)` is `BottomSheet` only for a
+compact width at touch density; desktop (pointer) and TV are always anchored.
+`Popover` and `Menu` resolve it from the window (`overlay::presentation`)
+unless forced (`Popover::presentation`, `Menu::presented`); hosts pass
+`menu.presentation()` to `Anchored`. A bottom sheet fills the window width at
+its bottom edge over the `overlay` scrim (`CROSSFADE`), never comes closer
+than `SHEET_TOP_CLEARANCE` to the top, rises with `SHEET`, and traps Tab.
+In a sheet a menu's open submenu replaces its parent list. A width set on the
+content should add `.max_w_full()` so it fits a phone-wide sheet.
+
+**No per-window `OverlayHost`.** Each overlay already restores focus to the
+element that held it and keeps its `Presence` beside the state that opens it,
+and deferred layers already give window-wide paint order and hit testing. A
+host would add a mount point per window and a registry of open overlays; the
+one cross-overlay rule (one open context menu per window) stays in the menu.
+
+The `overlays` and `overlays-menu` lab scenes show the placements, a flip and
+an open popover or menu; with `--density touch` at phone size they show the
+bottom sheets.
 
 ## Accessibility checklist
 
@@ -520,7 +577,7 @@ test's `ALL` list, and add a row to the presets table.
 1. Choose the layer with the decision chart above.
 2. Build it from tokens only. Put layout constants in `theme::layout::<owner>`.
 3. Implement all states and the accessibility checklist.
-4. Animate through presets. Overlays use `Presence`.
+4. Animate through presets. Overlays use `Presence` and `overlay::Anchored`.
 5. Add a focused test for its pure decisions, add a design-lab scene, and run
    `cargo test -p kinema-desktop --test design_tokens --locked`.
 

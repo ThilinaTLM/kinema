@@ -4,6 +4,7 @@
 //! key / `OpenContextMenu` as well as the secondary click; Esc dismisses and
 //! returns focus to the trigger (see `Menu`).
 use super::*;
+use crate::ui::primitives::overlay::Anchored;
 use std::collections::HashMap;
 
 actions!(kinema_context_menu, [OpenContextMenu]);
@@ -151,13 +152,10 @@ impl<E: InteractiveElement + IntoElement + 'static> RenderOnce for ContextMenu<E
         let state = state.read(cx);
         if let Some(menu) = &state.menu {
             root = root.child(
-                deferred(
-                    anchored()
-                        .position(state.position)
-                        .snap_to_window_with_margin(space::S8)
-                        .child(menu.clone()),
-                )
-                .priority(10),
+                Anchored::point("context-menu-overlay", state.position)
+                    .offset(Pixels::ZERO)
+                    .presentation(menu.read(cx).presentation())
+                    .child(menu.clone()),
             );
         }
         root

@@ -96,7 +96,7 @@ These are all in `vendor/gpui-pre`, and most are unused:
 | **`Size` enum on sizable components** (`XSmall`…`Large`) | gpui-kit `Sizable` | A `ControlSize` enum resolved through `Metrics`. We don't copy its `Size(Pixels)` escape hatch or its shorthand ladder, which break our token rules |
 | **`selected` separate from `open`** on triggers | gpui-kit `Selectable` | Header chips and the scope chip: the current scope versus an open menu |
 | **Logical overlay placement** (top, bottom, start, end) | gpui-kit `Sheet` | A popover becomes a bottom sheet on compact widths with one placement change |
-| **A window-level root** that hosts overlays and restores focus on close | gpui-kit `Root` | We already have `Presence`; an `OverlayHost` per window centralizes it |
+| **A window-level root** that hosts overlays and restores focus on close | gpui-kit `Root` | Not adopted: `Presence` and each overlay's own focus return already cover it (step 6) |
 | **Page classes from the window, pane classes from the container** | Compose `WindowSizeClass`, Flutter `MediaQuery` vs `LayoutBuilder` | `SizeClass` for page structure; `container_query` for nested panes |
 | **Check height too** (landscape phones are compact in height, < 480) | Android size classes | `SizeClass` gets a height axis; the player and the header use it |
 | **48 dp minimum interactive size, reserved in layout** | Compose `minimumInteractiveComponentSize` | `Metrics::min_target`; the hit area may exceed the visual |
@@ -181,7 +181,9 @@ own.
      panel that collapses by container width).
    - A `ResponsiveGrid` whose column math is one pure, tested function,
      replacing `columns`, `GridFit` and the episode grid formula.
-6. **`OverlayHost` and `Anchored` placement.**
+6. **`OverlayHost` and `Anchored` placement.** Shipped as
+   `overlay::Anchored` and `Presentation`, without an `OverlayHost`; the rules
+   are in [design system › Overlays](../architecture/design-system.md#overlays-uiprimitivesoverlay).
    - One primitive for the five anchored overlays, with logical placement and
      viewport clamping.
    - On compact widths, menus and popovers can present as bottom sheets.
@@ -200,7 +202,7 @@ flowchart LR
   M["1 · Metrics + Density"] --> P["3 · Pressable"]
   S["2 · SizeClass + container_query"] --> L["5 · Layout primitives"]
   P --> A["4 · API consistency"]
-  P --> O["6 · OverlayHost"]
+  P --> O["6 · Anchored overlays"]
   A --> V["7 · Views onto primitives"]
   L --> V
   O --> V
@@ -239,7 +241,7 @@ The per-view layouts that use these components are in the
 
 - [design-system.md](../architecture/design-system.md):
   - `Metrics`, `Density` and `SizeClass` under Tokens.
-  - `Pressable`, the layout primitives and `OverlayHost` under Components.
+  - `Pressable`, the layout primitives and `Anchored` overlays under Components.
   - The callback and `ControlSize` conventions.
   - New hard rule: interactive primitives go through `Pressable`.
   - New hard rule: no raw `.hover(..)` or `border_N()`.

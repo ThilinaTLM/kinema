@@ -13,6 +13,7 @@ pub mod choice_card;
 pub mod icon;
 pub mod layout;
 pub mod menu;
+pub mod overlay;
 pub mod popover;
 pub mod progress;
 pub mod scroll_area;

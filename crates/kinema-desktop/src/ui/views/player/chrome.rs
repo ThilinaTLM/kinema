@@ -1,5 +1,6 @@
 //! Top bar and dock chrome.
 use super::*;
+use crate::ui::primitives::overlay::{Anchored, Placement};
 
 impl PlayerWindow {
     /// Measure with the bundled typography, not a character-count breakpoint.
@@ -53,7 +54,7 @@ impl PlayerWindow {
             .tracks
             .iter()
             .any(|t| t.kind == TrackKind::Subtitle && t.selected);
-        // Definite geometry: bottom-right of the menu sits just above the dock,
+        // Definite geometry: the menu opens above the dock's top-right corner,
         // aligned with its right edge (no measured-bounds round trip).
         let viewport = window.viewport_size();
         let dock_extent = if self.dock_height > Pixels::default() {
@@ -63,7 +64,7 @@ impl PlayerWindow {
         };
         let menu_anchor = point(
             viewport.width - DOCK_SIDE_INSET,
-            viewport.height - DOCK_BOTTOM_INSET - dock_extent - s::S8,
+            viewport.height - DOCK_BOTTOM_INSET - dock_extent,
         );
         let dock_entity = cx.entity();
         // (compact item, full wording for the tooltip)
@@ -462,14 +463,11 @@ impl PlayerWindow {
             .child(self.volume_panel(window, cx))
             .when_some(self.menu.as_ref(), |el, open| {
                 el.child(
-                    deferred(
-                        anchored()
-                            .anchor(Anchor::BottomRight)
-                            .position(menu_anchor)
-                            .snap_to_window_with_margin(s::S8)
-                            .child(open.menu.clone()),
-                    )
-                    .priority(10),
+                    Anchored::point("player-menu", menu_anchor)
+                        .placement(Placement::TOP_END)
+                        .offset(s::S8)
+                        .presentation(open.menu.read(cx).presentation())
+                        .child(open.menu.clone()),
                 )
             })
             .into_any_element()

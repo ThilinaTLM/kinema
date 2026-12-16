@@ -14,18 +14,23 @@
 //! that held it before opening. The highlight is a fill; checked state also
 //! shows a check glyph, so selection is not colour-only.
 //!
+//! Presentation: hosts place the menu with `overlay::Anchored`, passing
+//! [`Menu::presentation`]. As a bottom sheet the panel fills the sheet and an
+//! open submenu replaces its parent list (Left returns).
+//!
 //! A window-keyed registry owns only a weak reference: opening a context menu
 //! dismisses the previous one without keeping an unmounted trigger alive.
 use crate::ui::theme::layout::controls;
 use crate::{
     ui::motion::{
         Axis, Closed, Presence, SmoothWheel,
-        transition::{POPUP_IN, POPUP_OUT},
+        transition::{POPUP_IN, POPUP_OUT, SHEET},
     },
     ui::primitives::icon::{Icon, IconName},
+    ui::primitives::overlay::{self, Presentation},
     ui::primitives::tooltip::tooltip,
     ui::theme::typography::{TextSize, TypeExt},
-    ui::theme::{ControlSize, elevation, metrics, palette, radius, size, space},
+    ui::theme::{ControlSize, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 use std::{rc::Rc, time::Instant};
@@ -154,6 +159,7 @@ pub struct Menu {
     label: SharedString,
     last_type: Option<Instant>,
     presence: Entity<Presence>,
+    presentation: Presentation,
     scroll: ScrollHandle,
     child_scroll: ScrollHandle,
     wheel: SmoothWheel,
@@ -181,9 +187,21 @@ impl Menu {
         }
         self
     }
-    /// Capture focus and open a menu. Nested submenu entries beyond one level
-    /// are omitted; callers should keep the shared model at one submenu level.
+    /// Capture focus and open a menu, presented for the window
+    /// (`overlay::presentation`: anchored on desktop). Nested submenu entries
+    /// beyond one level are omitted; callers should keep the shared model at
+    /// one submenu level.
     pub fn new(items: Vec<MenuItem>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let presentation = overlay::presentation(window, cx);
+        Self::presented(items, presentation, window, cx)
+    }
+    /// [`Menu::new`] with a forced presentation.
+    pub fn presented(
+        items: Vec<MenuItem>,
+        presentation: Presentation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let items = items
             .into_iter()
             .map(|item| match item {
@@ -211,7 +229,10 @@ impl Menu {
         }) {
             nav.selected = Some(index);
         }
-        let presence = cx.new(|_| Presence::opened(POPUP_IN, POPUP_OUT));
+        let presence = cx.new(|_| match presentation {
+            Presentation::Anchored => Presence::opened(POPUP_IN, POPUP_OUT),
+            Presentation::BottomSheet => Presence::opened(SHEET, SHEET),
+        });
         let initial_size = window.viewport_size();
         let mut was_active = window.is_window_active();
         Self {
@@ -224,6 +245,7 @@ impl Menu {
             label: "Menu".into(),
             last_type: None,
             presence: presence.clone(),
+            presentation,
             scroll: ScrollHandle::new(),
             child_scroll: ScrollHandle::new(),
             wheel: SmoothWheel::new(),
@@ -245,6 +267,10 @@ impl Menu {
                 }),
             ],
         }
+    }
+    /// How hosts present this menu (pass it to `overlay::Anchored`).
+    pub fn presentation(&self) -> Presentation {
+        self.presentation
     }
     fn active_items(&self) -> &[MenuItem] {
         if let Some(i) = self.submenu
@@ -369,11 +395,15 @@ impl Menu {
         };
         let probe = wheel.probe(scroll);
         let wheel = wheel.listener(scroll, Axis::Y, window, cx);
-        let mut panel = div()
+        let max = overlay::max_size(window.viewport_size());
+        let mut panel = overlay::surface(self.presentation, window, cx)
             .id(if child { "submenu-panel" } else { "menu-panel" })
-            .min_w(controls::MENU_MIN_WIDTH)
-            .max_w(window.viewport_size().width - space::S16)
-            .max_h((window.viewport_size().height - space::S16).max(m.row))
+            .when(self.presentation == Presentation::Anchored, |panel| {
+                panel
+                    .min_w(controls::MENU_MIN_WIDTH)
+                    .max_w(max.width)
+                    .max_h(max.height.max(m.row))
+            })
             .overflow_y_scroll()
             .track_scroll(scroll)
             .on_scroll_wheel(wheel)
@@ -381,11 +411,6 @@ impl Menu {
             .occlude()
             .role(Role::Menu)
             .aria_label(self.label.clone())
-            .bg(p.popover)
-            .rounded(radius::XL)
-            .border_1()
-            .border_color(p.border)
-            .shadow(elevation::lg(&p))
             .p(space::S4)
             .text(TextSize::Base)
             .text_color(p.foreground);
@@ -515,19 +540,26 @@ impl Menu {
 }
 impl Render for Menu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let sheet = self.presentation == Presentation::BottomSheet;
+        let submenu = self.submenu.and_then(|index| match &self.items[index] {
+            MenuItem::Submenu { items, .. } => Some(items),
+            _ => None,
+        });
         let mut panel = div()
             .id("menu")
             .key_context("KinemaMenu")
             .track_focus(&self.focus)
             .flex()
             .items_start()
+            .when(sheet, |panel| panel.w_full())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(Self::key))
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.dismiss(window, cx)))
-            .child(self.panel(&self.items, false, window, cx));
-        if let Some(index) = self.submenu
-            && let MenuItem::Submenu { items, .. } = &self.items[index]
-        {
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.dismiss(window, cx)));
+        // A sheet has room for one list: an open submenu replaces its parent.
+        if !(sheet && submenu.is_some()) {
+            panel = panel.child(self.panel(&self.items, false, window, cx));
+        }
+        if let Some(items) = submenu {
             panel = panel.child(self.panel(items, true, window, cx));
         }
         self.presence.read(cx).animate(panel, "menu", cx)
