@@ -372,6 +372,145 @@ section.sec { padding-top: 56px; }
 .old-btn.p { background: #FF7A45; color: #21130D; border-color: transparent; }
 .old-card { border: 1px solid rgba(255,255,255,.08); background: #1B1D22; border-radius: 8px; padding: 12px; color: #F2F3F5; font: 13px system-ui; box-shadow: 0 2px 8px rgba(0,0,0,.32); margin-top: 10px; }
 
+/* ───────────────────────── Streams ───────────────────────── */
+.st { position: relative; background: var(--canvas); }
+.st-head { position: relative; padding: 50px 24px 16px; display: flex; gap: 16px; align-items: flex-end; }
+.st-head::before { content: ""; position: absolute; inset: 0; background:
+  linear-gradient(90deg, rgba(7,8,10,.96) 0%, rgba(7,8,10,.78) 45%, rgba(7,8,10,.55) 100%),
+  linear-gradient(0deg, var(--canvas) 0%, rgba(7,8,10,0) 70%),
+  linear-gradient(120deg, #23466b, #0b1622 60%, #2a3f6e); }
+.st-head > * { position: relative; }
+.st-poster { width: 56px; aspect-ratio: 2/3; border-radius: 8px; background: linear-gradient(160deg, #2a3f6e, #0a1020 75%); box-shadow: var(--lift-1), inset 0 0 0 1px rgba(255,255,255,.06); flex: none; }
+.st-title { font: 850 34px/32px var(--display); font-stretch: var(--display-stretch); text-transform: uppercase; margin: 4px 0 6px; }
+.st-sub { display: flex; gap: 8px; align-items: center; color: var(--ink-2); font-weight: 500; }
+.st-sub b { color: var(--ink-1); font-weight: 600; }
+.st-bar { position: relative; display: flex; gap: 8px; align-items: center; padding: 4px 24px 14px; }
+.st-bar .sp { flex: 1; }
+.st-body { display: grid; grid-template-columns: minmax(0,1fr) 336px; gap: 20px; padding: 0 24px 24px; align-items: start; }
+.st-sum { display: flex; align-items: center; gap: 8px; min-height: 26px; margin-bottom: 4px; }
+.st-sum .count { font: 600 13px/18px var(--ui); } .st-sum .count span { color: var(--ink-3); font-weight: 500; }
+.st-group { display: flex; align-items: center; gap: 6px; margin: 14px 0 8px; }
+.st-group:first-child { margin-top: 6px; }
+.st-group .t-over svg { width: 12px; height: 12px; }
+.st-reason { color: var(--ink-3); font-size: 12px; }
+/* Toggle chip: "In my account" (prominent) and advanced filter chips */
+.tchip { height: 32px; display: inline-flex; align-items: center; gap: 8px; padding: 0 10px 0 8px; border-radius: var(--r-control); background: var(--surface-3); box-shadow: var(--rim); color: var(--ink-2); font: 600 12.5px/1 var(--ui); cursor: pointer; }
+.tchip svg { width: 15px; height: 15px; }
+.tchip .switch { width: 28px; height: 16px; } .tchip .switch::after { width: 12px; height: 12px; }
+.tchip .switch[aria-checked="true"]::after { transform: translateX(12px); }
+.tchip.on { color: var(--ink-1); }
+.tchip.on > svg { color: var(--ok); }
+.tchip .n { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.fchip { height: 26px; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; border-radius: var(--r-control); background: var(--surface-3); box-shadow: var(--rim); color: var(--ink-2); font: 600 12px/1 var(--ui); cursor: pointer; }
+.fchip:hover { background: var(--surface-4); color: var(--ink-1); }
+.fchip svg { width: 12px; height: 12px; }
+.fchip.on { background: var(--accent-wash); color: var(--accent-text); box-shadow: none; }
+.fchip .n { color: var(--ink-3); font-variant-numeric: tabular-nums; font-weight: 500; }
+.fchip.rm { background: var(--surface-2); color: var(--ink-1); padding-right: 6px; }
+.fchip.rm svg { color: var(--ink-3); }
+.seg .n { color: var(--ink-4); font-variant-numeric: tabular-nums; font-weight: 500; }
+.seg button[aria-selected="true"] .n { color: var(--ink-3); }
+/* Advanced tray */
+.st-adv { margin: 0 24px 14px; padding: 14px 16px 12px; background: var(--surface-1); border-radius: var(--r-panel); box-shadow: var(--rim); display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px 24px; }
+.st-adv[hidden] { display: none; }
+#st-checking .sc { grid-template-columns: 56px minmax(0,1fr) 84px 68px 86px; }
+.st-adv .g > .t-over { margin-bottom: 7px; }
+.st-adv .g .row { gap: 6px; }
+.st-adv .foot { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding-top: 10px; box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+.st-adv .seg button { height: 24px; font-size: 12px; padding: 0 10px; }
+/* Stream card */
+.sc { position: relative; display: grid; grid-template-columns: 56px minmax(0,1fr) 112px 68px 86px 28px; align-items: center; gap: 14px; padding: 9px 10px; border-radius: 12px; background: var(--surface-1); box-shadow: var(--rim); cursor: default; transition: background var(--t-fast); }
+.sc + .sc { margin-top: 6px; }
+.sc:hover { background: var(--surface-2); }
+.sc.sel { background: var(--surface-3); box-shadow: var(--rim-strong), var(--lift-1); }
+.sc.sel::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: var(--accent); box-shadow: 0 0 10px var(--accent-glow); }
+.sc.dim { opacity: .62; }
+.qp { width: 56px; height: 44px; border-radius: 8px; background: var(--surface-3); box-shadow: var(--rim); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.sc.sel .qp, .sc:hover .qp { background: var(--surface-4); }
+.qp b { font: 850 19px/15px var(--display); font-stretch: 75%; color: var(--ink-2); }
+.qp.uhd b { color: var(--ink-1); font-size: 21px; }
+.qp small { font: 650 8.5px/9px var(--display); font-stretch: 125%; text-transform: uppercase; color: var(--ink-2); }
+.qp small.dv { color: #E9D7A8; }
+.qp.lg { width: 64px; height: 52px; } .qp.lg b { font-size: 25px; line-height: 19px; }
+.sc .m { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sc .h { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sc .h > b { font: 600 14px/18px var(--ui); white-space: nowrap; }
+.sc .h > b i { font-style: normal; color: var(--ink-3); font-weight: 500; }
+.sc .raw { font: 400 11px/14px var(--mono); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc .acct { justify-self: start; }
+.sc .acct .pending { display: inline-flex; gap: 6px; align-items: center; color: var(--ink-3); font-size: 11.5px; }
+.sc .num { text-align: right; font-variant-numeric: tabular-nums; }
+.sc .num b { display: block; font: 600 13px/17px var(--ui); }
+.sc .num > span { display: block; font: 500 11px/14px var(--ui); color: var(--ink-3); }
+.sc .num > span.ok { color: var(--ok); } .sc .num > span.warn { color: var(--warn); } .sc .num > span.err { color: var(--err); }
+.sc .go { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-5); color: var(--ink-1); opacity: 0; transition: opacity var(--t-fast); box-shadow: var(--rim-strong); }
+.sc .go svg { width: 12px; height: 12px; margin-left: 1px; }
+.sc:hover .go, .sc.sel .go { opacity: 1; }
+.sc .badge svg { width: 11px; height: 11px; }
+.chip-a { display: inline-flex; gap: 4px; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--surface-3); color: var(--ink-2); font: 600 11px/1 var(--ui); white-space: nowrap; }
+.sc.sel .chip-a { background: var(--surface-4); }
+.chip-a svg { width: 11px; height: 11px; color: var(--ink-3); }
+.chip-a.warn { background: rgba(244,166,42,.10); color: var(--warn); } .chip-a.warn svg { color: var(--warn); }
+/* Health meter: four bars plus the count; the caption carries the meaning without color */
+.hm { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; margin-right: 6px; vertical-align: -1px; }
+.hm i { width: 3px; border-radius: 1px; background: var(--surface-5); }
+.hm i:nth-child(1) { height: 4px; } .hm i:nth-child(2) { height: 7px; } .hm i:nth-child(3) { height: 10px; } .hm i:nth-child(4) { height: 12px; }
+.hm.ok i.on { background: var(--ok); } .hm.mid i.on { background: var(--ink-2); } .hm.warn i.on { background: var(--warn); }
+/* Inspector */
+.si { background: var(--surface-1); border-radius: var(--r-panel); box-shadow: var(--rim), var(--lift-1); overflow: hidden; position: sticky; top: 0; }
+.si .top { padding: 16px 18px 0; display: flex; gap: 12px; align-items: center; }
+.si .top b { font: 650 16px/21px var(--ui); display: block; }
+.si .why { margin: 12px 18px 0; padding: 8px 10px; border-radius: var(--r-control); background: var(--surface-2); color: var(--ink-2); font-size: 12px; line-height: 17px; display: flex; gap: 8px; }
+.si .why svg { width: 14px; height: 14px; color: var(--accent-text); flex: none; margin-top: 1px; }
+.si dl { margin: 12px 18px 0; display: grid; grid-template-columns: 86px 1fr; gap: 7px 10px; font-size: 12.5px; line-height: 17px; }
+.si dt { color: var(--ink-3); font-weight: 500; } .si dd { margin: 0; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+.si dd small { color: var(--ink-3); font-size: 12px; }
+.si .sect { margin: 14px 18px 0; }
+.si .sect > .t-over { margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+.si .sect > .t-over svg { width: 12px; height: 12px; }
+.si .acc { display: flex; justify-content: space-between; align-items: center; height: 26px; font-size: 12.5px; }
+.si .rawbox { display: flex; gap: 6px; align-items: flex-start; padding: 8px 6px 8px 10px; border-radius: var(--r-control); background: var(--well); box-shadow: inset 0 1px 2px rgba(0,0,0,.45); font: 400 11px/15px var(--mono); color: var(--ink-2); word-break: break-all; }
+.si .rawbox .btn { flex: none; --h: 22px; width: 22px; border-radius: 6px; }
+.si .rawbox .btn svg { width: 13px; height: 13px; }
+.si .foot { margin-top: 16px; padding: 14px 18px 16px; background: var(--surface-2); display: flex; flex-direction: column; gap: 10px; }
+.si .foot .btn.primary { --h: 38px; justify-content: center; font-size: 14px; border-radius: 10px; }
+.si .foot .seg button { height: 24px; font-size: 12px; }
+.si .steps { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.si .steps div { display: flex; gap: 8px; align-items: center; color: var(--ink-3); }
+.si .steps div.done { color: var(--ink-2); } .si .steps div.now { color: var(--ink-1); font-weight: 600; }
+.si .steps svg { width: 14px; height: 14px; }
+.si .steps div.done svg { color: var(--ok); }
+/* State panels */
+.stp { background: var(--canvas); border-radius: var(--r-panel); padding: 16px; box-shadow: 0 0 0 1px rgba(255,255,255,.06); }
+.stp > h3 { margin: 0 0 12px; font: 600 11px/14px var(--display); font-stretch: 125%; text-transform: uppercase; color: var(--ink-3); }
+.stp .sc { grid-template-columns: 56px minmax(0,1fr) 68px 86px; }
+.stp .sc .acct, .stp .sc .go { display: none; }
+.st-empty { padding: 26px 20px 24px; border-radius: 12px; background: var(--surface-1); box-shadow: var(--rim); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; }
+.st-empty .ico { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-3); color: var(--ink-2); margin-bottom: 6px; box-shadow: var(--rim); }
+.st-empty .ico svg { width: 22px; height: 22px; }
+.st-empty .ico.err { background: rgba(255,95,95,.10); color: var(--err); }
+.st-empty b { font: 650 15px/20px var(--ui); } .st-empty p { margin: 0; color: var(--ink-2); max-width: 380px; font-size: 12.5px; line-height: 18px; }
+.st-empty .row { justify-content: center; margin-top: 8px; gap: 8px; }
+.sk-card { height: 62px; border-radius: 12px; background: var(--surface-1); box-shadow: var(--rim); display: grid; grid-template-columns: 56px 1fr 68px 86px; gap: 14px; align-items: center; padding: 9px 10px; }
+.sk-card + .sk-card { margin-top: 6px; }
+.sk-card .qp { background: var(--surface-2); box-shadow: none; position: relative; overflow: hidden; }
+.sk-card .qp::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.05) 50%, transparent 70%); animation: sheen 1.6s ease-in-out infinite; }
+/* Narrow: cards stack facts; the play dock floats */
+.st-narrow { width: 400px; }
+.st-narrow .sc { grid-template-columns: 48px minmax(0,1fr); gap: 10px; }
+.st-narrow .sc .qp { width: 48px; height: 40px; }
+.st-narrow .sc .raw, .st-narrow .sc .acct, .st-narrow .sc .go, .st-narrow .sc .num { display: none; }
+.st-narrow .sc .m .facts { display: flex; gap: 6px; align-items: center; color: var(--ink-3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.st-dock { margin-top: 10px; display: flex; gap: 10px; align-items: center; padding: 8px 8px 8px 10px; border-radius: 14px; background: var(--surface-3); box-shadow: var(--rim-strong), var(--lift-3); }
+.st-dock .qp { width: 44px; height: 36px; background: var(--surface-4); } .st-dock .qp b { font-size: 16px; }
+.st-dock .m { flex: 1; min-width: 0; } .st-dock .m b { font: 600 13px/17px var(--ui); display: block; } .st-dock .m span { color: var(--ink-3); font-size: 11.5px; }
+.hier { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 20px; }
+.hier .panel { padding: 14px 16px; } .hier .panel h3 { margin-bottom: 8px; }
+.hier ul { margin: 0; padding-left: 16px; color: var(--ink-2); font-size: 12.5px; line-height: 19px; }
+.hier li b { color: var(--ink-1); font-weight: 600; }
+.chg { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 13px; line-height: 20px; }
+.chg li { margin-bottom: 4px; } .chg b { color: var(--ink-1); font-weight: 600; }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; } }
 </style>
 </head>
@@ -393,7 +532,7 @@ section.sec { padding-top: 56px; }
 </header>
 
 <nav class="toc">
-  <a href="#principles">Principles</a><a href="#before-after">Before / after</a><a href="#color">Color &amp; light</a><a href="#type">Type</a><a href="#icons">Icons</a><a href="#controls">Controls</a><a href="#overlays">Menus &amp; toasts</a><a href="#lists">Lists</a><a href="#loading">Loading</a><a href="#motion">Motion</a><a href="#browse">Browse</a><a href="#detail">Detail</a><a href="#player">Player</a><a href="#tv">TV focus</a>
+  <a href="#principles">Principles</a><a href="#before-after">Before / after</a><a href="#color">Color &amp; light</a><a href="#type">Type</a><a href="#icons">Icons</a><a href="#controls">Controls</a><a href="#overlays">Menus &amp; toasts</a><a href="#lists">Lists</a><a href="#loading">Loading</a><a href="#motion">Motion</a><a href="#browse">Browse</a><a href="#detail">Detail</a><a href="#streams">Streams</a><a href="#player">Player</a><a href="#tv">TV focus</a>
 </nav>
 
 <!-- ───────────── Principles ───────────── -->
@@ -644,7 +783,7 @@ section.sec { padding-top: 56px; }
       <div class="seg" data-seg="kind2"><span class="thumb"></span><button aria-selected="true">Movies</button><button>Series</button></div>
       <label class="field search"><i data-icon="magnifying-glass"></i><input placeholder="Search movies and series"><span class="kbd">Ctrl K</span></label>
       <div class="end">
-        <button class="btn sm quiet"><i data-icon="sliders-horizontal"></i>Filters<span class="badge accent" style="height:16px;padding:0 5px">2</span></button>
+        <button class="btn sm quiet"><i data-icon="sliders-horizontal"></i>Filters</button>
         <button class="btn icon ghost" title="Transfers"><i data-icon="arrows-down-up"></i></button>
         <button class="btn icon ghost badge-dot" title="Notifications"><i data-icon="bell"></i></button>
         <button class="btn icon ghost" title="Settings"><i data-icon="gear-six"></i></button>
@@ -682,6 +821,118 @@ section.sec { padding-top: 56px; }
         <div class="row" style="justify-content:space-between"><div class="tabs" data-tabs><button aria-selected="true">Season 1</button><button>Season 2</button></div><span class="t-caption tab">3 of 8 watched</span></div>
         <div class="eps" id="eps"></div>
       </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── Streams ───────────── -->
+<section class="sec" id="streams">
+  <h2>Streams</h2>
+  <p class="lede">Choosing a stream is a comparison, not reading. Each stream is a card that answers, in order: <em>will it play soon</em> (in my account, healthy), <em>how good is it</em> (resolution, Dolby Vision or HDR, source, audio, language) and <em>what does it cost</em> (size, bitrate). One control row carries the choices people make every time; everything else sits under <b>Filters</b>. The raw release name stays, small and on one line, with the full name in the inspector. Click a card to select it, double-click or press Enter to play.</p>
+
+  <div class="hier">
+    <div class="panel"><h3>Decide on · always visible</h3><ul>
+      <li><b>In my account</b>: the release is already in a connected debrid account (presence, not a readiness claim)</li>
+      <li><b>Quality tier</b> plus <b>Dolby Vision / HDR</b> on the quality plate</li>
+      <li><b>Size</b>, with bitrate from the runtime we already know</li>
+      <li><b>Health</b>: seeders as a four-bar meter, the count and a word (Healthy, Few, None)</li>
+      <li><b>Audio</b> (Atmos 5.1) and <b>languages</b> when the name says so</li>
+      <li>Warnings: <b>Cam</b> copies, <b>Season pack</b></li></ul></div>
+    <div class="panel"><h3>Compare · quiet</h3><ul>
+      <li>Source (Remux, Blu-ray, WEB-DL) and codec in the card title</li>
+      <li>Release group and tracker in the inspector</li>
+      <li>Source service (Torrentio or Peerflix) under Filters, with counts</li>
+      <li>Codec, HDR, audio, language and size filters under Filters, shown as removable chips while on</li></ul></div>
+    <div class="panel"><h3>On demand · noise</h3><ul>
+      <li>Raw release name: one mono line on the card, full and copyable in the inspector</li>
+      <li>File name inside the torrent: "Show file" in the inspector</li>
+      <li>"These choices are remembered": a caption inside Filters, not on the page</li>
+      <li>Refresh: inside Filters, and as Retry on failures</li></ul></div>
+  </div>
+
+  <div class="window" id="st-main">
+    <div class="titlebar"><i></i><i></i><i></i><span>Kinema</span></div>
+    <div class="appbar" style="background:none;top:30px"><button class="btn icon ghost" style="background:rgba(255,255,255,.08)"><i data-icon="arrow-left" data-w="bold"></i></button></div>
+    <div class="st">
+      <div class="st-head">
+        <div class="st-poster"></div>
+        <div>
+          <div class="t-over" style="color:var(--accent-text)">Choose a stream</div>
+          <div class="st-title">North Harbor</div>
+          <div class="st-sub tab"><span class="badge on-art">S2 E2</span><b>The Signal</b><span class="dot"></span><span>52 min</span><span class="dot"></span><span>2024</span></div>
+        </div>
+      </div>
+      <div class="st-bar">
+        <div class="seg" data-seg="stq" aria-label="Quality"><span class="thumb"></span><button aria-selected="true">All <span class="n">59</span></button><button>4K <span class="n">14</span></button><button>1080p <span class="n">31</span></button><button>720p <span class="n">9</span></button><button>Other <span class="n">5</span></button></div>
+        <span class="tchip" id="st-acct" role="switch" aria-checked="false" title="Only releases already in a connected debrid account"><i data-icon="lightning" data-w="fill"></i>In my account <span class="n">3</span><span class="switch" aria-checked="false"></span></span>
+        <span class="sp"></span>
+        <button class="btn sm quiet"><i data-icon="arrows-down-up"></i><span style="color:var(--ink-3)">Sort</span> Suggested<i data-icon="caret-down" data-w="bold"></i></button>
+        <button class="btn sm quiet" id="st-filters-btn" aria-expanded="false"><i data-icon="sliders-horizontal"></i>Filters<i data-icon="caret-down" data-w="bold"></i></button>
+      </div>
+      <div class="st-adv" id="st-adv" hidden></div>
+      <div class="st-body">
+        <div>
+          <div class="st-sum"><span class="count tab">59 <span>streams · Torrentio</span></span></div>
+          <div class="st-group"><span class="t-over" style="color:var(--accent-text);display:inline-flex;gap:5px;align-items:center"><i data-icon="sparkle" data-w="fill"></i>Suggested</span><span class="st-reason">In your AllDebrid · 4K Dolby Vision · healthy</span></div>
+          <div id="st-top"></div>
+          <div class="st-group"><span class="t-over">All streams</span><span class="st-reason tab">58 · by suggestion</span></div>
+          <div id="st-list"></div>
+        </div>
+        <div class="si" id="st-insp"></div>
+      </div>
+    </div>
+  </div>
+  <div class="note">Pointer density, window frame 1240 px (≥ 1040 gets the inspector). The control row sticks to the top of the list while it scrolls; the header shrinks to one line. Click a card to move the selection, double-click to see preparation in the inspector, and open <b>Filters</b> for the advanced group.</div>
+
+  <div class="grid2" style="margin-top:20px">
+    <div class="stp"><h3>Ranked · opened from a remembered release</h3>
+      <div class="st-sum"><span class="count">Closest to what you watched</span><span class="st-reason">S2 E1 was NTb · 2160p WEB-DL</span></div>
+      <div class="st-group"><span class="t-over">Closest matches</span></div>
+      <div id="st-ranked"></div>
+      <div class="st-group"><span class="t-over">Other streams</span><span class="st-reason">Sort applies again here</span></div>
+      <div id="st-ranked-rest"></div>
+    </div>
+    <div class="stp"><h3>Loading · account check pending</h3>
+      <div class="st-sum"><span class="ring" style="--d:14px"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="3"/><path d="M12 2.5a9.5 9.5 0 0 1 9.5 9.5" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/></svg></span><span class="count">Searching Torrentio…</span></div>
+      <div class="sk-card"><div class="qp"></div><div class="col" style="gap:7px"><div class="skl" style="width:42%"></div><div class="skl" style="width:78%;height:8px"></div></div><div class="skl"></div><div class="skl"></div></div>
+      <div class="sk-card"><div class="qp"></div><div class="col" style="gap:7px"><div class="skl" style="width:36%"></div><div class="skl" style="width:70%;height:8px"></div></div><div class="skl"></div><div class="skl"></div></div>
+      <div class="sk-card"><div class="qp"></div><div class="col" style="gap:7px"><div class="skl" style="width:48%"></div><div class="skl" style="width:62%;height:8px"></div></div><div class="skl"></div><div class="skl"></div></div>
+      <div class="st-group" style="margin-top:14px"><span class="t-over">Then: results in, account still checking</span></div>
+      <div id="st-checking"></div>
+      <div class="note" style="margin-top:8px">Counts in the quality control fill in as results land. "In my account" is disabled with "Checking AllDebrid…" until presence is known; a service that fails shows "Unknown", never "not in your account".</div>
+    </div>
+    <div class="stp"><h3>Empty after filters</h3>
+      <div class="st-sum"><span class="count tab">0 <span>of 59 streams</span></span><span class="fchip rm">4K<i data-icon="x" data-w="bold"></i></span><span class="fchip rm">In my account<i data-icon="x" data-w="bold"></i></span><span class="fchip rm">AV1<i data-icon="x" data-w="bold"></i></span></div>
+      <div class="st-empty"><div class="ico"><i data-icon="sliders-horizontal"></i></div><b>No streams match these filters</b><p>59 streams were found, but none is 4K, AV1 and already in your account.</p>
+        <div class="row"><button class="btn sm">Clear filters</button><button class="btn sm ghost">Show all 59</button></div></div>
+      <h3 style="margin:18px 0 12px">Nothing found</h3>
+      <div class="st-empty"><div class="ico"><i data-icon="magnifying-glass"></i></div><b>Torrentio has no streams for S2 E2</b><p>Peerflix found 31. Your choice of service is remembered.</p>
+        <div class="row"><button class="btn sm primary">Search Peerflix · 31</button></div></div>
+    </div>
+    <div class="stp"><h3>Failure</h3>
+      <div class="st-empty"><div class="ico err"><i data-icon="warning-circle" data-w="fill"></i></div><b>Couldn’t load streams from Torrentio</b><p>The service didn’t answer within 20 seconds.</p>
+        <div class="row"><button class="btn sm primary"><i data-icon="arrow-clockwise" data-w="bold"></i>Retry</button><button class="btn sm">Try Peerflix</button></div></div>
+      <h3 style="margin:18px 0 12px">Preparing · inline in the inspector</h3>
+      <div class="si" style="position:relative" id="st-prep"></div>
+    </div>
+  </div>
+
+  <div class="grid2" style="margin-top:20px;grid-template-columns:auto 1fr;align-items:start">
+    <div class="stp st-narrow"><h3>Narrow · below 1040 px · play dock</h3>
+      <div id="st-narrow"></div>
+      <div class="st-dock"><div class="qp uhd"><b>4K</b></div><div class="m"><b>WEB-DL · HEVC</b><span class="tab">7.9 GB · 412 seeders</span></div><span class="badge ok"><i data-icon="lightning" data-w="fill"></i>AD</span><button class="btn primary sm"><i data-icon="play" data-w="fill"></i>Play</button></div>
+    </div>
+    <div class="panel">
+      <h3>Proposed changes to the Streams rules (for approval)</h3>
+      <ol class="chg">
+        <li><b>Cards, not a table.</b> One card per stream on <span class="mono">surface-1</span> with a rim, 6 px apart; hover raises a tone, selection is <span class="mono">surface-3</span> plus the lamp marker. The card title is parsed (source · codec), the raw name one mono line.</li>
+        <li><b>One primary row:</b> Quality (segmented, with counts), <b>In my account</b> (a switch chip with its count), Sort, Filters. Provider, text filter, refresh and the new facet filters move into <b>Filters</b>. Active facets show as removable chips by the count, so hidden filters never surprise.</li>
+        <li><b>Suggested.</b> A new pure policy in <span class="mono">kinema-core</span> picks one stream among the visible ones: in an account first, then healthy (≥ 10 seeders), then the best tier and source, then seeders. It never suggests a cam copy or a pack when an episode release exists, and it states its reasons. The new default sort is "Suggested" (Quality, Most seeders, Largest, Smallest stay). In a ranked list, "Closest matches" replaces Suggested and sort does not apply to it.</li>
+        <li><b>New parsed facts</b> (core, pure, tested): dynamic range names (Dolby Vision, HDR10+, HDR10, HLG), source labels, <b>Cam</b> (CAM, TS, TELESYNC, HDCAM), <b>season pack</b> (season marker without an episode), audio channels, and bitrate ≈ size ÷ runtime. One parser for display and matching instead of two.</li>
+        <li><b>New remembered facets:</b> dynamic range, codec, audio, size cap, hide packs. Language, the text filter and refresh stay per visit. The "remembered" note becomes a caption inside Filters.</li>
+        <li><b>Hover play.</b> Cards show a small play button on hover and selection (same as double-click). Single click still only selects; preparation stays inline in the inspector or dock.</li>
+        <li><b>Inspector</b> becomes facts, not tiles: a key-value list (Size, Health, Video, Audio, Languages, Group, Found on), account presence per service, the full raw name with Copy, then Play with / Play / Play from beginning.</li>
+      </ol>
     </div>
   </div>
 </section>
@@ -760,6 +1011,95 @@ function tv() {
 tv();
 document.getElementById("tvstage").addEventListener("keydown", e => { if (e.key==="ArrowRight") tvf=Math.min(6,tvf+1); else if (e.key==="ArrowLeft") tvf=Math.max(0,tvf-1); else return; e.preventDefault(); tv(); });
 document.getElementById("tvstage").addEventListener("click", e => e.currentTarget.focus());
+// Streams section: synthetic North Harbor S2 E2 (runtime 52 min).
+(() => {
+  const RUN = 52 * 60;
+  const S = [
+    {res:"4K",dr:"DV",drl:"Dolby Vision, HDR10",src:"WEB-DL",codec:"HEVC",audio:"Atmos 5.1",audiol:"Dolby Digital Plus Atmos 5.1",langs:[],size:7.9,seeds:412,acct:"AllDebrid",group:"NTb",tracker:"TorrentGalaxy",raw:"North.Harbor.S02E02.The.Signal.2160p.ATVP.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-NTb"},
+    {res:"1080p",src:"WEB-DL",codec:"AVC",audio:"Atmos 5.1",langs:[],size:3.6,seeds:1284,group:"NTb",tracker:"EZTV",raw:"North.Harbor.S02E02.The.Signal.1080p.ATVP.WEB-DL.DDP5.1.Atmos.H.264-NTb"},
+    {res:"4K",dr:"HDR10+",src:"WEB-DL",codec:"HEVC",audio:"5.1",langs:[],size:9.2,seeds:3,group:"GGEZ",tracker:"1337x",raw:"North.Harbor.S02E02.2160p.AMZN.WEB-DL.DDP5.1.HDR10Plus.H.265-GGEZ"},
+    {res:"1080p",src:"WEB-DL",codec:"AVC",audio:null,langs:[],size:2.4,seeds:688,group:"ETHEL",tracker:"EZTV",raw:"North.Harbor.S02E02.1080p.WEB.h264-ETHEL"},
+    {res:"4K",dr:"DV",src:"WEB-DL",codec:"HEVC",audio:"Atmos 5.1",langs:[],size:64.1,seeds:96,pack:true,acct:"AllDebrid",group:"FLUX",tracker:"TorrentGalaxy",raw:"North.Harbor.S02.2160p.ATVP.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX"},
+    {res:"1080p",src:"WEBRip",codec:"HEVC",audio:"AAC 5.1",langs:["IT","EN"],size:1.1,seeds:34,group:"Pahe",tracker:"ilCorSaRoNeRo",raw:"North.Harbor.S02E02.1080p.WEBRip.x265.10bit.AAC5.1.ITA.ENG-Pahe"},
+    {res:"720p",src:"WEB-DL",codec:"HEVC",audio:null,langs:[],size:0.4,seeds:210,group:"MiNX",tracker:"EZTV",raw:"North.Harbor.S02E02.720p.WEB.x265-MiNX"},
+    {res:"1080p",src:"Cam",codec:"AVC",audio:null,langs:[],size:1.4,seeds:0,cam:true,group:"",tracker:"1337x",raw:"North Harbor S02E02 HDCAM x264 [new source]"},
+  ];
+  const meter = n => { const lv = n>=200?4:n>=50?3:n>=10?2:n>=1?1:0; const cls = lv>=3?"ok":lv==2?"mid":"warn";
+    return `<span class="hm ${cls}">${[1,2,3,4].map(i=>`<i class="${i<=lv?'on':''}"></i>`).join("")}</span>`; };
+  const health = n => n>=50?["Healthy","ok"]:n>=10?["Fair",""]:n>=1?["Few seeders","warn"]:["No seeders","err"];
+  const rate = s => s.pack ? "season pack" : `≈ ${Math.round(s.size*8e3/RUN)} Mb/s`;
+  const plate = (s, lg) => `<div class="qp ${s.res==="4K"?"uhd":""} ${lg?"lg":""}"><b>${s.res}</b>${s.dr?`<small class="${s.dr==="DV"?"dv":""}">${s.dr}</small>`:""}</div>`;
+  const chips = s => [
+      s.cam ? `<span class="chip-a warn"><i data-icon="warning" data-w="fill"></i>Cam copy</span>` : "",
+      s.audio ? `<span class="chip-a"><i data-icon="speaker-high" data-w="fill"></i>${s.audio}</span>` : "",
+      s.langs.length ? `<span class="chip-a">${s.langs.join(" · ")}</span>` : "",
+      s.pack ? `<span class="chip-a"><i data-icon="squares-four"></i>Season pack</span>` : ""].join("");
+  const acct = (s, mode) => mode==="checking" ? `<span class="pending"><span class="ring" style="--d:12px"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="3"/><path d="M12 2.5a9.5 9.5 0 0 1 9.5 9.5" fill="none" stroke="var(--ink-2)" stroke-width="3" stroke-linecap="round"/></svg></span>Checking</span>`
+    : s.acct ? `<span class="badge ok"><i data-icon="lightning" data-w="fill"></i>${s.acct}</span>` : "";
+  const card = (s, i, o={}) => { const [hw, hc] = health(s.seeds); return `<div class="sc ${o.sel?"sel":""} ${s.cam?"dim":""}" data-i="${i}" tabindex="0" role="option" aria-selected="${!!o.sel}">
+    ${plate(s)}
+    <div class="m"><div class="h"><b>${s.src}<i> · ${s.codec}</i></b>${o.mark?`<span class="badge accent">${o.mark}</span>`:""}${chips(s)}</div>
+      <div class="raw" title="${s.raw}">${s.raw}</div>
+      ${o.narrow?`<div class="facts">${s.acct?`<span class="badge ok" style="height:16px"><i data-icon="lightning" data-w="fill"></i>AD</span>`:""}<span>${s.size} GB</span><span class="dot"></span><span>${rate(s)}</span><span class="dot"></span><span>${meter(s.seeds)}${s.seeds.toLocaleString("en")} · ${health(s.seeds)[0]}</span></div>`:""}</div>
+    <div class="acct">${acct(s, o.acct)}</div>
+    <div class="num"><b>${s.size} GB</b><span>${rate(s)}</span></div>
+    <div class="num"><b>${meter(s.seeds)}${s.seeds.toLocaleString("en")}</b><span class="${hc}">${hw}</span></div>
+    <span class="go" title="Play"><i data-icon="play" data-w="fill"></i></span></div>`; };
+  const prepFoot = `
+      <div class="row" style="justify-content:space-between"><span class="t-label">Preparing with AllDebrid</span><span class="t-caption tab">12 s</span></div>
+      <div class="bar ind"><i></i></div>
+      <div class="steps"><div class="done"><i data-icon="check-circle" data-w="fill"></i>Added to AllDebrid</div><div class="now"><i data-icon="clock-counter-clockwise"></i>Choosing the S2 E2 file</div><div><i data-icon="monitor-play"></i>Starting embedded mpv</div></div>
+      <button class="btn sm" style="align-self:flex-start">Cancel</button>`;
+  const inspector = (s, prep, brief) => brief ? `<div class="top">${plate(s, true)}<div><b>${s.src} · ${s.codec}</b><span class="t-caption">${s.size} GB · ${s.seeds} seeders · in your AllDebrid</span></div></div><div class="foot">${prepFoot}</div>` : `<div class="top">${plate(s, true)}<div><b>${s.src} · ${s.codec}</b><span class="t-caption">${[s.drl||s.dr, s.audio].filter(Boolean).join(" · ")||"No HDR or audio tags"}</span></div></div>
+    ${s===S[0]?`<div class="why"><i data-icon="sparkle" data-w="fill"></i><span>Suggested: already in your AllDebrid, 4K with Dolby Vision, 412 seeders.</span></div>`:""}
+    <dl><dt>Size</dt><dd>${s.size} GB <small>${rate(s)}</small></dd>
+      <dt>Health</dt><dd>${meter(s.seeds)}${s.seeds.toLocaleString("en")} seeders</dd>
+      <dt>Video</dt><dd>${s.res==="4K"?"2160p":s.res} · ${s.codec}${s.drl?` · ${s.drl}`:s.dr?` · ${s.dr}`:""}</dd>
+      <dt>Audio</dt><dd>${s.audiol||s.audio||"<small>Not in the name</small>"}</dd>
+      ${s.langs.length?`<dt>Languages</dt><dd>${s.langs.join(", ")}</dd>`:""}
+      ${s.group?`<dt>Group</dt><dd>${s.group}</dd>`:""}
+      <dt>Found on</dt><dd>Torrentio <small>· ${s.tracker}</small></dd></dl>
+    <div class="sect"><div class="t-over">Debrid accounts</div>
+      <div class="acc"><span>AllDebrid</span>${s.acct?`<span class="badge ok"><i data-icon="lightning" data-w="fill"></i>In your account</span>`:`<span class="t-caption">Not in your account</span>`}</div>
+      <div class="acc"><span>Real-Debrid</span><span class="t-caption">Not in your account</span></div></div>
+    <div class="sect"><div class="t-over">Release</div><div class="rawbox"><span style="flex:1">${s.raw}</span><button class="btn icon ghost" title="Copy name"><i data-icon="copy"></i></button></div>
+      <button class="btn sm ghost" style="margin-top:4px;padding:0 6px"><i data-icon="caret-down" data-w="bold"></i>Show file</button></div>
+    <div class="foot">${prep ? prepFoot : `
+      <div class="row" style="justify-content:space-between"><span class="t-caption">Play with</span><div class="seg" data-seg="stsvc"><span class="thumb"></span><button aria-selected="true">AllDebrid</button><button>Real-Debrid</button></div></div>
+      <button class="btn primary"><i data-icon="play" data-w="fill"></i>Resume · 18:42</button>
+      <div class="row" style="justify-content:space-between"><button class="btn sm ghost" style="padding:0 6px">Play from beginning</button><span class="t-caption">Opens in embedded mpv</span></div>`}</div>`;
+  const adv = `
+    <div class="g"><div class="t-over">Search on</div><div class="row"><div class="seg" data-seg="stsrc"><span class="thumb"></span><button aria-selected="true">Torrentio <span class="n">59</span></button><button>Peerflix <span class="n">31</span></button></div><button class="btn icon sm ghost" title="Refresh streams"><i data-icon="arrow-clockwise"></i></button></div></div>
+    <div class="g"><div class="t-over">Name</div><label class="field" style="height:28px"><i data-icon="magnifying-glass"></i><input placeholder="Group, tracker or any word"></label></div>
+    <div class="g"><div class="t-over">Size</div><div class="seg" data-seg="stsz"><span class="thumb"></span><button aria-selected="true">Any</button><button>≤ 2 GB</button><button>≤ 5 GB</button><button>≤ 15 GB</button></div></div>
+    <div class="g"><div class="t-over">Dynamic range</div><div class="row"><span class="fchip">Dolby Vision <span class="n">8</span></span><span class="fchip">HDR10 / 10+ <span class="n">11</span></span><span class="fchip">SDR <span class="n">40</span></span></div></div>
+    <div class="g"><div class="t-over">Video codec</div><div class="row"><span class="fchip">HEVC <span class="n">27</span></span><span class="fchip">AVC <span class="n">29</span></span><span class="fchip">AV1 <span class="n">3</span></span></div></div>
+    <div class="g"><div class="t-over">Audio · language</div><div class="row"><span class="fchip">Atmos <span class="n">12</span></span><span class="fchip">5.1+ <span class="n">33</span></span><span class="fchip">EN</span><span class="fchip">IT</span><span class="fchip">FR</span></div></div>
+    <div class="foot"><span class="lbl" style="font-size:12.5px"><span class="switch" role="switch" aria-checked="false"></span>Hide season packs when an episode release exists</span><span style="flex:1"></span><span class="t-caption">Quality, account, sort, service and these facets are remembered; the name filter is for this visit.</span><button class="btn sm ghost">Reset</button></div>`;
+  let sel = 0;
+  const main = () => {
+    document.getElementById("st-top").innerHTML = card(S[0], 0, {sel: sel===0});
+    document.getElementById("st-list").innerHTML = S.slice(1).map((s,k)=>card(s, k+1, {sel: sel===k+1})).join("");
+    document.getElementById("st-insp").innerHTML = inspector(S[sel], false);
+    paintIcons(document.getElementById("st-main"));
+    document.querySelectorAll("#st-main .seg").forEach(placeThumb);
+  };
+  window.__stMain = main;
+  document.getElementById("st-adv").innerHTML = adv;
+  document.getElementById("st-ranked").innerHTML = card(S[0], 0, {mark:"Best match", sel:true}) + card(S[1], 1, {mark:"Close match"});
+  document.getElementById("st-ranked-rest").innerHTML = card(S[3], 3);
+  document.getElementById("st-checking").innerHTML = card(S[0], 0, {acct:"checking"}).replace('class="acct"','class="acct" style="display:block"');
+  document.getElementById("st-prep").innerHTML = inspector(S[0], true, true);
+  document.getElementById("st-narrow").innerHTML = [0,1,3].map(i=>card(S[i], i, {narrow:true, sel:i===0})).join("");
+  document.getElementById("st-main").addEventListener("click", e => { const c = e.target.closest(".sc"); if (!c) return; sel = +c.dataset.i; main(); });
+  document.getElementById("st-main").addEventListener("dblclick", e => { const c = e.target.closest(".sc"); if (!c) return; document.getElementById("st-insp").innerHTML = inspector(S[+c.dataset.i], true); paintIcons(document.getElementById("st-insp")); });
+  document.getElementById("st-adv").addEventListener("click", e => { const c = e.target.closest(".fchip"); if (c) c.classList.toggle("on"); });
+  document.getElementById("st-filters-btn").addEventListener("click", e => { const a = document.getElementById("st-adv"); a.hidden = !a.hidden; e.currentTarget.setAttribute("aria-expanded", !a.hidden); a.querySelectorAll(".seg").forEach(placeThumb); });
+  // The board-wide switch handler flips the knob; mirror it on the chip afterwards.
+  document.getElementById("st-acct").addEventListener("click", e => { const t = e.currentTarget; setTimeout(() => { const on = t.querySelector(".switch").getAttribute("aria-checked")==="true"; t.setAttribute("aria-checked", on); t.classList.toggle("on", on); }); });
+  main();
+  if (location.hash === "#streams-open") document.getElementById("st-filters-btn").click();
+})();
 paintIcons(document);
 // Segmented controls with sliding thumb
 function placeThumb(seg) {
