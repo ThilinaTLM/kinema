@@ -8,9 +8,12 @@ Values in the code are authoritative: `crates/kinema-desktop/src/ui/theme/` and
 `ui/motion/` contain tests that pin the tables below. If you change a value,
 update the test and this page in the same change.
 
-Naming follows shadcn/ui, adapted for a desktop media app. **`primary`** is the
-brand orange, **`accent`** is the neutral hover/highlight fill, and
-**`selection`** is the brand-tinted selected fill. All sizes are logical px.
+The visual language is **Lamp**: cinematic surfaces lit like a screening room,
+with the compact precision of a native desktop tool. Surfaces separate by
+**tone and light**, never by outlines; the brand orange is the one **lamp**
+(`accent`). The direction board is
+[`docs/proposals/design-language/board.html`](../proposals/design-language/board.html).
+All sizes are logical px.
 
 ## Hard rules
 
@@ -23,20 +26,27 @@ most of them.
    `ui/{primitives,blocks,views,motion}`.
 2. **No GPUI shorthand sizing or color helpers** (`.p_2()`, `.gap_4()`,
    `.text_xs()`, `.rounded_md()`, `white()`, `black()`, …). Use
-   `.p(space::S8)`, `.rounded(radius::MD)`, `.text(TextSize::Sm)` and so on.
+   `.p(space::S8)`, `.rounded(radius::CONTROL)`, `.text(TextRole::Body)` and so on.
 3. **Animate only through `ui::motion` presets.** Only `ui/motion` may call
    `Animation::new`, `with_animation`, `with_spring` or `SpringConfig`.
 4. **Respect the layer order** (below). Primitives and blocks never import
    `crate::controllers` or `ui::views`. Primitive type names never use domain
    words (poster, stream, episode, watched, library).
 5. **Use semantic tokens, not lookalike values.** Pick the token for its
-   *meaning* (`muted_foreground` for metadata, `input` for an essential control
-   edge), even when another token has the same value today.
-6. **Never hand-pick interaction colors.** Derive hover and pressed states with
-   `Palette::hover/pressed/primary_hover/primary_pressed` or
+   *meaning* (`ink_2` for metadata, `surface_3` for a control at rest), even
+   when another token has the same value today.
+6. **Never hand-pick interaction colors.** Hover is one tone step up, pressed
+   two (`surface_4`, `surface_5`, or `Palette::hover/pressed` for other
+   fills); the lamp uses `accent_hi`/`accent_lo`. Animate them with
    `motion::interaction`.
 7. **Every interactive primitive meets the [accessibility checklist](#accessibility-checklist).**
-8. **Text over artwork always sits on a `scrim` or `chip_on_art` backing.**
+8. **Text over artwork always sits on a `scrim` or `art_chip` backing.**
+9. **No outlines on surfaces; separate by tone and light.** Cards, menus,
+   toasts, buttons, sheets and tooltips get no border. A raised thing is one
+   tone above its container, with a `lighting::rim` and at most one lift.
+   Lines remain only for separators (`separator`, inset from the edges), the
+   inner poster edge, and essential control states (a field's focus ring, an
+   invalid field).
 
 The single escape hatch is a same-line comment that gives the reason:
 
@@ -51,7 +61,7 @@ a token. Test code (`#[cfg(test)]` modules, `*tests.rs`, `fixtures.rs`) is exemp
 
 ```mermaid
 flowchart TD
-  T["ui/theme<br/>tokens: color, type, space, size, metrics, radius,<br/>elevation, opacity, layout, motion values"] --> M["ui/motion<br/>presets, AnimateExt, Presence, Tween, springs"]
+  T["ui/theme<br/>tokens: color, lighting, type, icon, space, size,<br/>metrics, radius, opacity, layout, motion values"] --> M["ui/motion<br/>presets, AnimateExt, Presence, Tween, springs"]
   T --> P
   M --> P["ui/primitives<br/>generic, accessible, animated"]
   P --> B["ui/blocks<br/>media/app compositions"]
@@ -89,101 +99,163 @@ flowchart TD
 
 ### Color: `theme::color::Palette`
 
-`Palette` is a flat struct of semantic tokens, read with `theme::palette(cx)`.
-It has two modes: `Palette::dark()` and `Palette::light()`. `Palette::cinema()`
-is used by the player window and is always dark.
+`Palette` is a flat struct of color roles, read with `theme::palette(cx)`. It
+has two modes: `Palette::dark()` (primary) and `Palette::light()`.
+`Palette::cinema()` is used by the player window and is always dark.
+
+**A control is always one tone above its container**: a `surface_3` button on a
+`surface_1` panel, a `surface_5` button in a `surface_3` menu. Hover is one step
+up, pressed two.
 
 | Group | Token | Dark | Light | Use for |
 | --- | --- | --- | --- | --- |
-| Surfaces | `background` | `#0B0C0E` | `#F3F3F5` | Window canvas, grid, detail body |
-| | `surface` | `#131418` | `#FFFFFF` | Toolbar, sidebar, action column |
-| | `card` | `#1B1D22` | `#FFFFFF` | Raised cards and posters |
-| | `popover` | `#202228` | `#FFFFFF` | Opaque menu, popover and sheet surface |
-| | `muted` | `#1B1D22` | `#E4E5EA` | Placeholder and skeleton fill |
-| Text | `foreground` | `#F2F3F5` | `#111215` | Titles, body |
-| | `muted_foreground` | `#B3B8C1` | `#4B505A` | Facts, metadata |
-| | `subtle_foreground` | `#8C929D` | `#5E646F` | Hints, captions, disabled ink |
-| | `primary_text` | `#FF9B72` | `#A83B12` | Links, selected labels |
-| Actions | `primary` | `#FF7A45` | `#B54118` | Brand action fill (scarce: one primary action per context) |
-| | `primary_foreground` | `#21130D` | `#FFFFFF` | Ink on `primary` and its states |
-| | `secondary` | `#24272D` | `#EAEAEE` | Neutral control fill at rest |
-| | `accent` | `#2D3037` | `#E1E2E7` | Neutral hover/highlight fill |
-| | `selection` | `#FF7A45` @ 16 % | `#B54118` @ 10 % | Brand-tinted selected fill |
-| Lines | `border` | white @ 8 % | `#111215` @ 10 % | Decorative structural edge |
-| | `input` | `#646A75` | `#868C97` | Essential control boundary (≥ 3:1) |
-| | `ring` | `#FF9B72` | `#B54118` | Focus ring; never derived from artwork |
-| Status | `success` | `#46C98A` | `#1B7045` | Ready, cached, serving |
-| | `warning` | `#F2A33A` | `#9A5400` | Quota, stale, partial |
-| | `destructive` | `#FF6B6B` | `#B32626` | Failures, danger |
-| Effects | `shadow` | black @ 32 % | `#111215` @ 14 % | Soft shadows (through `elevation` only) |
-| | `overlay` | black @ 60 % | `#0B0C0E` @ 40 % | Modal and backdrop dimming; does not guarantee text contrast |
-| Media | `scrim` | `#0B0C0E` @ 92 % | same | Text-bearing scrim over artwork |
-| | `chip_on_art` | `#0B0C0E` @ 80 % | same | Chip backing over artwork |
-| | `poster_edge` | white @ 6 % | black @ 8 % | 1 px inner poster edge |
+| Surfaces | `canvas` | `#07080A` | `#F1F1F4` | Window canvas, grid, detail body |
+| | `surface_1` | `#0E0F12` | `#F8F8FA` | Panels on the canvas: header groups, sidebars, list panels |
+| | `surface_2` | `#14151A` | `#FFFFFF` | Raised: cards, rows, poster placeholders |
+| | `surface_3` | `#1B1C22` | `#EAEBEF` | Controls at rest, menus, toasts, skeletons |
+| | `surface_4` | `#24262D` | `#E1E2E7` | Hover; controls inside a `surface_3` panel |
+| | `surface_5` | `#2E3038` | `#D6D8DE` | Pressed; the active thumb; controls in menus |
+| | `well` / `well_hover` | black @ 38 % / 28 % | `#0B0C0E` @ 6 % / 4 % | Sunken inputs and tracks, over the parent tone |
+| Ink | `ink_1` | `#F3F3F5` | `#121317` | Titles, body, icons at rest on controls |
+| | `ink_2` | `#A9ACB4` | `#464B55` | Facts, body copy, idle icons |
+| | `ink_3` | `#81848D` | `#5A5F6A` | Captions, hints, placeholders |
+| | `ink_4` | `#4A4D55` | `#9A9EA7` | Disabled ink, decorative marks (no contrast guarantee) |
+| The lamp | `accent` | `#FF7A45` | same | Primary action fill, progress, selection marker (scarce: one primary action per context) |
+| | `accent_hi` / `accent_lo` | `#FF915F` / `#E8642F` | same | Hovered / pressed `accent` |
+| | `accent_ink` | `#1C0D06` | same | Ink on `accent` and its states |
+| | `accent_text` | `#FF9B72` | `#9A3A0C` | Orange text and links; the focus halo |
+| | `accent_glow` | `#FF7A45` @ 42 % | @ 35 % | Glow around lit things |
+| | `accent_wash` | `#FF7A45` @ 12 % | @ 14 % | Selected fill |
+| Status | `ok` | `#3ED08A` | `#116640` | Ready, cached, serving |
+| | `warn` | `#F4A62A` | `#8A4C00` | Quota, stale, partial |
+| | `err` | `#FF5F5F` | `#AE2626` | Failures, danger |
+| | `info` | `#8EA6FF` | `#3651C4` | Neutral notices |
+| | `ok_wash` … `info_wash` | ink @ 10 % | same | Badge, alert and toast-icon fills |
+| Light | `rim` / `rim_strong` | white @ 5.5 % / 10 % | white @ 70 % / 90 % | Key-light rims (`theme::lighting` only) |
+| | `shadow` | black | `#121317` @ 35 % | Base of the lifts; its alpha scales each layer |
+| | `separator` | white @ 6 % | `#121317` @ 10 % | Separators inside menus and lists, inset from the edges |
+| Over art | `backdrop` | black @ 60 % | `#07080A` @ 40 % | Modal dimming; no text-contrast guarantee |
+| | `scrim` | `#07080A` @ 92 % | same | Text-bearing scrim over artwork |
+| | `art_chip` | `#07080A` @ 72 % | same | Chip backing over artwork |
+| | `poster_edge` / `poster_edge_hover` | white @ 5 % / 22 % | black @ 8 % / 22 % | Inner poster edge; it brightens on hover |
 | | `rating` | `#F5C451` | `#8A5D00` | Star glyph and score |
-| | `rating_on_art` | `#F5C451` | `#F5C451` | Rating ink on a dark chip over artwork |
-| Brand | `brand_wash` | violet h 274° s 40 % l 46 % | same | Second hue of the Browse brand wash (the first is `primary`) |
+| | `rating_on_art` | `#F5C451` | same | Rating on an `art_chip` |
+| Brand | `brand_wash` | violet h 274° s 40 % l 46 % | same | Second hue of the Browse ambient light (the first is `accent`) |
 
-`theme::transparent(color)` returns the same hue at zero alpha. Use it for
-gradient endpoints so fades do not pass through grey.
+`ink_3` is the board's `#70737C` lifted to `#81848D`, so captions keep 4.5:1
+on every resting surface. `theme::transparent(color)` returns the same hue at
+zero alpha; use it for gradient endpoints so fades do not pass through grey.
 
-**Derived states.** Hover and pressed colors are not stored. They are mixed in
-sRGB with levels from `theme::opacity`:
+**Derived states.** `palette.hover(base)` and `palette.pressed(base)` mix a
+fill toward `ink_1` by `HOVER_MIX` 0.045 and `PRESSED_MIX` 0.09: one and two
+tone steps (`surface_3` lands on `surface_4` and `surface_5`).
+`palette.glass()` returns the floating-header material as `(surface_3 @ GLASS,
+surface_4 @ GLASS, rim_strong)`.
 
-| Method | Mix | Level |
-| --- | --- | --- |
-| `palette.hover(base)` | `base` → `foreground` | `HOVER_MIX` 0.05 |
-| `palette.pressed(base)` | `base` → `foreground` | `PRESSED_MIX` 0.10 |
-| `palette.primary_hover()` | `primary` → `foreground` | `PRIMARY_HOVER_MIX` 0.15 |
-| `palette.primary_pressed()` | `primary` → black | `PRIMARY_PRESSED_MIX` 0.20 |
+**Contrast guarantees.** Unit tests in `color.rs` enforce these in both modes,
+and for every artwork-tinted palette. New text-bearing tokens must be added to
+the tests.
 
-`palette.glass()` returns the translucent header material as `(fill, hover fill,
-edge)`.
-
-**Contrast guarantees.** Unit tests in `color.rs` enforce these in both modes.
-New text-bearing tokens must be added to the tests.
-
-- `foreground`, `muted_foreground` and `primary_text` reach 4.5:1 on
-  `background`, `surface`, `card`, `popover` and `muted`.
-- `success`, `warning` and `destructive` reach 4.5:1 on those surfaces. This
-  holds for artwork-tinted palettes and on a 10 % status wash.
-- `primary_foreground` reaches 4.5:1 on `primary` and on its hover and pressed
-  states.
-- `input` is the essential control boundary (≥ 3:1). `border` is decorative only
-  and must never be the only thing that shows a control's edge.
-- Every hex value is pinned by `dark_hex_values_match_the_token_table` and its
-  Light counterpart.
+- `ink_1` reaches 7:1, and `ink_2` and `accent_text` 4.5:1, on every surface
+  (`canvas` to `surface_5`).
+- `ink_3` and the status inks (`ok`, `warn`, `err`, `info`) reach 4.5:1 on the
+  resting surfaces (`canvas` to `surface_3`) and on their own wash there;
+  `accent_text` does on `accent_wash`.
+- `accent_ink` reaches 4.5:1 on `accent`, `accent_hi` and `accent_lo`.
+- The focus halo (`accent_text`) reaches 3:1 on every surface.
+- `ink_4` is for disabled and decorative marks only.
+- Every hex value is pinned by `dark_hex_values_match_the_board` and
+  `light_hex_values_are_pinned`.
 
 **Artwork tinting.** `palette.tinted(Option<ArtworkPalette>, Mode)` washes the
-four surfaces with the artwork's primary color, using clamped lightness. It sets
-`selection` from the artwork's secondary color. **Brand stays brand:**
-`primary*`, `primary_text` and `ring` are never recolored from artwork. `None`
-returns the palette unchanged.
+six surfaces with the artwork's primary color, then restores each surface's
+relative luminance in linear light. Hue and saturation move; the tone ladder
+and every contrast ratio stay exact. **Brand stays brand:** ink, the lamp and
+status colors are never recolored. `None` returns the palette unchanged.
+
+### Light: `theme::lighting`
+
+Depth is light, not lines. Every function returns `Vec<BoxShadow>` for
+`Styled::shadow`; combine layers with `lighting::stack([..])`.
+
+| Fn | Layers | Use |
+| --- | --- | --- |
+| `rim(p)` | inset 0 1 0 `rim` | Key light on raised surfaces: rows, cards, controls, panels |
+| `rim_strong(p)` | inset 0 1 0 `rim_strong` | Floating surfaces: menus, toasts, the segmented thumb |
+| `rim_accent()` | inset 0 1 0 white @ 28 % | The primary (lamp) fill |
+| `lift_1(p)` | 0 1 2 @ 40 % + 0 4 12 @ 28 % | Raised at rest: posters, cards |
+| `lift_2(p)` | 0 2 6 @ 45 % + 0 16 36 @ 45 % | Hover, tooltips |
+| `lift_3(p)` | 0 4 10 @ 50 % + 0 28 64 @ 60 % | Floating: menus, popovers, toasts, sheets |
+| `halo(p)` | 2 px `accent_text` ring + 18 px `accent_glow` bloom, both outside | Focus on opaque hosts; never moves layout |
+| `glow(color)` | 0 6 22 −4 | The primary button on hover, lamp markers |
+
+Lift alphas are multiplied by `palette.shadow`'s alpha (lighter in Light
+mode). Inset shadows render inside the bounds and follow the corner radius
+(checked in the `tokens` lab scene). GPUI paints an outer shadow as a filled
+shape under its element, so `halo` and the lifts need an opaque host; a
+transparent host shows the fill through.
 
 ### Typography: `theme::typography`
 
-Families: `UI_FAMILY` Inter and `MONO_FAMILY` JetBrains Mono (both bundled).
+Families (bundled static instances; GPUI ignores variable axes):
+`UI_FAMILY` **Mona Sans** (400/500/600/700), `DISPLAY_FAMILY` **Archivo
+Condensed** (800, Heavy 850), `WIDE_FAMILY` **Archivo Expanded** (650) and
+`MONO_FAMILY` **JetBrains Mono** (400/500). GPUI has no letter-spacing, so the
+expanded width stands in for tracking, and no text-transform, so capital roles
+pass their text through `typography::caps(..)`.
 
-| `TextSize` | px / line | Typical use |
-| --- | --- | --- |
-| `Xs` | 11 / 14 | Captions, chips, counters |
-| `Sm` | 12 / 16 | Facts, metadata, shortcuts; mono file names |
-| `Base` | 13 / 18 | Body, button labels; `Semibold` for row titles |
-| `Md` | 14 / 21 | Prose, synopsis |
-| `Lg` | 15 / 20 | Headings, card hover title |
-| `Xl` | 18 / 24 | Titles, sheet titles |
-| `Xxl` | 30 / 36 | Display, detail title (`Bold`) |
+| `TextRole` | Family · weight | px / line | Use |
+| --- | --- | --- | --- |
+| `Hero` | Display 850, caps | 64 / 60 | The title over a hero backdrop |
+| `Display` | Display 800 | 40 / 42 | Page and detail titles |
+| `Headline` | UI 700 | 22 / 28 | Section headlines, sheet and dialog titles |
+| `Title` | UI 600 | 15 / 20 | Card, row and group titles |
+| `BodyLg` | UI 400 | 15 / 23 | Synopsis and long prose (`ink_2`) |
+| `Body` | UI 400 | 13 / 19 | The default reading size (`ink_2`) |
+| `BodySm` | UI 400 | 12 / 16 | Dense meta lines, field hints |
+| `Label` | UI 500 | 12 / 16 | Buttons, field labels, chips |
+| `Caption` | UI 500 | 11 / 14 | Captions and facts (`ink_3`) |
+| `Overline` | Wide 650, caps | 10.5 / 13 | Overlines, quality badges (`ink_3`) |
+| `Mono` | Mono 400 | 12 / 16 | Paths, file names, codes |
 
-`Weight`: `Regular` 400, `Medium` 500, `Semibold` 600, `Bold` 700.
+`Weight` (`Regular`, `Medium`, `Semibold`, `Bold`) overrides a UI role's
+weight.
 
-`TypeExt` is implemented for any `Styled` element. `.text(TextSize)` sets the
-size, line height and family, and **resets the weight to Regular**, so call
-`.weight(..)`, `.mono()` and `.tabular()` **after** it.
+`TypeExt` is implemented for any `Styled` element. `.text(role)` sets family,
+size, line height and **the role's weight**, so call `.weight(..)`, `.mono()`
+and `.tabular()` **after** it. `.text_at(role, &metrics)` applies the
+density's `type_step` (TV: each step grows size and line height by a quarter,
+rounded); use it in components that already read `theme::metrics(cx)`.
+`Metrics::text(role)` returns the resolved `TypeSpec`.
 
-- Use `.tabular()` for every numeric fact (sizes, durations, counts).
+- Use `.tabular()` for every numeric fact (sizes, durations, counts). Every
+  bundled face has `tnum`.
 - `.clamp_lines(n)` wraps and ends with an ellipsis.
-- Use uppercase only for `SERIES` and quality chips.
+- Capitals only for `Hero`, `Overline`, `SERIES` and quality badges.
 - Never shrink text to fit. Wrap it, truncate it with a tooltip, or scroll.
+- The faces have no ★ (U+2605): draw ratings with the `star` icon.
+- CJK and emoji come from the system fallback (unqualified per OS).
+
+### Icons: `primitives::Icon`, `theme::icon`
+
+Kinema's Phosphor-based set (MIT) in `assets/icons-lamp`: one 256 grid,
+filled geometry (each file renders as one alpha mask), every glyph in Light,
+Regular, Bold, Fill and two duotone layers. `IconName` has one variant per
+glyph.
+
+- **Size:** `Icon::size(..)` takes an `IconSize` (`Xs` 12, `Sm` 16, `Md` 20,
+  `Lg` 24, `Xl` 32) or a metric; the default is `Metrics::icon`.
+- **Weight** follows size and density unless `.weight(..)` sets it
+  (`IconWeight::for_size`): pointer 16 Regular, touch 20 Regular, TV 24 Bold;
+  13 px and smaller Bold; 32 px and larger Light.
+- **Style** (`IconStyle`): `Outline` by default; `Fill` for "on" states
+  (saved, rated, the playing tab; `Button` fills its icon when toggled on,
+  `Icon::filled(on)`) and the transport glyphs (play, pause, skip, stop),
+  which default to it; `Duotone` for empty states only, drawn as the back
+  layer at `opacity::DUOTONE` under the outline. Line glyphs (arrows, carets,
+  check, close, plus, minus, more, menu, fullscreen) fill as a boxed tile, so
+  `IconName::fills_when_on` keeps them outlined.
+- The default color is `ink_2`.
 
 ### Space and size
 
@@ -221,51 +293,42 @@ caller may override store `Option<Pixels>` and resolve `None` at render
 | `row` / `row_tall` | 32 / 56 | 48 / 72 | 56 / 80 | Menu and list rows; two-line rows |
 | `chip` | 20 | 24 | 24 | Chips and badges (not targets) |
 | `icon` / `icon_sm` | 16 / 14 | 20 / 16 | 24 / 20 | Glyphs |
+| `icon_weight` | Regular | Regular | Bold | Default glyph weight |
 | `icon_target` | 28 | 48 | 48 | Icon-only buttons and cells |
 | `min_target` | 24 | 48 | 48 | Smallest hit target |
 | `page_inset` (x / y) | 20 / 20 | 20 / 20 | 48 / 27 | Page sides / top and bottom; TV is the overscan-safe area |
 | `toolbar_top()` = inset y; `toolbar_height()` = top + control Md; `page_top()` = height + inset y | 20, 52, 72 | 20, 68, 88 | 27, 83, 110 | Floating header |
 | `focus_ring` | 2 | 2 | 3 | Ring width |
-| `type_step` | 0 | 0 | 1 | `TextSize` steps added on TV |
+| `type_step` | 0 | 0 | 1 | Type steps on TV (`text_at`) |
 
 - `ControlSize` is the height step of sizable controls (`Sm`, `Md`). Add a
   variant only when a component needs one.
 - Touch `Sm` equals `Md` until hit areas can exceed the visual control.
 - Rings drawn outside a host (`Button`, `Segmented`, `Switch`, `TextInput`) sit
   `space::S2 + focus_ring` out, so they stay layout-neutral at every density.
-- **The type step is not applied yet.** `TypeExt::text` has no context;
-  `Metrics::text(TextSize)` (`TextSize::stepped`) resolves it and will be used
-  when TV layouts ship.
+- **The type step applies through `text_at`.** `TypeExt::text` has no
+  context and uses the base step; components move to
+  `.text_at(role, &metrics)` as their TV layouts ship.
 - Size classes (window width and height) are a separate axis and own page
   margins and structure; density owns targets.
 - `Metrics::pointer()` is pinned by a test to the values above.
 
 ### Radius
 
-- `theme::radius`: the base `RADIUS` is 8.
+`theme::radius`. A nested corner is its container's radius minus the padding
+between them (a 12 px menu with 5 px padding has 7 px rows).
 
 | Constant | px | Use |
 | --- | --- | --- |
-| `SM` | 4 | Chips, badges |
-| `MD` | 6 | Controls, inputs, menu items, list-row hover |
-| `LG` | 8 | Cards, posters |
-| `XL` | 12 | Sheets, popovers, menus |
-| `FULL` | 9999 | Pills and circles (instead of `rounded_full()`) |
+| `CHIP` | 5 | Badges, chips, checkboxes, keycaps |
+| `CONTROL` | 8 | Buttons, fields, segmented items, list and menu rows |
+| `POSTER` | 10 | Posters, stills, artwork cards |
+| `POPOVER` | 12 | Menus, popovers, toasts |
+| `PANEL` | 14 | Panels and grouped lists on the canvas |
+| `SHEET` | 20 | Modal sheets |
+| `PILL` | 9999 | Pills and circles (instead of `rounded_full()`) |
 
 Focus rings follow their host's radius.
-
-### Elevation: `theme::elevation`
-
-`sm`, `md`, `lg` and `xl` are functions of `&Palette` that return `Vec<BoxShadow>`.
-They all have zero spread and use `palette.shadow`. **Separate layers by tone
-first, and add a shadow only to raised things.**
-
-| Fn | Offset / blur | Use |
-| --- | --- | --- |
-| `sm` | 0/2 · 8 | Raised surface at rest |
-| `md` | 0/4 · 14 | Card hover |
-| `lg` | 0/6 · 20 | Menus, popovers |
-| `xl` | 0/12 · 36 | Sheets |
 
 ### Opacity: `theme::opacity`
 
@@ -273,8 +336,9 @@ These are named alpha and mix levels in `0..=1`. Each one is documented in
 `opacity.rs`. **Snap to an existing level** if the value you need is within a
 step of it, and add a new one only for a new meaning. The groups are:
 
-- **State mixes:** `HOVER_MIX`, `PRESSED_MIX`, `PRIMARY_HOVER_MIX`, `PRIMARY_PRESSED_MIX`.
-- **Surfaces:** `GLASS`, `OVERLAY_HOVER`, `CARD_TRANSLUCENT`, `SELECTED_HOVER`, `BADGE_WASH`.
+- **State mixes:** `HOVER_MIX`, `PRESSED_MIX`.
+- **Surfaces:** `GLASS`, `OVERLAY_HOVER`, `CARD_TRANSLUCENT`, `SELECTED_HOVER`,
+  `STATUS_WASH` (the `*_wash` roles), `DUOTONE` (icon back layer).
 - **Edges:** `ALERT_EDGE`, `SELECTED_EDGE(_STRONG)`, `EDGE_HOVER_GAIN`,
   `SELECTION_HOVER_GAIN`, `DESTRUCTIVE_EDGE`, `TRACK`.
 - **Ink:** `INK_SOFT`, `INK_THUMB`, `INK_FAINT`, `INK_REFRESH`,
@@ -328,12 +392,24 @@ scene shows the window class and panes of fixed widths.
 
 ### Motion values: `theme::motion`
 
+**Springs are the motion tokens.** `Spring { response, damping_ratio }`
+becomes a GPUI spring with `k = (2π/response)²` and `c = 4πζ/response` (unit
+mass), so a retarget keeps its velocity. No preset is linear.
+
+| `Spring` | Response | ζ | Settles (0.004) | Use |
+| --- | --- | --- | --- | --- |
+| `SNAP` | 70 ms | 1 | ≈ 85 ms | Fills, press feedback, exits |
+| `QUICK` | 120 ms | 0.9 | ≈ 120 ms | Popovers, menus, tooltips, hover light |
+| `SMOOTH` | 220 ms | 1 | ≈ 270 ms | Sheets, columns, pages, crossfades, wheel glides |
+| `LIVELY` | 180 ms | 0.75 | ≈ 220 ms | Segmented thumb, switch knob (light bounce) |
+
 | Group | Values |
 | --- | --- |
-| `duration` | `FAST` 90 ms, `NORMAL` 180 ms, `SLOW` 280 ms |
-| `Ease` | `Linear`; `Out` (cubic, no overshoot); `InOut` (cubic, emphasized) |
-| `delay` | `STAGGER` 30 ms (per successive row), `INTENT` 60 ms (hover intent) |
-| `distance` | `SM` 4, `MD` 8, `LG` 12 px |
+| `tolerance` | `EFFECT` 0.004 (opacity, color, 0..1 progress), `SPATIAL_PX` 0.25 px |
+| `entry` | `FROM` 0.3: entries are visible from their first frame |
+| `reduced` | `MAX_FADE` 100 ms: the longest crossfade reduced motion keeps |
+| `delay` | `STAGGER` 20 ms per group, at most `STAGGER_GROUPS` 2 |
+| `distance` | `SM` 4, `ENTRY` 6 (starts about 4 px low from `entry::FROM`), `MD` 8, `LG` 12 px |
 
 `theme::motion::timing` holds **interaction timings**. These are not animations,
 and reduced motion does not affect them. They include `TOOLTIP_DELAY` 500 ms,
@@ -348,27 +424,33 @@ belongs here.
 
 ### Presets: `ui::motion::transition`
 
-A preset is `Transition { duration, ease, delay, effect }`, where `Effect` is one
-of `None` (the caller drives the visual), `Fade`, `Rise(d)`, `Slide(axis, d)` or
-`Lift(d)`. **Every animation uses one of these presets.**
+A preset is `Transition { spring, delay, effect, from, reduced }`. `Effect` is
+one of `None` (the caller drives the visual), `Fade`, `Rise(d)` or
+`Slide(axis, d)`; nothing lifts. `from` is where an entry starts (0.3, so the
+first frame is visible). `reduced` says what reduced motion keeps.
+**Every animation uses one of these presets.**
 
-| Preset | Duration · ease · delay | Effect | Use |
-| --- | --- | --- | --- |
-| `FEEDBACK` | FAST · Linear | None | Hover/pressed fills, toggles |
-| `HOVER` | NORMAL · Out | Lift(SM) | State layers, card lift |
-| `DISCLOSE` | NORMAL · Out | Fade | Disclosure panels, artwork fade-in |
-| `POPUP_IN` / `POPUP_OUT` | NORMAL / FAST · Out | Rise(SM) | Popover, menu, tooltip |
-| `CONTENT` | NORMAL · Out · STAGGER | Rise(MD) | Detail content landing after navigation |
-| `COLUMN` | NORMAL · Out | Slide(X, LG) | Episodes ⇄ Streams, carousel paging |
-| `CROSSFADE` | SLOW · Out | Fade | Backdrop changes, placeholder → content |
-| `SHEET` | SLOW · Out | Rise(LG) | Modal sheet and scrim |
-| `FLIGHT` | SLOW · InOut | None | Shared poster flight (geometry driven by the caller) |
-| `CARD_OVERLAY` / `_OUT` | SLOW · Out · INTENT / NORMAL · Out | Rise(MD) | Poster-card scrim and rows |
-| `WHEEL` | NORMAL · Out | None | One mouse-wheel notch gliding to its destination |
+| Preset | Spring · delay | Effect · from | Reduced | Use |
+| --- | --- | --- | --- | --- |
+| `FEEDBACK` | SNAP | None | Fade | Hover/pressed fills, press |
+| `HOVER` | QUICK | None | Fade | Hover light: card edges, sheens, lifts (nothing moves) |
+| `DISCLOSE` | SMOOTH | Fade | Fade | Disclosure panels, artwork fade-in |
+| `POPUP_IN` / `POPUP_OUT` | QUICK / SNAP | Rise(ENTRY) · 0.3 / Rise(SM) | Fade | Popover, menu, tooltip |
+| `CONTENT` | SMOOTH · STAGGER | Rise(MD) · 0.3 | Fade | Detail content landing after navigation |
+| `COLUMN` | SMOOTH | Slide(X, LG) | Instant | Episodes ⇄ Streams, carousel paging |
+| `CROSSFADE` | SMOOTH | Fade | Fade | Backdrop changes, placeholder → content |
+| `SHEET` | SMOOTH | Rise(LG) · 0.3 | Fade | Modal sheet and scrim |
+| `FLIGHT` | SMOOTH | None | Instant | Shared poster flight (geometry driven by the caller) |
+| `CARD_OVERLAY` / `_OUT` | QUICK / SNAP | Rise(SM) · 0.3 / Fade | Fade | Poster-card scrim and facts |
+| `TOGGLE` | LIVELY | None | Instant | Segmented thumb, switch knob |
+| `WHEEL` | SMOOTH | None | Instant | Mouse-wheel glides (keep velocity across notches) |
 
-Under reduced motion, `motion::resolve(preset, cx)` returns zero duration and
-zero delay. A test enumerates every preset to check this, so **add every new
-preset to the test's `ALL` list.**
+**Reduced motion keeps crossfades of 100 ms or less and drops movement and
+loops.** `motion::resolve(preset, cx)` turns a `Fade` preset into a `SNAP`
+crossfade (≈ 85 ms) without travel, and an `Instant` one into zero duration.
+Loops render their static frame. A test enumerates every preset to check
+this, so **add every new preset to `transition::ALL`** (the motion lab scene
+lists it too).
 
 ### Runtime: `ui::motion`
 
@@ -377,23 +459,32 @@ preset to the test's `ALL` list.**
 - **`AnimateExt`** on elements: `.animate_enter`, `.animate_exit`,
   `.animate_with(id, preset, cx, |el, t| ..)` for custom properties,
   `.animate_stable` (keeps element identity across states) and `.animate_loop`
-  (pulses and sweeps; static under reduced motion). The result can no longer be
-  styled, so apply styles first.
+  (sheens and sweeps, phase-locked with `repeat_synced`; static under reduced
+  motion). The result can no longer be styled, so apply styles first.
+- **Animate in leaf views.** Every animation frame re-renders the view that
+  requested it and its ancestors; keep the animated part in a small view and
+  use one loading animation per region, not one per card.
 - **`Presence`** is the one open → closing → closed lifecycle for Popover, Menu,
   Sheet and Tooltip. Its exit timer is keyed by generation, so reopening during
   an exit cancels the stale close. Hosts keep the overlay mounted while
   `is_visible()`.
-- **`interaction`**: `state_fill` (an interruptible keyed spring for rest → hover),
+- **`interaction`**: `state_spring` (a keyed GPUI spring for rest → hover
+  that keeps velocity on reversal),
   `StateStyle` (rest/hover/pressed/focus-visible/disabled), `focus_ring(palette)`
   and `lerp_shadows`.
-- **`Tween`** is one interruptible eased value for frame-driven animation.
-  **`CardHover`** is the poster-card choreography.
+- **`Tween`** is one interruptible spring for frame-driven values, stepped
+  analytically on a caller clock: a retarget keeps position **and
+  velocity**. **`CardHover`** is the poster-card choreography: posters never
+  move; the hover light, scrim and facts start at once (no intent delay), the
+  four rows come in two groups 20 ms apart, and everything settles in about
+  200 ms.
 - **`SmoothWheel`** smooths notched mouse wheels (`ScrollDelta::Lines`). GPUI
   applies each wheel event as one jump. A scroller keeps one `SmoothWheel` per
   handle, attaches `listener(handle, axis, ..)` with `on_scroll_wheel` on the
   element that tracks the handle, and paints `probe(handle)` in the same frame.
   The probe records the offset before GPUI scrolls. The listener runs right
-  after GPUI's handler, undoes the jump and glides with `WHEEL`. Each reported
+  after GPUI's handler, undoes the jump and glides with the `WHEEL` spring; a
+  notch landing mid-glide retargets it and keeps its velocity. Each reported
   line travels `layout::controls::WHEEL_LINE` (100 px per usual three-line
   notch, like Chrome on Windows) in every view; GPUI's own jump depends on the
   painting element's line height. Notches in one direction stack onto the
@@ -425,16 +516,16 @@ preset to the test's `ALL` list.**
 
 | Component | Variants |
 | --- | --- |
-| `Button` | `Primary`, `Secondary`, `Ghost`, `Outline`, `Destructive`; sizes `Sm`, `Md` (`ControlSize` heights), `Icon`; `.square(true)` gives the icon form; `.selected(bool)` gives the toggled state (`selection`); busy keeps its width and label and blocks repeats |
+| `Button` | `Primary`, `Secondary`, `Ghost`, `Outline`, `Destructive`; sizes `Sm`, `Md` (`ControlSize` heights), `Icon`; `.square(true)` gives the icon form; `.selected(bool)` gives the toggled state (`accent_wash`), and a toggled-on icon is drawn filled; busy keeps its width and label and blocks repeats |
 | `Badge` | `Neutral`, `Primary`, `Success`, `Warning`, `Destructive`, `OnArt`; `.strong(true)` gives the info look |
 | `Alert` | `Info`, `Success`, `Warning`, `Error`, `Empty`; each tone is paired with a distinct icon; at most one action. Inline only, for content that belongs on the page (confirmations, workflow phases) |
-| `Toast` | `AlertTone` tones on a `popover` card (radius `XL`, `lg` elevation, like the header panels): the tone icon on a `BADGE_WASH` circle, a semibold label, a muted description clamped to three lines, at most one action under the text, and a close button. The notification panel reuses the same tone mark. `ToastHost` (one per window) takes derived `ToastSpec`s, enters with `POPUP_IN`, leaves with `POPUP_OUT`, and keeps the session's activity log (`log`, `unread_count`, `open_log`). The header `NotificationBell` block shows the unread badge. Product rules are in [UI › Toasts](ui.md#toasts) |
+| `Toast` | `AlertTone` tones on a `surface_3` card (radius `POPOVER`, `rim_strong` and `lift_3`, like the header panels): the tone icon on its status wash, a semibold label, a muted description clamped to three lines, at most one action under the text, and a close button. The notification panel reuses the same tone mark. `ToastHost` (one per window) takes derived `ToastSpec`s, enters with `POPUP_IN`, leaves with `POPUP_OUT`, and keeps the session's activity log (`log`, `unread_count`, `open_log`). The header `NotificationBell` block shows the unread badge. Product rules are in [UI › Toasts](ui.md#toasts) |
 | `Popover` | `on_open` runs each time the panel opens (click, key or handle); `.align(Start/End)`; `.presentation(..)` forces a [presentation](#overlays-uiprimitivesoverlay) |
 | `adaptive` | Not a variant set: content built for its container's `SizeClass` (see [Layout](#layout-themelayout)) |
 
 - Every component implements all of its states: rest, hover, pressed,
   focus-visible and disabled, plus busy where relevant.
-- **Disabled** means `subtle_foreground` ink on an unchanged fill. Never fade the
+- **Disabled** means `ink_4` ink on an unchanged fill. Never fade the
   whole control. The only exception is over artwork, which uses
   `opacity::DISABLED_OVER_ART`.
 - **Selection is never shown by color alone.** Add a marker or check. Keep
@@ -501,7 +592,7 @@ div().relative().child(trigger).child(
   `Layer::Menu` so a select inside a popover opens above it.
 - The content keeps its own size (laid out as if nothing were around it), so
   give a panel its width. `overlay::surface(presentation, ..)` draws the
-  `popover` card (radius `XL`, hairline `border`, `lg` elevation).
+  floating card (`surface_3`, radius `POPOVER`, `rim_strong` and `lift_3`).
 - The content owns its lifecycle and focus: `Presence` plays enter and exit,
   and Esc or a press outside dismisses it and returns focus to the trigger.
 
@@ -511,7 +602,7 @@ compact width at touch density; desktop (pointer) and TV are always anchored.
 `Popover` and `Menu` resolve it from the window (`overlay::presentation`)
 unless forced (`Popover::presentation`, `Menu::presented`); hosts pass
 `menu.presentation()` to `Anchored`. A bottom sheet fills the window width at
-its bottom edge over the `overlay` scrim (`CROSSFADE`), never comes closer
+its bottom edge over the `backdrop` (`CROSSFADE`), never comes closer
 than `SHEET_TOP_CLEARANCE` to the top, rises with `SHEET`, and traps Tab.
 In a sheet a menu's open submenu replaces its parent list. A width set on the
 content should add `.max_w_full()` so it fits a phone-wide sheet.
@@ -569,8 +660,9 @@ This checklist is not a screen-reader certification.
 
 **Adding a motion preset**
 
-Build it from `theme::motion` values in `ui/motion/transition.rs`, add it to the
-test's `ALL` list, and add a row to the presets table.
+Build it from a `theme::motion::Spring` and the other `theme::motion` values in
+`ui/motion/transition.rs`, choose its `Reduced` behavior, add it to
+`transition::ALL`, and add a row to the presets table.
 
 **Adding a component**
 

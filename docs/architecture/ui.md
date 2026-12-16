@@ -11,21 +11,27 @@ Kinema is a **media browser, not a dashboard.** These principles are in priority
 order:
 
 1. **Artwork first.** The chrome is near-black and quiet so posters carry the
-   color. Dark is the default theme regardless of the OS setting, and Light is
-   available.
+   color, and brand orange is the only lamp in the room. Dark is the default
+   theme regardless of the OS setting, and Light is available.
 2. **One screen, one job.** Browse grid → Detail → Streams → play. There are no
    dashboards, no tab bars and no left rail. Back restores the exact previous
    context.
 3. **Strong defaults, few knobs.** Every setting has to earn its place.
    Settings apply immediately, with no Save/Revert bar and with errors shown per
    field.
-4. **Desktop native.** Compact density, 1 px hairlines and restrained radii.
-   Hover, right-click, Menu or Shift+F10, and the keyboard work everywhere.
-   Settings and About share one separate window (single instance).
-5. **Motion explains space.** Animations show where things come from and where
-   they go. Nothing animates decoratively, and reduced motion is instant.
+4. **Desktop native, cinematic.** Compact density (pointer controls 28–32 px on
+   a 4 px rhythm). Surfaces separate by tone and light, never by 1 px boxes;
+   titles over artwork are set in condensed display capitals. Hover,
+   right-click, Menu or Shift+F10, and the keyboard work everywhere. Settings
+   and About share one separate window (single instance).
+5. **Respond first, then move.** Feedback lands in the first frame; movement
+   uses short, interruptible springs and shows where things come from and where
+   they go. Posters never move on hover. Nothing animates decoratively, and
+   reduced motion keeps only short crossfades.
 
-Fonts are bundled (Inter, JetBrains Mono) so rendering is the same on every OS.
+The visual language is Lamp ([design system](design-system.md)). Fonts (Mona
+Sans, Archivo Condensed and Expanded, JetBrains Mono) and the icon set
+(Phosphor-based) are bundled, so rendering is the same on every OS.
 
 ## Navigation and screens
 

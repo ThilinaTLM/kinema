@@ -21,15 +21,28 @@ play button second. Its construction is relative to the glyph height `H`:
 
 | Name | Hex | Use |
 | --- | --- | --- |
-| Kinema orange | `#FF7A45` | App tile, player glyph and seek progress. It equals the Dark `primary` token |
+| Kinema orange | `#FF7A45` | App tile, player glyph and seek progress. It equals the `accent` token (the lamp) in both modes |
 | Ink | `#382218` | Player tile |
 | White | `#FFFFFF` | Glyph on orange, seek knob |
 | Symbolic fallback | `#232629` | Used only until a desktop recolors the symbolic icon |
 
 White on orange has a contrast of 2.6:1. That is fine for the logo shape but
 **never acceptable for UI text or controls**. In the app, use the
-`primary`/`primary_foreground`/`primary_text` tokens from the
-[design system](design-system.md#color-themecolorpalette).
+`accent`/`accent_ink`/`accent_text` tokens from the
+[design system](design-system.md#color-themecolorpalette): dark ink on the
+orange fill, and `accent_text` for orange text on surfaces.
+
+## Type and icons
+
+The UI is set in **Mona Sans** (SIL OFL 1.1, Reserved Font Name "Mona", shipped
+unmodified), titles in **Archivo Condensed** and overlines in **Archivo
+Expanded** (SIL OFL 1.1, static instances made by
+`packaging/generate-lamp-fonts.py`), and code in **JetBrains Mono** (SIL OFL
+1.1). Icons are Kinema's Phosphor-based set (MIT), written by
+`packaging/generate-lamp-icons.py`. The credits are in `NOTICE` and
+Settings › About; sources and checksums are in
+`crates/kinema-desktop/assets/README.md`. The logo mark is not a Phosphor glyph
+and stays drawn from the sources below.
 
 ## Variants
 

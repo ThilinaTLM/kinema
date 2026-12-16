@@ -158,8 +158,8 @@ by tests, replacing today's `Palette` tables.
 
 ## Assets
 
-Phase 0 (2026-12-16) staged the fonts and icons. The app doesn't load them
-yet; the native spike wires them in. Regenerate from the repository root
+Phase 0 (2026-12-16) staged the fonts and icons; the foundation step (below)
+loads them. Regenerate from the repository root
 (the scripts download pinned sources into `target/lamp-asset-cache/` and
 check SHA-256 first):
 
@@ -350,6 +350,13 @@ flowchart LR
   E --> F["Blocks and views:<br/>Browse, Detail, Streams, Player,<br/>Settings, sheets, toasts"]
   F --> G["Light theme, TV and touch passes"]
 ```
+
+**Foundation shipped (2026-12-16):** tokens v2 (palette roles, `lighting`,
+the type ramp, shape, spring presets, icon tokens), the fonts and icon
+pipeline wired into the app, and the motion fixes (velocity-keeping `Tween`
+and wheel glides, visible first frames, no hover intent, synced loops). Their
+rules are in the [design system](../../architecture/design-system.md). Next:
+primitives re-skinned on Pressable and overlays, then blocks and views.
 
 The [component library](../component-library.md) structure work (Pressable,
 overlays, API consistency) continues underneath. Its visual choices follow
