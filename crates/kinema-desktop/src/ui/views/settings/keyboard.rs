@@ -1,5 +1,6 @@
 //! Keyboard & mouse section.
 use super::*;
+use crate::ui::primitives::{Align, Cluster, Justify, Stack};
 
 impl SettingsWindow {
     pub(super) fn keyboard_mouse(&self, mut body: Div, p: theme::Palette) -> Div {
@@ -9,7 +10,7 @@ impl SettingsWindow {
 }
 
 pub(super) fn keyboard_mouse_reference(p: &theme::Palette) -> AnyElement {
-    let mut root = div().flex().flex_col().gap(s::S24).child(text(
+    let mut root = Stack::vertical(s::S24).child(text(
         "Reference for the embedded Kinema player only. These are not global shortcuts and do not apply to external mpv or VLC. Rebinding is not available yet.",
         p.muted_foreground,
     ));
@@ -21,13 +22,10 @@ pub(super) fn keyboard_mouse_reference(p: &theme::Palette) -> AnyElement {
             .border_color(p.border);
         for entry in group.entries {
             list = list.child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_baseline()
-                    .justify_between()
-                    .gap_x(s::S16)
-                    .gap_y(s::S4)
+                Cluster::new(s::S16)
+                    .row_gap(s::S4)
+                    .align(Align::Baseline)
+                    .justify(Justify::Between)
                     .py(s::S8)
                     .border_b(size::HAIRLINE)
                     .border_color(p.border)
@@ -42,10 +40,7 @@ pub(super) fn keyboard_mouse_reference(p: &theme::Palette) -> AnyElement {
             );
         }
         root = root.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(s::S8)
+            Stack::vertical(s::S8)
                 .child(
                     div()
                         .text(TextSize::Lg)
@@ -56,10 +51,7 @@ pub(super) fn keyboard_mouse_reference(p: &theme::Palette) -> AnyElement {
         );
     }
     root.child(
-        div()
-            .flex()
-            .flex_col()
-            .gap(s::S4)
+        Stack::vertical(s::S4)
             .text(TextSize::Sm)
             .text_color(p.subtle_foreground)
             .child(crate::player_shortcuts::FOCUS_NOTE)

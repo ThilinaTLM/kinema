@@ -1,19 +1,109 @@
 //! View metrics grouped per view. Values are the former module-local constants of
-//! `ui/views/**`, `ui/blocks/**` and `ui/primitives/**`, unchanged.
+//! `ui/views/**`, `ui/blocks/**` and `ui/primitives/**`, unchanged, plus the
+//! [`SizeClass`] policy that adaptive layouts read.
+
+use gpui::{Pixels, Size, Window};
 
 /// Gap of poster grids and carousels.
-pub const GRID_GAP: gpui::Pixels = super::space::S12;
+pub const GRID_GAP: Pixels = super::space::S12;
 
-/// Window-width breakpoints shared by several views.
+/// Size-class boundaries (logical px), following the Android window size
+/// classes. [`SizeClass`] is the only reader; views ask for a class, not a width.
 pub mod breakpoints {
     use gpui::{Pixels, px};
-    /// Below this, action rows compact (`detail/layout.rs` COMPACT_ACTIONS_BELOW).
-    pub const COMPACT: Pixels = px(900.);
-    /// Below this, toolbars and filters collapse
-    /// (`browse/filters.rs` COMPACT_BELOW, `toolbar.rs` TRANSFER_DETAIL_MIN_WIDTH).
-    pub const WIDE: Pixels = px(1100.);
-    /// Frame width from which the Streams inspector sits beside the list.
-    pub const INSPECTOR: Pixels = px(1040.);
+    /// Widths from here up are [`super::WidthClass::Medium`] (below: `Compact`).
+    pub const MEDIUM: Pixels = px(600.);
+    /// Widths from here up are [`super::WidthClass::Expanded`].
+    pub const EXPANDED: Pixels = px(840.);
+    /// Heights below this are compact (landscape phones, short panes).
+    pub const COMPACT_HEIGHT: Pixels = px(480.);
+}
+
+/// Desktop-tuned width thresholds of single views. They predate
+/// [`SizeClass`] and keep the desktop layout unchanged until each view moves
+/// onto size classes.
+pub mod thresholds {
+    use gpui::{Pixels, px};
+    /// Window width below which the Detail action row collapses its Watched
+    /// and Library toggles to icons (`detail/layout.rs` `compact_actions`).
+    pub const DETAIL_ACTIONS_COMPACT_BELOW: Pixels = px(900.);
+    /// Window width below which the main-window header compacts: the scope and
+    /// filter chips drop their labels and the Transfers status its detail text
+    /// (`main_window/mod.rs`, `main_window/header.rs`).
+    pub const HEADER_COMPACT_BELOW: Pixels = px(1100.);
+    /// Content-frame width from which the Streams inspector sits beside the
+    /// list; narrower frames show the play dock instead (`detail/streams_page.rs`).
+    pub const STREAMS_INSPECTOR_MIN_FRAME: Pixels = px(1040.);
+}
+
+/// Width class of a window or container.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum WidthClass {
+    /// Below [`breakpoints::MEDIUM`]: phones in portrait, narrow panes.
+    Compact,
+    /// From [`breakpoints::MEDIUM`] to below [`breakpoints::EXPANDED`]:
+    /// tablets in portrait, phones in landscape, half-width panes.
+    Medium,
+    /// From [`breakpoints::EXPANDED`] up: desktop windows, tablets in landscape, TV.
+    Expanded,
+}
+
+impl WidthClass {
+    /// The class of `width` logical px.
+    pub fn for_width(width: Pixels) -> Self {
+        if width < breakpoints::MEDIUM {
+            Self::Compact
+        } else if width < breakpoints::EXPANDED {
+            Self::Medium
+        } else {
+            Self::Expanded
+        }
+    }
+}
+
+/// Size class of a window ([`window_class`]) or a container
+/// (`ui::primitives::adaptive`). Page structure follows the window class; pane
+/// structure follows the container class. Pure, so layout policy built on it is
+/// unit-testable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SizeClass {
+    pub width: WidthClass,
+    /// Height below [`breakpoints::COMPACT_HEIGHT`].
+    pub compact_height: bool,
+}
+
+impl SizeClass {
+    /// The class of a window or container of `size`.
+    pub fn for_size(size: Size<Pixels>) -> Self {
+        Self {
+            width: WidthClass::for_width(size.width),
+            compact_height: size.height < breakpoints::COMPACT_HEIGHT,
+        }
+    }
+    /// The class of a width alone, for decisions that ignore height
+    /// (`compact_height` is false).
+    pub fn for_width(width: Pixels) -> Self {
+        Self {
+            width: WidthClass::for_width(width),
+            compact_height: false,
+        }
+    }
+    pub fn is_compact(self) -> bool {
+        self.width == WidthClass::Compact
+    }
+    pub fn is_medium(self) -> bool {
+        self.width == WidthClass::Medium
+    }
+    pub fn is_expanded(self) -> bool {
+        self.width == WidthClass::Expanded
+    }
+}
+
+/// The size class of `window` from its viewport (logical px). Use this for
+/// page structure; panes use a container class instead. Not
+/// `visual_viewport_bounds()`, which shrinks with a soft keyboard.
+pub fn window_class(window: &Window) -> SizeClass {
+    SizeClass::for_size(window.viewport_size())
 }
 
 pub mod detail {
@@ -40,7 +130,6 @@ pub mod detail {
     pub const STREAMS_POSTER_WIDTH_NARROW: Pixels = px(80.);
     pub const STREAMS_DOCK_CLEARANCE: Pixels = px(96.);
     pub const STREAMS_DOCK_SESSION_WIDTH: Pixels = px(340.);
-    pub const STREAMS_INSPECTOR_MIN_FRAME: Pixels = super::breakpoints::INSPECTOR;
     // Hero and rows (blocks).
     pub const HERO_MIN_HEIGHT: Pixels = px(340.);
     pub const HERO_OVERVIEW_SKELETON_WIDTH: Pixels = px(480.);
@@ -79,7 +168,6 @@ pub mod browse {
     pub const SEARCH_MIN_WIDTH: Pixels = px(180.);
     /// Height of the header scrim ramp (`main_window.rs` SCRIM_RAMP).
     pub const SCRIM_RAMP: Pixels = px(24.);
-    pub const COMPACT_BELOW: Pixels = super::breakpoints::WIDE;
     /// Fraction of the header scrim ramp that stays at full strength.
     pub const SCRIM_HOLD: f32 = 0.6;
     /// Widest inline notice (failure, load more) inside a search group.
@@ -178,12 +266,14 @@ pub mod controls {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::px;
+    use gpui::{px, size};
 
     #[test]
     fn breakpoints_are_ordered_and_ranges_sane() {
-        assert!(breakpoints::COMPACT < breakpoints::INSPECTOR);
-        assert!(breakpoints::INSPECTOR < breakpoints::WIDE);
+        assert!(breakpoints::MEDIUM < breakpoints::EXPANDED);
+        assert!(breakpoints::EXPANDED < thresholds::DETAIL_ACTIONS_COMPACT_BELOW);
+        assert!(thresholds::DETAIL_ACTIONS_COMPACT_BELOW < thresholds::STREAMS_INSPECTOR_MIN_FRAME);
+        assert!(thresholds::STREAMS_INSPECTOR_MIN_FRAME < thresholds::HEADER_COMPACT_BELOW);
         assert!(detail::EPISODE_CARD_MIN < detail::EPISODE_CARD_MAX);
         assert!(detail::SIMILAR_MIN < detail::SIMILAR_MAX);
         assert!(detail::CAST_MIN < detail::CAST_MAX);
@@ -191,6 +281,49 @@ mod tests {
         assert!(detail::SEASON_TILE_MIN < detail::SEASON_TILE_MAX);
         assert!(browse::SEARCH_MIN_WIDTH < browse::SEARCH_WIDTH);
         assert!(player::VOLUME_TRACK < player::VOLUME_THUMB);
-        assert_eq!(breakpoints::WIDE, px(1100.));
+    }
+
+    #[test]
+    fn view_thresholds_keep_their_desktop_values() {
+        assert_eq!(thresholds::DETAIL_ACTIONS_COMPACT_BELOW, px(900.));
+        assert_eq!(thresholds::STREAMS_INSPECTOR_MIN_FRAME, px(1040.));
+        assert_eq!(thresholds::HEADER_COMPACT_BELOW, px(1100.));
+    }
+
+    #[test]
+    fn width_class_boundaries() {
+        for (width, class) in [
+            (0., WidthClass::Compact),
+            (360., WidthClass::Compact),
+            (599.9, WidthClass::Compact),
+            (600., WidthClass::Medium),
+            (839.9, WidthClass::Medium),
+            (840., WidthClass::Expanded),
+            (1440., WidthClass::Expanded),
+        ] {
+            assert_eq!(WidthClass::for_width(px(width)), class, "{width}");
+            assert_eq!(SizeClass::for_width(px(width)).width, class, "{width}");
+        }
+        assert!(WidthClass::Compact < WidthClass::Medium);
+        assert!(WidthClass::Medium < WidthClass::Expanded);
+    }
+
+    #[test]
+    fn compact_height_boundary_and_profiles() {
+        let class = |w: f32, h: f32| SizeClass::for_size(size(px(w), px(h)));
+        assert!(class(1440., 479.9).compact_height);
+        assert!(!class(1440., 480.).compact_height);
+        assert!(!SizeClass::for_width(px(360.)).compact_height);
+        // The QA driver's profiles.
+        let phone = class(360., 780.);
+        assert!(phone.is_compact() && !phone.compact_height);
+        let phone_landscape = class(780., 360.);
+        assert!(phone_landscape.is_medium() && phone_landscape.compact_height);
+        let tablet = class(800., 1280.);
+        assert!(tablet.is_medium() && !tablet.compact_height);
+        assert!(class(1280., 800.).is_expanded());
+        assert!(class(1440., 900.).is_expanded());
+        let tv = class(960., 540.);
+        assert!(tv.is_expanded() && !tv.compact_height);
     }
 }

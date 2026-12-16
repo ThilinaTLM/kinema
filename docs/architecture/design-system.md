@@ -287,17 +287,43 @@ step of it, and add a new one only for a new meaning. The groups are:
 
 View-specific metrics are grouped by owner. Module-local `const` sizes in views
 are not allowed. Write derived values as arithmetic of other tokens, for example
-`layout::browse::COMPACT_BELOW = breakpoints::WIDE`.
+`layout::browse::SEARCH_GROUP_GAP = space::S24`.
 
 | Group | Contents |
 | --- | --- |
 | `layout::GRID_GAP` | Poster grid and carousel gap |
-| `layout::breakpoints` | `COMPACT` 900, `INSPECTOR` 1040, `WIDE` 1100 |
+| `layout::breakpoints` | Size-class boundaries: `MEDIUM` 600, `EXPANDED` 840 (width), `COMPACT_HEIGHT` 480 |
+| `layout::thresholds` | Desktop-tuned view thresholds that predate size classes: `DETAIL_ACTIONS_COMPACT_BELOW` 900 (window), `STREAMS_INSPECTOR_MIN_FRAME` 1040 (content frame), `HEADER_COMPACT_BELOW` 1100 (window) |
 | `layout::detail` | Page max width, hero, facts, episodes, seasons, similar, cast, Streams and stream-row metrics |
-| `layout::browse` | Search widths, scrim ramp, compact breakpoint |
+| `layout::browse` | Search widths, scrim ramp |
 | `layout::settings`, `layout::transfers` | Window and popover sizes; Settings form control and list widths |
 | `layout::player` | Window, dock, top bar, timeline, volume, help and diagnostics metrics |
 | `layout::controls` | Primitive metrics that are not component sizes (choice tile, carousel slop, scrollbar, menu min width, indicator, toast width, accent, visible and log limits, count badge, switch track, notification list height) |
+
+**Size classes.** `SizeClass { width, compact_height }` is the pure class of a
+window or container. `WidthClass` is `Compact` (< 600), `Medium` (< 840) or
+`Expanded` (≥ 840), and `compact_height` means a height below 480 (landscape
+phones). Build it with `SizeClass::for_size(size)`, or `SizeClass::for_width(w)`
+when height does not matter. New responsive decisions ask for a class, not a
+width:
+
+- **Page structure** follows the window: `layout::window_class(window)`, which
+  reads `viewport_size()` (never `visual_viewport_bounds()`, which shrinks with
+  a soft keyboard).
+- **Pane structure** follows the pane: `primitives::adaptive(|container,
+  window, cx| ..)` builds its content for the size its parent gave it, in the
+  same frame, and passes `Container { size, class }`. It fills its parent
+  (style it like a `div` to size it otherwise), and its content cannot size it,
+  so never use it for shrink-wrapped content. The content is built in
+  prepaint: work that must follow it (focusing a handle it creates) goes inside
+  the closure. Tab order, hit-testing, keyed state and accessibility nodes
+  work as for any child. A view builds its content in the closure through a
+  `WeakEntity` it captures (`this.update(cx, |this, cx| ..)`). The Streams page
+  (inspector versus dock) is built this way.
+
+`layout::thresholds` keep today's desktop layout; a view moves from its
+threshold to a size class when its responsive layout ships. The `adaptive` lab
+scene shows the window class and panes of fixed widths.
 
 ### Motion values: `theme::motion`
 
@@ -403,6 +429,7 @@ preset to the test's `ALL` list.**
 | `Alert` | `Info`, `Success`, `Warning`, `Error`, `Empty`; each tone is paired with a distinct icon; at most one action. Inline only, for content that belongs on the page (confirmations, workflow phases) |
 | `Toast` | `AlertTone` tones on a `popover` card (radius `XL`, `lg` elevation, like the header panels): the tone icon on a `BADGE_WASH` circle, a semibold label, a muted description clamped to three lines, at most one action under the text, and a close button. The notification panel reuses the same tone mark. `ToastHost` (one per window) takes derived `ToastSpec`s, enters with `POPUP_IN`, leaves with `POPUP_OUT`, and keeps the session's activity log (`log`, `unread_count`, `open_log`). The header `NotificationBell` block shows the unread badge. Product rules are in [UI › Toasts](ui.md#toasts) |
 | `Popover` | `on_open` runs each time the panel opens (click, key or handle) |
+| `adaptive` | Not a variant set: content built for its container's `SizeClass` (see [Layout](#layout-themelayout)) |
 
 - Every component implements all of its states: rest, hover, pressed,
   focus-visible and disabled, plus busy where relevant.
@@ -412,6 +439,35 @@ preset to the test's `ALL` list.**
 - **Selection is never shown by color alone.** Add a marker or check. Keep
   keyboard focus and semantic selection independent.
 - **Status is never shown by color alone.** Pair the tone with an icon or label.
+
+### Layout primitives: `ui::primitives::layout`
+
+Use these instead of hand-built flex `div`s when they say what the layout is.
+Gaps, widths and bounds are inputs from the tokens; the primitives hold no
+sizes of their own.
+
+| Builder | Lays out | Inputs |
+| --- | --- | --- |
+| `Stack::vertical(gap)` / `::horizontal(gap)` | A flex line | `.align(Align)`, `.justify(Justify)` |
+| `Cluster::new(gap)` | A wrapping row (chips, facts, headings with notes) | `.row_gap(gap)`, `.align`, `.justify` |
+| `Split::new(side_width)` | Children in a main pane that takes the free width, `.side(..)` beside it | `.placement(Start/End)`, `.collapsed(bool)` stacks the side panel below (above for `Start`); `.gap(..)` spaces the panes |
+| `ResponsiveGrid::new(width, GridSpec)` | A wrapping row of equal-width items | `.row_gap(gap)`; read `.columns()` and `.item_width()` to size items and limit rows |
+
+- `Stack`, `Cluster` and `ResponsiveGrid` forward `Element` to their `div`:
+  they take `.id`, `.role`, listeners, `Styled` calls and children like a
+  `div`, add no element to the tree, and carry no role. Call their own
+  setters (`row_gap`, `align`) before `.id(..)`.
+- **All column math is `grid_columns(width, GridSpec)`**: the fewest columns
+  whose items are at most `max` wide, never so many that they get narrower
+  than `min`, never fewer than `min_columns`, items sharing the width minus
+  gaps (whole px unless `.fractional()`). Browse posters use
+  `GridSpec::preferred(width, GRID_GAP).min_columns(2).fractional()`; the
+  Detail grids use `GridSpec::new(min, max, gap)`. Do not write another
+  column formula.
+- The grid width and the `Split` collapse rule are caller inputs for now:
+  `container_query` cannot size to content, so a grid cannot measure itself.
+
+The `layout` lab scene shows each builder and the grid rule at several widths.
 
 ## Accessibility checklist
 

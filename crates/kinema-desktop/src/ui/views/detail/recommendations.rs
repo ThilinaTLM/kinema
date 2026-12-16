@@ -16,6 +16,18 @@ const ROWS_STEP: usize = 2;
 /// TMDB serves no pages beyond this.
 const LAST_PAGE: u32 = 500;
 
+/// The similar-title grid for a section `width` wide.
+fn similar_tiles(width: Pixels) -> ResponsiveGrid {
+    ResponsiveGrid::new(
+        width,
+        GridSpec::new(
+            geometry::SIMILAR_MIN,
+            geometry::SIMILAR_MAX,
+            geometry::SIMILAR_GAP,
+        ),
+    )
+}
+
 /// Similar titles accumulated across catalog pages, plus how many grid rows
 /// are revealed. Pure state: the coordinator holds only one page at a time.
 #[derive(Debug)]
@@ -105,12 +117,7 @@ impl Detail {
             let c = self.coordinator.read(cx);
             (c.similar.busy(), c.similar.error().map(str::to_owned))
         };
-        let fit = fit_grid(
-            width,
-            geometry::SIMILAR_MIN,
-            geometry::SIMILAR_MAX,
-            geometry::SIMILAR_GAP,
-        );
+        let fit = similar_tiles(width).fit();
         let cols = fit.cols;
         self.similar_cols = cols;
         let sel = selection(
@@ -125,19 +132,12 @@ impl Detail {
         }
         let weak = cx.entity().downgrade();
         let mut view = state_view("similar", sel)
-            .skeleton(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_wrap()
-                    .gap(geometry::SIMILAR_GAP)
-                    .children((0..cols * 2).map(|_| {
-                        Skeleton::block()
-                            .w(fit.tile)
-                            .h(fit.tile * POSTER_ASPECT)
-                            .rounded(radius::LG)
-                    })),
-            )
+            .skeleton(similar_tiles(width).children((0..cols * 2).map(|_| {
+                Skeleton::block()
+                    .w(fit.item)
+                    .h(fit.item * POSTER_ASPECT)
+                    .rounded(radius::LG)
+            })))
             .message(if series {
                 "Couldn’t load similar series"
             } else {
@@ -159,7 +159,7 @@ impl Detail {
             view = view.hint(error.clone());
         }
         if sel.state == ViewState::Content {
-            view = view.content(self.similar_grid(fit, busy, error, cx));
+            view = view.content(self.similar_grid(width, busy, error, cx));
         }
         div()
             .id("detail-similar")
@@ -236,28 +236,23 @@ impl Detail {
 
     fn similar_grid(
         &self,
-        fit: GridFit,
+        width: Pixels,
         busy: bool,
         error: Option<String>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = *theme::palette(cx);
-        let cols = fit.cols;
-        let tiles: Vec<AnyElement> = self
+        let tiles = similar_tiles(width);
+        let (cols, item) = (tiles.columns(), tiles.item_width());
+        let cards: Vec<AnyElement> = self
             .similar
             .visible(cols)
             .iter()
-            .map(|title| self.similar_tile(title, fit.tile, cx))
+            .map(|title| self.similar_tile(title, item, cx))
             .collect();
-        let mut grid = div().w_full().flex().flex_col().gap(s::S12).child(
-            div()
-                .id("similar-grid")
-                .w_full()
-                .flex()
-                .flex_wrap()
-                .gap(geometry::SIMILAR_GAP)
-                .children(tiles),
-        );
+        let mut grid = Stack::vertical(s::S12)
+            .w_full()
+            .child(tiles.id("similar-grid").children(cards));
         if let Some(error) = error {
             grid = grid.child(
                 div()

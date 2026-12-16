@@ -93,31 +93,38 @@ impl SeasonTile {
     }
 }
 
+/// The episode card grid for a section `width` wide.
+fn episode_grid(width: Pixels) -> ResponsiveGrid {
+    ResponsiveGrid::new(
+        width,
+        GridSpec::new(
+            geometry::EPISODE_CARD_MIN,
+            geometry::EPISODE_CARD_MAX,
+            geometry::EPISODE_GRID_GAP,
+        ),
+    )
+}
+
 /// Placeholder shaped like the episode grid: 16:9 still and two text lines.
-fn episode_skeleton(fit: GridFit) -> AnyElement {
-    let (tile, cols) = (fit.tile, fit.cols);
-    div()
-        .w_full()
-        .flex()
-        .flex_wrap()
-        .gap(geometry::EPISODE_GRID_GAP)
-        .children((0..geometry::EPISODE_SKELETON_CARDS.max(cols)).map(|_| {
-            div()
-                .w(tile)
-                .flex()
-                .flex_col()
-                .gap(s::S8)
-                .child(
-                    Skeleton::block()
-                        .w(tile)
-                        .h(tile * 9. / 16.)
-                        .rounded(radius::MD),
-                )
-                .child(Skeleton::line().w(relative(0.6)))
-                .child(Skeleton::line().w(relative(0.9)))
-                .into_any_element()
-        }))
-        .into_any_element()
+fn episode_skeleton(grid: ResponsiveGrid) -> AnyElement {
+    let (tile, cols) = (grid.item_width(), grid.columns());
+    grid.children((0..geometry::EPISODE_SKELETON_CARDS.max(cols)).map(|_| {
+        div()
+            .w(tile)
+            .flex()
+            .flex_col()
+            .gap(s::S8)
+            .child(
+                Skeleton::block()
+                    .w(tile)
+                    .h(tile * 9. / 16.)
+                    .rounded(radius::MD),
+            )
+            .child(Skeleton::line().w(relative(0.6)))
+            .child(Skeleton::line().w(relative(0.9)))
+            .into_any_element()
+    }))
+    .into_any_element()
 }
 
 /// `The Signal`, or a stand-in for unnamed episodes.
@@ -426,7 +433,11 @@ impl Detail {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = *theme::palette(cx);
-        let fit = fit_grid(width, SEASON_TILE_MIN, SEASON_TILE_MAX, SEASON_TILE_GAP);
+        let grid = ResponsiveGrid::new(
+            width,
+            GridSpec::new(SEASON_TILE_MIN, SEASON_TILE_MAX, SEASON_TILE_GAP),
+        );
+        let fit = grid.fit();
         let tiles: Vec<SeasonTile> = tile_order(&self.season_options)
             .into_iter()
             .map(|(number, count)| SeasonTile {
@@ -452,14 +463,10 @@ impl Detail {
         let order: Rc<Vec<u32>> = Rc::new(visible.iter().map(|i| tiles[*i].number).collect());
         let hidden = tiles.len() - visible.len();
         let total = tiles.len();
-        let mut grid = div()
+        let mut grid = grid
             .id("season-tiles")
             .role(Role::RadioGroup)
             .aria_label("Seasons")
-            .w_full()
-            .flex()
-            .flex_wrap()
-            .gap(SEASON_TILE_GAP)
             .pt(s::S4);
         for (position, index) in visible.iter().enumerate() {
             let tile = &tiles[*index];
@@ -511,7 +518,7 @@ impl Detail {
         tile: &SeasonTile,
         selected: bool,
         position: usize,
-        fit: GridFit,
+        fit: GridColumns,
         order: Rc<Vec<u32>>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -576,7 +583,7 @@ impl Detail {
                 Toggled::False
             })
             .relative()
-            .w(fit.tile)
+            .w(fit.item)
             .flex_none()
             .flex()
             .items_center()
@@ -843,12 +850,7 @@ impl Detail {
     /// Episodes below the details: season tabs and a responsive card grid.
     /// Clicking a card opens the Streams page for that episode.
     pub(super) fn episodes_section(&mut self, width: Pixels, cx: &mut Context<Self>) -> AnyElement {
-        let fit = fit_grid(
-            width,
-            geometry::EPISODE_CARD_MIN,
-            geometry::EPISODE_CARD_MAX,
-            geometry::EPISODE_GRID_GAP,
-        );
+        let tile = episode_grid(width).item_width();
         let episodes = self.episodes(cx);
         let (loaded, busy, error) = self.episodes_load(cx);
         let sel = selection(loaded, episodes.is_empty(), error.is_some(), busy);
@@ -894,7 +896,7 @@ impl Detail {
         }
         let weak = cx.entity().downgrade();
         let mut view = state_view("episodes", sel)
-            .skeleton(episode_skeleton(fit))
+            .skeleton(episode_skeleton(episode_grid(width)))
             .message("Couldn’t load episodes")
             .empty(
                 IconName::Tv,
@@ -910,7 +912,6 @@ impl Detail {
         if sel.state == ViewState::Content {
             #[cfg(all(test, feature = "ui-probe-test"))]
             super::work::count(super::work::Section::EpisodeCards, episodes.len());
-            let tile = fit.tile;
             #[cfg(all(test, feature = "ui-probe-test"))]
             let _watch = super::work::stopwatch(super::work::Timed::CardLoop);
             let art = self.episode_art_ctx(self.season.unwrap_or_default(), cx);
@@ -919,14 +920,7 @@ impl Detail {
                 .cloned()
                 .map(|ep| self.episode_card(ep, tile, next, &art, cx))
                 .collect();
-            view = view.content(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_wrap()
-                    .gap(geometry::EPISODE_GRID_GAP)
-                    .children(cards),
-            );
+            view = view.content(episode_grid(width).children(cards));
         }
         column.child(view).into_any_element()
     }
@@ -1291,25 +1285,18 @@ mod tests {
 
     #[test]
     fn cards_fill_the_width_within_their_bounds() {
-        let fit = |w| {
-            fit_grid(
-                px(w),
-                geometry::EPISODE_CARD_MIN,
-                geometry::EPISODE_CARD_MAX,
-                geometry::EPISODE_GRID_GAP,
-            )
-        };
+        let fit = |w| episode_grid(px(w)).fit();
         for (width, cols) in [(300., 1), (920., 3), (1224., 4), (1680., 5), (2400., 7)] {
             let f = fit(width);
             assert_eq!(f.cols, cols, "{width}");
-            let used = f.tile * f.cols as f32 + geometry::EPISODE_GRID_GAP * (f.cols as f32 - 1.);
+            let used = f.item * f.cols as f32 + geometry::EPISODE_GRID_GAP * (f.cols as f32 - 1.);
             assert!(
                 used <= px(width) && used > px(width - f.cols as f32),
                 "{width}"
             );
             if width >= 520. {
-                assert!(f.tile >= geometry::EPISODE_CARD_MIN, "{width}");
-                assert!(f.tile <= geometry::EPISODE_CARD_MAX + px(1.), "{width}");
+                assert!(f.item >= geometry::EPISODE_CARD_MIN, "{width}");
+                assert!(f.item <= geometry::EPISODE_CARD_MAX + px(1.), "{width}");
             }
         }
     }

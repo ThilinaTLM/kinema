@@ -250,9 +250,16 @@ The per-view layouts that use these components are in the
 
 ## Open questions
 
-- **`container_query` and focus.** Does building children in prepaint keep
-  tab stops, hit-testing and accessibility nodes intact? This needs a test
-  before step 2 relies on it.
+- **`container_query` and focus (answered).** Building children in prepaint
+  keeps them intact. `primitives::adaptive`'s `ui-probe-test` cases show that
+  `focus_next`/`focus_prev` reach the content, clicks hit it, the size
+  arrives in the same frame, and `use_keyed_state` keeps one entity across
+  frames and across a class change. GPUI pushes accessibility nodes during
+  prepaint, so the content's nodes nest under their ancestors. The test
+  platform has no accessibility adapter, so the `adaptive` lab scene confirms
+  the tree with the QA driver. One caveat: the content is built after the
+  render pass, so work that must follow it (applying pending focus) moves into
+  the closure. Step 2 builds the Streams page this way.
 - **One density per app.** Is that enough? It is, if density follows the
   device. It isn't, if a desktop ever wants a TV-density player window.
 - **Component metadata.** Should lab scenes carry it (status, scope), like

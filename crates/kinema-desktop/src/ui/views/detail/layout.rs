@@ -1,7 +1,7 @@
 //! Pure presentation policy for the detail overview: the "Details" rows, the
 //! "At a glance" rows, the hero meta line, and responsive layout decisions. Nothing
 //! here touches GPUI, so it is unit-tested directly.
-use crate::ui::theme::layout::{breakpoints, detail};
+use crate::ui::theme::layout::{detail, thresholds};
 use gpui::{Pixels, px};
 use kinema_core::catalog::TitleFacts;
 
@@ -15,7 +15,7 @@ pub(super) struct HeroLayout {
     pub overview_max: Pixels,
 }
 pub(super) fn compact_actions(viewport: Pixels) -> bool {
-    viewport < breakpoints::COMPACT
+    viewport < thresholds::DETAIL_ACTIONS_COMPACT_BELOW
 }
 /// Poster 160–240 (~14 % of the window), overview measure capped at 880.
 pub(super) fn hero_layout(viewport: Pixels) -> HeroLayout {

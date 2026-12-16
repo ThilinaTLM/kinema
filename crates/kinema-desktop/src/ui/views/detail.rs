@@ -16,12 +16,14 @@ use crate::{
     ui::primitives::BadgeTone,
     ui::primitives::Section,
     ui::primitives::Skeleton,
+    ui::primitives::adaptive,
     ui::primitives::button::{Button, ButtonSize, ButtonVariant},
     ui::primitives::icon::{Icon, IconName},
     ui::primitives::menu::{ContextMenuExt, Select, SelectEvent},
     ui::primitives::menu_item,
     ui::primitives::scroll_area::ScrollArea,
     ui::primitives::tooltip::tooltip,
+    ui::primitives::{Align, Cluster, GridColumns, GridSpec, ResponsiveGrid, Stack},
     ui::theme::{self, radius, size, space as s},
 };
 use gpui::{prelude::*, *};
@@ -64,8 +66,8 @@ use std::{cell::Cell, collections::HashMap, rc::Rc};
 mod geometry {
     pub use crate::ui::theme::layout::detail::{
         CAST_MAX, CAST_MIN, EPISODE_CARD_MAX, EPISODE_CARD_MIN, EPISODE_GRID_GAP, FACT_LABEL_WIDTH,
-        PAGE_MAX_WIDTH, SIMILAR_GAP, SIMILAR_MAX, SIMILAR_MIN, STREAMS_INSPECTOR_MIN_FRAME,
-        STREAMS_POSTER_WIDTH, STREAMS_POSTER_WIDTH_NARROW,
+        PAGE_MAX_WIDTH, SIMILAR_GAP, SIMILAR_MAX, SIMILAR_MIN, STREAMS_POSTER_WIDTH,
+        STREAMS_POSTER_WIDTH_NARROW,
     };
     /// Skeleton row counts, roughly one screenful.
     pub const STREAM_SKELETON_ROWS: usize = 6;
@@ -244,31 +246,6 @@ pub(crate) enum Page {
     Streams,
 }
 
-/// Columns and tile width of a grid whose rows fill the available width.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct GridFit {
-    cols: usize,
-    tile: Pixels,
-}
-/// Fewest columns whose tiles are no wider than `max`, but never so many that
-/// they get narrower than `min` (the `min` bound wins when the two conflict).
-/// Tiles then share `available` exactly, minus the gaps.
-fn fit_grid(available: Pixels, min: Pixels, max: Pixels, gap: Pixels) -> GridFit {
-    let (a, lo, hi, g) = (
-        f32::from(available),
-        f32::from(min),
-        f32::from(max),
-        f32::from(gap),
-    );
-    let most = (((a + g) / (lo + g)).floor() as usize).max(1);
-    let fewest = (((a + g) / (hi + g)).ceil() as usize).max(1);
-    let cols = fewest.min(most);
-    let tile = ((a - g * (cols as f32 - 1.)) / cols as f32).floor().max(1.);
-    GridFit {
-        cols,
-        tile: px(tile),
-    }
-}
 /// Side gutter of the page frame: the same horizontal inset as every
 /// main-window page, for the active density.
 fn gutter(cx: &App) -> Pixels {
@@ -1187,10 +1164,27 @@ impl Render for Detail {
         let ambient = self.ambient_palette(cx);
         let mode = theme::theme(cx).mode;
         let page = match self.page {
-            Page::Overview => self.overview_page(window, cx),
-            Page::Streams => self.streams_page(window, cx),
+            Page::Overview => {
+                let page = self.overview_page(window, cx);
+                self.apply_pending_focus(window, cx);
+                page
+            }
+            // Inspector versus dock is a pane decision: the page is built for
+            // the width it is given. Built in prepaint, so the focus that
+            // targets its rows is applied there too.
+            Page::Streams => {
+                let this = cx.entity().downgrade();
+                adaptive(move |container, window, cx| {
+                    this.update(cx, |this, cx| {
+                        let page = this.streams_page(container.size.width, window, cx);
+                        this.apply_pending_focus(window, cx);
+                        page
+                    })
+                    .unwrap_or_else(|_| div().into_any_element())
+                })
+                .into_any_element()
+            }
         };
-        self.apply_pending_focus(window, cx);
         let direction = self.page_direction;
         // Overview content runs under the transparent header (hero art reaches
         // the window top). The Streams page paints its own background to y=0 and

@@ -2,6 +2,7 @@
 //! with a single Reset and an optional footer note. Choices apply immediately,
 //! so there is no Apply button; Reset is disabled when nothing is changed.
 use crate::{
+    ui::primitives::Cluster,
     ui::primitives::button::{Button, ButtonVariant},
     ui::theme::typography::{TextSize, TypeExt, Weight},
     ui::theme::{palette, size, space},
@@ -137,12 +138,6 @@ impl RenderOnce for FilterSection {
                             .child(hint)
                     })),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(space::S6)
-                    .children(self.children),
-            )
+            .child(Cluster::new(space::S6).children(self.children))
     }
 }
