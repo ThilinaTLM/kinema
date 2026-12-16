@@ -20,7 +20,7 @@ use super::{
     resolve,
     transition::{Transition, spring_config},
 };
-use crate::ui::theme::{Metrics, Palette, motion::tolerance, opacity, size};
+use crate::ui::theme::{Metrics, Palette, lighting, motion::tolerance, size};
 
 /// Drive `apply(el, t)` with a keyed spring toward `active` (1) or rest (0), so
 /// reversing mid-flight keeps its progress and velocity. An instant preset
@@ -44,6 +44,32 @@ pub(crate) fn state_spring<E: IntoElement + 'static>(
                 .with_epsilon(tolerance::EFFECT)
                 .to(target),
             move |el, t| apply(el, t.clamp(0.0, 1.0)),
+        )
+        .into_any_element()
+    }
+}
+
+/// [`state_spring`] without clamping: `apply` sees a `LIVELY` spring's small
+/// overshoot (a knob or check that bounces into place).
+pub(crate) fn state_spring_free<E: IntoElement + 'static>(
+    el: E,
+    key: impl Into<ElementId>,
+    active: bool,
+    preset: Transition,
+    cx: &App,
+    apply: impl FnOnce(E, f32) -> E + 'static,
+) -> AnyElement {
+    let target = if active { 1.0_f32 } else { 0.0 };
+    let resolved = resolve(preset, cx);
+    if resolved.is_instant() {
+        apply(el, target).into_any_element()
+    } else {
+        el.with_spring(
+            key,
+            SpringAnimation::new(spring_config(resolved.spring))
+                .with_epsilon(tolerance::EFFECT)
+                .to(target),
+            apply,
         )
         .into_any_element()
     }
@@ -124,6 +150,33 @@ pub fn focus_ring(palette: &Palette, metrics: &Metrics, radius: Pixels) -> Div {
         )
 }
 
+/// The one focus treatment for hosts that are not opaque: the
+/// `lighting::halo` drawn as rings outside the host's edge
+/// (`lighting::halo_rings`), so a translucent face never shows the glow
+/// through. Add it as the **last** child of a `relative` host while
+/// [`focus_visible`] holds; it is absolute, takes no input and never shifts
+/// layout. `radius` is the host's corner radius. The host must not clip
+/// (`overflow_hidden`) its own children; opaque hosts use the
+/// `lighting::halo` shadow instead (`primitives::Pressable` picks).
+pub fn focus_halo(palette: &Palette, radius: Pixels) -> Div {
+    lighting::halo_rings(palette).into_iter().fold(
+        div().absolute().inset_0(),
+        |layer, (outset, color)| {
+            layer.child(
+                div()
+                    .absolute()
+                    .top(-outset)
+                    .bottom(-outset)
+                    .left(-outset)
+                    .right(-outset)
+                    .rounded(radius + outset)
+                    .border(lighting::HALO_WIDTH)
+                    .border_color(color),
+            )
+        },
+    )
+}
+
 /// Keyed hover flag of the element `key` names; returns the current value and
 /// the `on_hover` listener that keeps it. `key` must be the id of the element
 /// that registers the listener, or another id unique among its siblings.
@@ -176,17 +229,14 @@ impl StateFill {
         Self::new(fill, fill, fill)
     }
 
-    /// List and tab rows: transparent with a `surface_4` hover, or the
-    /// `accent_wash` tint deepened by `SELECTED_HOVER` when selected.
+    /// List and tab rows on a `surface_1` panel: transparent at rest with a
+    /// raised `surface_2` hover; selected rows sit on `surface_3` (pair them
+    /// with a lamp marker, never the fill alone).
     pub fn row(p: &Palette, selected: bool) -> Self {
         if selected {
-            Self::hover(
-                p.accent_wash,
-                p.accent_wash
-                    .blend(p.surface_4.opacity(opacity::SELECTED_HOVER)),
-            )
+            Self::fixed(p.surface_3)
         } else {
-            Self::hover(transparent_black(), p.surface_4)
+            Self::hover(transparent_black(), p.surface_2)
         }
     }
 

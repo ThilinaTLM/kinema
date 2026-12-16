@@ -379,6 +379,49 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
         self.with_animation(id, Animation::new(period).repeat_synced(), f)
             .into_any_element()
     }
+
+    /// [`Self::animate_loop`] for slow ambient motion (the loading sheen):
+    /// the owning view re-renders at most `max_fps` times a second
+    /// (`theme::motion::rate`), not at the display rate.
+    fn animate_loop_throttled(
+        self,
+        id: impl Into<ElementId>,
+        period: Duration,
+        max_fps: f32,
+        cx: &App,
+        f: impl Fn(Self, f32) -> Self + 'static,
+    ) -> AnyElement {
+        if super::reduced(cx) {
+            return f(self, 0.0).into_any_element();
+        }
+        self.with_animation(
+            id,
+            Animation::new(period).repeat_synced().with_max_fps(max_fps),
+            f,
+        )
+        .into_any_element()
+    }
+
+    /// A countdown (a toast's timer line): `f` receives the elapsed fraction
+    /// 0 → 1 over `duration`, linearly, because it shows time rather than
+    /// moving anything, at most `max_fps` times a second. A new `id` restarts
+    /// it. Under reduced motion it renders `f(0)` and stays still; callers
+    /// that would mislead with a frozen countdown branch on
+    /// [`super::reduced`] first.
+    fn animate_countdown(
+        self,
+        id: impl Into<ElementId>,
+        duration: Duration,
+        max_fps: f32,
+        cx: &App,
+        f: impl Fn(Self, f32) -> Self + 'static,
+    ) -> AnyElement {
+        if super::reduced(cx) || duration.is_zero() {
+            return f(self, 0.0).into_any_element();
+        }
+        self.with_animation(id, Animation::new(duration).with_max_fps(max_fps), f)
+            .into_any_element()
+    }
 }
 
 impl<E: IntoElement + 'static> AnimateExt for E {}

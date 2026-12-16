@@ -22,8 +22,6 @@ pub const STATUS_WASH: f32 = 0.10;
 pub const DUOTONE: f32 = 0.20;
 
 // --- Edges ----------------------------------------------------------------------
-/// Alert edge ink (`alert.rs` 0.28).
-pub const ALERT_EDGE: f32 = 0.28;
 /// Selected ("on") button edge of `primary` (`button.rs` 0.35).
 pub const SELECTED_EDGE: f32 = 0.35;
 /// Highlighted card edge of `primary` (`media_card.rs` ACCENT_EDGE_ALPHA).
@@ -48,8 +46,29 @@ pub const INK_FAINT: f32 = 0.45;
 pub const INK_REFRESH: f32 = 0.8;
 /// Disabled over-art button (`overlay.rs` 0.6).
 pub const DISABLED_OVER_ART: f32 = 0.6;
-/// Scrollbar thumb at idle (`scroll_area.rs` IDLE_ALPHA).
-pub const SCROLLBAR_IDLE: f32 = 0.35;
+
+// --- Lamp controls ----------------------------------------------------------------
+/// A disabled primary: `accent` over `canvas` at this level, dimmed but
+/// still recognisably the lamp.
+pub const DISABLED_LAMP: f32 = 0.35;
+/// Ink of a disabled primary: `accent` over `accent_ink` at this level.
+pub const DISABLED_LAMP_INK: f32 = 0.07;
+/// A spinner's track ring, in the spinner's ink.
+pub const SPINNER_TRACK: f32 = 0.18;
+/// A toast's timer line (`accent`).
+pub const TIMER_LINE: f32 = 0.7;
+/// The scrollbar thumb's ink (`ink_1`): thin and quiet, brighter on hover.
+pub const SCROLLBAR_INK: f32 = 0.28;
+pub const SCROLLBAR_INK_HOVER: f32 = 0.45;
+/// Peak of the loading sheen band (white), and the soft top light of a
+/// tinted poster placeholder.
+pub const SHEEN: f32 = 0.07;
+/// A menu separator: a faint ink line, inset.
+pub const MENU_SEPARATOR: f32 = 0.06;
+/// Glass controls over artwork: white at rest and hovered.
+pub const GLASS_ON_ART: f32 = 0.10;
+pub const GLASS_ON_ART_HOVER: f32 = 0.16;
+pub const PLACEHOLDER_LIGHT: f32 = 0.06;
 
 // --- Imagery --------------------------------------------------------------------
 /// Darkening of a substitute image (`thumb.rs` FALLBACK_DIM).
@@ -105,7 +124,6 @@ mod tests {
             SELECTED_HOVER,
             STATUS_WASH,
             DUOTONE,
-            ALERT_EDGE,
             SELECTED_EDGE,
             SELECTED_EDGE_STRONG,
             DESTRUCTIVE_EDGE,
@@ -115,7 +133,6 @@ mod tests {
             INK_FAINT,
             INK_REFRESH,
             DISABLED_OVER_ART,
-            SCROLLBAR_IDLE,
             DIM_FALLBACK,
             DIM_LOADING,
             DIM_MUTED,

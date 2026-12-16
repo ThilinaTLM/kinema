@@ -243,22 +243,93 @@ pub mod controls {
     /// notch, independent of the scroller's text line height.
     pub const WHEEL_LINE: Pixels = px(100. / 3.);
     /// Minimum width of a menu panel.
-    pub const MENU_MIN_WIDTH: Pixels = px(200.);
+    pub const MENU_MIN_WIDTH: Pixels = px(236.);
     /// Active-tab underline: distance from the bottom edge and thickness.
     pub const INDICATOR_INSET: Pixels = px(3.);
     pub const INDICATOR_THICKNESS: Pixels = px(2.);
     /// Width of a toast card in the bottom-right toast region.
-    pub const TOAST_WIDTH: Pixels = px(360.);
+    pub const TOAST_WIDTH: Pixels = px(340.);
     /// Most toasts shown at once; older open toasts wait for a free slot.
     pub const TOAST_MAX_VISIBLE: usize = 3;
     /// Most entries the notification log keeps (oldest dropped first).
     pub const TOAST_LOG_LIMIT: usize = 50;
     /// Unread-count badge on a toolbar icon: height and minimum width.
     pub const COUNT_BADGE: Pixels = px(14.);
-    /// Switch track. Its knob (`space::S12`) travels `space::S12` inside it,
-    /// so the track is fixed geometry rather than a density metric.
-    pub const SWITCH_WIDTH: Pixels = px(28.);
-    pub const SWITCH_HEIGHT: Pixels = px(16.);
+    /// Glyph in a badge (the rating star, a status mark).
+    pub const BADGE_GLYPH: Pixels = px(11.);
+    /// Switch track (34 × 20) and its knob (16). The knob sits
+    /// `space::S2` inside the track and travels `SWITCH_WIDTH -
+    /// SWITCH_HEIGHT`; fixed geometry rather than a density metric.
+    pub const SWITCH_WIDTH: Pixels = px(34.);
+    pub const SWITCH_HEIGHT: Pixels = px(20.);
+    pub const SWITCH_KNOB: Pixels = px(16.);
+    /// Checkbox box and its check glyph.
+    pub const CHECK_BOX: Pixels = px(18.);
+    pub const CHECK_GLYPH: Pixels = px(12.);
+    /// Button side padding at `ControlSize::Md` / `Sm`, and the gap between
+    /// glyph and label.
+    pub const BUTTON_PAD_MD: Pixels = px(14.);
+    pub const BUTTON_PAD_SM: Pixels = px(10.);
+    pub const BUTTON_GAP_MD: Pixels = px(7.);
+    pub const BUTTON_GAP_SM: Pixels = px(6.);
+    /// Segmented option side padding.
+    pub const SEGMENT_PAD_X: Pixels = px(12.);
+    /// Text-tab padding: sides (the lamp underline is inset by the same
+    /// amount) and the underline's gap to the bottom edge.
+    pub const TAB_PAD_X: Pixels = px(10.);
+    pub const TAB_UNDERLINE_BOTTOM: Pixels = px(1.);
+    /// Field side padding.
+    pub const FIELD_PAD_X: Pixels = px(10.);
+    /// A field's leading glyph (search, unit).
+    pub const FIELD_GLYPH: Pixels = px(15.);
+    /// Menu: panel padding, row side padding, gap between glyph and label,
+    /// and the separator's vertical and side inset.
+    pub const MENU_PAD: Pixels = px(5.);
+    pub const MENU_ROW_PAD_X: Pixels = px(9.);
+    pub const MENU_ROW_GAP: Pixels = px(10.);
+    pub const MENU_SEPARATOR_Y: Pixels = px(5.);
+    /// A menu row's leading glyph.
+    pub const MENU_GLYPH: Pixels = px(15.);
+    /// Menu-header (overline) padding: top, bottom.
+    pub const MENU_HEADER_TOP: Pixels = px(7.);
+    pub const MENU_HEADER_BOTTOM: Pixels = px(5.);
+    /// Keycap hint padding: sides and top/bottom.
+    pub const KBD_PAD_X: Pixels = px(5.);
+    pub const KBD_PAD_Y: Pixels = px(3.);
+    /// Toast: icon tile, close button and the timer line.
+    pub const TOAST_TILE: Pixels = px(28.);
+    pub const TOAST_CLOSE: Pixels = px(24.);
+    pub const TOAST_TIMER: Pixels = px(2.);
+    pub const TOAST_GLYPH: Pixels = px(16.);
+    /// Between a toast's tile, text and close button.
+    pub const TOAST_GAP: Pixels = px(10.);
+    pub const TOAST_CLOSE_GLYPH: Pixels = px(13.);
+    /// Tooltip padding: sides and top/bottom.
+    pub const TOOLTIP_PAD_X: Pixels = px(8.);
+    pub const TOOLTIP_PAD_Y: Pixels = px(7.);
+    /// List row padding (sides, top/bottom) and the selection marker:
+    /// width and inset from the row's top and bottom.
+    pub const LIST_ROW_PAD_X: Pixels = px(12.);
+    pub const LIST_ROW_PAD_Y: Pixels = px(9.);
+    pub const LIST_MARKER: Pixels = px(3.);
+    pub const LIST_MARKER_INSET: Pixels = px(9.);
+    /// Progress: bar thickness and the head bead; comet length as a
+    /// fraction of the track.
+    pub const PROGRESS_BAR: Pixels = px(3.);
+    pub const PROGRESS_BEAD: Pixels = px(8.);
+    pub const COMET_FRACTION: f32 = 0.34;
+    /// Spinner stroke box sizes: inline (in buttons) and default.
+    pub const SPINNER_INLINE: Pixels = px(14.);
+    pub const SPINNER: Pixels = px(22.);
+    /// Skeleton text line height.
+    pub const SKELETON_LINE: Pixels = px(10.);
+    /// The sheen band's width as a fraction of its region, and its tilt.
+    pub const SHEEN_BAND: f32 = 0.4;
+    pub const SHEEN_ANGLE: f32 = 100.;
+    /// Scrollbar thumb: idle and hovered width, inset from the edge.
+    pub const SCROLLBAR_THUMB: Pixels = px(4.);
+    pub const SCROLLBAR_THUMB_HOVER: Pixels = px(6.);
+    pub const SCROLLBAR_THUMB_MIN: Pixels = px(20.);
     /// Height of the notification list before it scrolls.
     pub const NOTIFICATION_LIST_MAX_HEIGHT: Pixels = px(420.);
 }

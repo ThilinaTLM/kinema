@@ -94,6 +94,99 @@ pub fn glow(color: Hsla) -> Vec<BoxShadow> {
     ]
 }
 
+/// Rim of a hovered primary (lamp) fill: the highlight brightens a little.
+pub fn rim_accent_hover() -> Vec<BoxShadow> {
+    top_highlight(Hsla::white().opacity(ACCENT_RIM_HOVER))
+}
+
+const ACCENT_RIM_HOVER: f32 = 0.32;
+
+/// An inset shadow of the palette's shadow color (scaled by its alpha).
+fn inset_shade(p: &Palette, y: f32, blur: f32, alpha: f32) -> BoxShadow {
+    BoxShadow::new(px(0.0), px(y), p.shadow.opacity(alpha * p.shadow.a))
+        .blur_radius(px(blur))
+        .inset()
+}
+
+/// A sunken track (segmented control, switch): `inset 0 1 2` at 50 %.
+pub fn well(p: &Palette) -> Vec<BoxShadow> {
+    vec![inset_shade(p, 1.0, 2.0, 0.50)]
+}
+
+/// A field at rest: `inset 0 1 2` at 45 %, a touch lighter than a track.
+pub fn field(p: &Palette) -> Vec<BoxShadow> {
+    vec![inset_shade(p, 1.0, 2.0, 0.45)]
+}
+
+/// A focused field: a 1.5 px `accent_text` ring inside the edge plus an
+/// outer `accent_glow` (`0 0 16 -2`). Put it on the brightened (opaque) fill.
+pub fn field_focus(p: &Palette) -> Vec<BoxShadow> {
+    vec![
+        BoxShadow::new(px(0.0), px(0.0), p.accent_text)
+            .spread_radius(FIELD_RING)
+            .inset(),
+        BoxShadow::new(px(0.0), px(0.0), p.accent_glow)
+            .blur_radius(px(16.0))
+            .spread_radius(px(-2.0)),
+    ]
+}
+
+/// An invalid field: a 1.5 px `err` ring inside the edge.
+pub fn field_invalid(p: &Palette) -> Vec<BoxShadow> {
+    vec![
+        BoxShadow::new(px(0.0), px(0.0), p.err)
+            .spread_radius(FIELD_RING)
+            .inset(),
+    ]
+}
+
+/// Width of a field's focus and invalid rings.
+pub const FIELD_RING: Pixels = px(1.5);
+
+/// The segmented thumb: `rim_strong` plus a tight contact shadow (`0 1 3`).
+pub fn thumb(p: &Palette) -> Vec<BoxShadow> {
+    let mut layers = rim_strong(p);
+    layers.push(
+        BoxShadow::new(px(0.0), px(1.0), p.shadow.opacity(0.45 * p.shadow.a)).blur_radius(px(3.0)),
+    );
+    layers
+}
+
+/// The switch knob's contact shadow (`0 1 3` at 50 %).
+pub fn knob(p: &Palette) -> Vec<BoxShadow> {
+    vec![BoxShadow::new(px(0.0), px(1.0), p.shadow.opacity(0.50 * p.shadow.a)).blur_radius(px(3.0))]
+}
+
+/// The light around a lamp marker (selection bar, tab underline): `0 0 10`.
+pub fn marker(p: &Palette) -> Vec<BoxShadow> {
+    vec![BoxShadow::new(px(0.0), px(0.0), p.accent_glow).blur_radius(px(10.0))]
+}
+
+/// The glowing head of a progress bar: `0 0 12 3`.
+pub fn bead(p: &Palette) -> Vec<BoxShadow> {
+    vec![
+        BoxShadow::new(px(0.0), px(0.0), p.accent_glow)
+            .blur_radius(px(12.0))
+            .spread_radius(px(3.0)),
+    ]
+}
+
+/// The [`halo`] for hosts that are not opaque (ghost buttons, text tabs,
+/// rows at rest): GPUI fills an outer shadow under its whole element, so a
+/// translucent host would show the glow through its face. Instead the halo
+/// is drawn as rings outside the edge, each `(outset, color)` a
+/// [`HALO_WIDTH`] band starting `outset` beyond the host's edge: the solid
+/// `accent_text` ring, then three fading `accent_glow` bands for the bloom.
+pub fn halo_rings(p: &Palette) -> [(Pixels, Hsla); 4] {
+    let glow = |alpha: f32| p.accent_glow.opacity(p.accent_glow.a * alpha);
+    [
+        (HALO_WIDTH, p.accent_text),
+        (HALO_WIDTH * 2., glow(0.55)),
+        (HALO_WIDTH * 3., glow(0.28)),
+        (HALO_WIDTH * 4., glow(0.10)),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,5 +229,28 @@ mod tests {
         assert_eq!(h[1].color, p.accent_text);
         assert_eq!(h[0].color, p.accent_glow);
         assert_eq!(stack([rim(&p), halo(&p)]).len(), 3);
+    }
+
+    #[test]
+    fn halo_rings_start_with_the_solid_ring_and_fade_outwards() {
+        let p = Palette::dark();
+        let rings = halo_rings(&p);
+        assert_eq!(rings[0], (HALO_WIDTH, p.accent_text));
+        for pair in rings.windows(2) {
+            assert!(pair[0].0 < pair[1].0);
+        }
+        for pair in rings[1..].windows(2) {
+            assert!(pair[0].1.a > pair[1].1.a, "the bloom fades out");
+        }
+    }
+
+    #[test]
+    fn field_rings_sit_inside_and_wells_are_inset() {
+        let p = Palette::dark();
+        assert!(field_focus(&p)[0].inset && !field_focus(&p)[1].inset);
+        assert_eq!(field_focus(&p)[0].color, p.accent_text);
+        assert_eq!(field_invalid(&p)[0].color, p.err);
+        assert!(well(&p).iter().chain(field(&p).iter()).all(|s| s.inset));
+        assert!(thumb(&p)[0].inset && !thumb(&p)[1].inset);
     }
 }

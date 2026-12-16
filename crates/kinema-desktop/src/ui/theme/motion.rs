@@ -61,6 +61,8 @@ pub mod tolerance {
 pub mod entry {
     /// Effect progress of an entry's first frame (opacity 0.3).
     pub const FROM: f32 = 0.3;
+    /// Scale a checkbox's check pops in from (`scale(.6)` to 1).
+    pub const CHECK_SCALE_FROM: f32 = 0.6;
 }
 
 /// Reduced motion keeps short crossfades and drops movement and loops.
@@ -150,8 +152,21 @@ pub mod timing {
     pub const STATE_REDRAW_DEFER: Duration = Duration::from_millis(100);
     /// Period of the player metrics report.
     pub const METRICS_REPORT: Duration = Duration::from_secs(5);
-    /// Period of one indeterminate spinner/progress sweep.
-    pub const SPIN_PERIOD: Duration = Duration::from_millis(1000);
+    /// Period of one spinner turn.
+    pub const SPIN_PERIOD: Duration = Duration::from_millis(900);
+    /// Period of one comet sweep across an indeterminate progress bar.
+    pub const COMET_PERIOD: Duration = Duration::from_millis(1250);
+    /// Period of one loading-sheen pass across a placeholder.
+    pub const SHEEN_PERIOD: Duration = Duration::from_millis(1600);
+}
+
+/// Frame-rate caps of slow, ambient motion: a slow loop or countdown
+/// re-renders its view at most this often, instead of at the display rate.
+pub mod rate {
+    /// The loading sheen.
+    pub const SHEEN_FPS: f32 = 30.;
+    /// A toast's timer line.
+    pub const TIMER_FPS: f32 = 20.;
 }
 
 #[cfg(test)]

@@ -78,6 +78,8 @@ pub struct Metrics {
     control_md: Pixels,
     /// Menu, settings and list row.
     pub row: Pixels,
+    /// Menu row (denser than a list row on pointer).
+    pub menu_row: Pixels,
     /// Two-line list row (title over meta).
     pub row_tall: Pixels,
     /// Chip and badge height (not a hit target).
@@ -114,6 +116,7 @@ impl Metrics {
             control_sm: px(28.0),
             control_md: px(32.0),
             row: px(32.0),
+            menu_row: px(30.0),
             row_tall: px(56.0),
             chip: px(20.0),
             icon: px(16.0),
@@ -139,6 +142,7 @@ impl Metrics {
             control_sm: px(48.0),
             control_md: px(48.0),
             row: px(48.0),
+            menu_row: px(48.0),
             row_tall: px(72.0),
             chip: px(24.0),
             icon: px(20.0),
@@ -164,6 +168,7 @@ impl Metrics {
             control_sm: px(48.0),
             control_md: px(56.0),
             row: px(56.0),
+            menu_row: px(56.0),
             row_tall: px(80.0),
             chip: px(24.0),
             icon: px(24.0),
@@ -240,6 +245,7 @@ mod tests {
             (px(16.0), px(14.0), px(28.0))
         );
         assert_eq!((m.row, m.row_tall, m.chip), (px(32.0), px(56.0), px(20.0)));
+        assert_eq!(m.menu_row, px(30.0));
         assert_eq!(m.min_target, px(24.0));
         assert_eq!(m.focus_ring, px(2.0));
         assert_eq!(
@@ -278,6 +284,7 @@ mod tests {
                 assert!(m.control(size) >= m.min_target, "{density:?} {size:?}");
             }
             assert!(m.icon_target >= m.min_target && m.row >= m.min_target);
+            assert!(m.menu_row >= m.min_target && m.menu_row <= m.row);
         }
     }
 

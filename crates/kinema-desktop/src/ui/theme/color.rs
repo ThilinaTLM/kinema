@@ -101,6 +101,10 @@ pub struct Palette {
     pub rating_on_art: Hsla,
     /// Violet hue of the Browse ambient light (amber is `accent`).
     pub brand_wash: Hsla,
+    /// The bright head of a lamp bar (progress bead, comet tip).
+    pub lamp_head: Hsla,
+    /// Switch knob: a white disc on either track, in both modes.
+    pub knob: Hsla,
 }
 
 fn c(hex: u32) -> Hsla {
@@ -239,6 +243,8 @@ impl Palette {
             rating: c(0xF5C451),
             rating_on_art: c(0xF5C451),
             brand_wash: Self::violet(),
+            lamp_head: c(0xFFB08F),
+            knob: c(0xFFFFFF),
         }
     }
 
@@ -284,6 +290,8 @@ impl Palette {
             rating: c(0x8A5D00),
             rating_on_art: c(0xF5C451),
             brand_wash: Self::violet(),
+            lamp_head: c(0xFFB08F),
+            knob: c(0xFFFFFF),
         }
     }
 
@@ -455,6 +463,8 @@ mod tests {
             ("err", p.err, 0xFF5F5F),
             ("info", p.info, 0x8EA6FF),
             ("rating", p.rating, 0xF5C451),
+            ("lamp_head", p.lamp_head, 0xFFB08F),
+            ("knob", p.knob, 0xFFFFFF),
         ] {
             assert_eq!(hex(got), want, "{name}");
         }
@@ -498,6 +508,8 @@ mod tests {
             ("err", p.err, 0xAE2626),
             ("info", p.info, 0x3651C4),
             ("rating", p.rating, 0x8A5D00),
+            ("lamp_head", p.lamp_head, 0xFFB08F),
+            ("knob", p.knob, 0xFFFFFF),
         ] {
             assert_eq!(hex(got), want, "{name}");
         }

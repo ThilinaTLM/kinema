@@ -7,8 +7,15 @@ use gpui::{Pixels, px};
 
 /// Badges, chips, checkboxes and keycaps.
 pub const CHIP: Pixels = px(5.0);
-/// Buttons, fields, segmented items, list and menu rows.
+/// A toast's close button: small square inside a 12 px panel.
+pub const CLOSE: Pixels = px(6.0);
+/// Menu rows (a 12 px menu with 5 px padding) and tooltips.
+pub const MENU_ROW: Pixels = px(7.0);
+/// Buttons, fields and segmented items.
 pub const CONTROL: Pixels = px(8.0);
+/// List rows inside a grouped 14 px panel with 4 px padding (rounded a
+/// touch less than the nested 10 so the rows read as rows).
+pub const ROW: Pixels = px(9.0);
 /// Posters, stills and artwork cards.
 pub const POSTER: Pixels = px(10.0);
 /// Menus, popovers, toasts and tooltips' larger cousins.

@@ -24,6 +24,13 @@ See [the design-language proposal](../../../docs/proposals/design-language/READM
   `@phosphor-icons/core` 2.1.1 npm package; its `README.md` lists the mapping and
   checksums of the source package. The SVGs are regenerated, not checksummed here.
 
+## Motion sprites
+
+- **`motion/spinner-arc.svg`, `motion/spinner-track.svg`**: original Kinema
+  drawings (Apache-2.0), the `Spinner` arc and its faint track ring as
+  `currentColor` strokes on a 24 px grid. The arc is rotated as a sprite
+  (`svg().with_transformation`), so it is rasterized once and never relaid out.
+
 `packaging/test_assets.py` checks the faces (static, names, weights, `tnum`)
 and that every icon file is a bare `currentColor` path SVG. SHA-256 below
 covers the shipped font and logo bytes, not a claim of upstream signed
@@ -46,6 +53,8 @@ ae4eb31f8cd332260a698b6a4391d5fff079e818c152d31d686ac0e1533cc0fa  fonts/MonaSans
 9261dcb61fb5e3c587d50d7a9fdae12bc7422d8822d7ac06b8f34550479575de  fonts/OFL-MonaSans.txt
 108b4e57c9c796d3d38d0428ca7ee39de47ad93187302718d9b2d8864b9b716b  fonts/OFL-Archivo.txt
 b5b1f1da112d18ea2147decfd48ddc1bf2b5aeb6c265381579340e95b15a2bb2  icons-lamp/LICENSE-phosphor.txt
+9fb990fa8be6bf6882e578b97ded20961a481825c4fc81e77b5e7b201a81372e  motion/spinner-arc.svg
+c250fb1727eef9067e53637955a66851484b37487b8d806d537ca5207afc4234  motion/spinner-track.svg
 ```
 
 Verify from this directory: `awk 'NF == 2 && length($1) == 64' README.md | sha256sum -c -`.
