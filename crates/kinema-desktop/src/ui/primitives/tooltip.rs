@@ -5,7 +5,7 @@ use crate::{
         transition::{POPUP_IN, POPUP_OUT},
     },
     ui::theme::typography::{TextSize, TypeExt},
-    ui::theme::{elevation, palette, radius, space},
+    ui::theme::{elevation, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 
@@ -20,7 +20,7 @@ impl Render for Tooltip {
         let tip = div()
             .bg(p.popover)
             .rounded(radius::MD)
-            .border_1()
+            .border(size::HAIRLINE)
             .border_color(p.border)
             .shadow(elevation::sm(p))
             .px(space::S8)

@@ -4,16 +4,19 @@
 //! Both are stateless and controlled: the owner passes `selected` and reacts to
 //! `on_click`. Each is its own tab stop and activates with Enter/Space.
 //!
-//! Accessibility: cards are `RadioButton`s and chips are `RadioButton`s (or
-//! `CheckBox`es when multi-select), named by their label, with `selected`
-//! exposed. The focus ring is a shadow that follows the host radius. Selection
+//! Accessibility: each is a [`Pressable`]: cards and tiles are
+//! `RadioButton`s and chips are `RadioButton`s (or `CheckBox`es when
+//! multi-select), named by their label, with `selected` exposed. `on_click`
+//! receives the `ClickEvent` like every pressable. The focus ring is
+//! Pressable's inset ring. Selection
 //! is also shown by an edge and fill (and a check on multi-select chips), not
 //! by colour alone. Arrow keys between siblings are not provided: each option
 //! is a separate tab stop and the owner owns the group.
 use crate::ui::theme::layout::controls::CHOICE_TILE_WIDTH;
 use crate::{
-    ui::motion::interaction::focus_ring,
+    ui::motion::interaction::StateFill,
     ui::primitives::Icon,
+    ui::primitives::pressable::{ClickHandler, Pressable},
     ui::primitives::IconName,
     ui::theme::typography::{TextSize, TypeExt, Weight},
     ui::theme::{ControlSize, metrics, palette, radius, size, space},
@@ -21,7 +24,14 @@ use crate::{
 use gpui::{prelude::*, *};
 use std::rc::Rc;
 
-type ClickHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+/// Unselected options brighten on hover; the selected one stays put.
+fn choice_fill(p: &crate::ui::theme::Palette, selected: bool) -> StateFill {
+    if selected {
+        StateFill::fixed(p.selection)
+    } else {
+        StateFill::hover(p.secondary, p.accent)
+    }
+}
 
 /// A selectable card: radio mark, title, optional one-line status.
 #[derive(IntoElement)]
@@ -51,7 +61,10 @@ impl ChoiceCard {
         self.selected = selected;
         self
     }
-    pub fn on_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
         self.on_click = Some(Rc::new(handler));
         self
     }
@@ -60,7 +73,6 @@ impl ChoiceCard {
 impl RenderOnce for ChoiceCard {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
-        let m = metrics(cx);
         let selected = self.selected;
         let handler = self.on_click;
         let label: SharedString = match &self.subtitle {
@@ -79,8 +91,11 @@ impl RenderOnce for ChoiceCard {
                 p.subtle_foreground
             }),
         );
-        div()
-            .id(self.id)
+        Pressable::new(self.id, Role::RadioButton)
+            .name(label)
+            .selected(selected)
+            .fill(choice_fill(&p, selected))
+            .on_click_rc(handler)
             .w_full()
             .px(space::S12)
             .py(space::S8)
@@ -90,15 +105,6 @@ impl RenderOnce for ChoiceCard {
             .rounded(radius::MD)
             .border(size::HAIRLINE)
             .border_color(if selected { p.primary } else { p.border })
-            .bg(if selected { p.selection } else { p.secondary })
-            .cursor_pointer()
-            .focusable()
-            .tab_stop(true)
-            .role(Role::RadioButton)
-            .aria_label(label)
-            .aria_selected(selected)
-            .when(!selected, |el| el.hover(move |s| s.bg(p.accent)))
-            .focus_visible(move |s| s.shadow(vec![focus_ring(&p, m.focus_ring)]))
             .child(mark)
             .child(
                 div()
@@ -125,11 +131,6 @@ impl RenderOnce for ChoiceCard {
                             .child(sub)
                     })),
             )
-            .on_click(move |_, window, cx| {
-                if let Some(handler) = &handler {
-                    handler(window, cx);
-                }
-            })
     }
 }
 
@@ -168,7 +169,10 @@ impl ChoiceChip {
         self.selected = selected;
         self
     }
-    pub fn on_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
         self.on_click = Some(Rc::new(handler));
         self
     }
@@ -184,8 +188,18 @@ impl RenderOnce for ChoiceChip {
             Some(n) => format!("{}, {n}", self.label).into(),
             None => self.label.clone(),
         };
-        div()
-            .id(self.id)
+        Pressable::new(
+            self.id,
+            if self.multi {
+                Role::CheckBox
+            } else {
+                Role::RadioButton
+            },
+        )
+        .name(label)
+        .selected(selected)
+        .fill(choice_fill(&p, selected))
+        .on_click_rc(handler)
             .h(m.control(ControlSize::Sm))
             .px(space::S12)
             .flex()
@@ -195,19 +209,6 @@ impl RenderOnce for ChoiceChip {
             .rounded(radius::MD)
             .border(size::HAIRLINE)
             .border_color(if selected { p.primary } else { p.border })
-            .bg(if selected { p.selection } else { p.secondary })
-            .cursor_pointer()
-            .focusable()
-            .tab_stop(true)
-            .role(if self.multi {
-                Role::CheckBox
-            } else {
-                Role::RadioButton
-            })
-            .aria_label(label)
-            .aria_selected(selected)
-            .when(!selected, |el| el.hover(move |s| s.bg(p.accent)))
-            .focus_visible(move |s| s.shadow(vec![focus_ring(&p, m.focus_ring)]))
             .when(self.multi && selected, |el| {
                 el.pl(space::S8).child(
                     Icon::new(IconName::Check)
@@ -236,11 +237,6 @@ impl RenderOnce for ChoiceChip {
                     })
                     .child(n.to_string())
             }))
-            .on_click(move |_, window, cx| {
-                if let Some(handler) = &handler {
-                    handler(window, cx);
-                }
-            })
     }
 }
 
@@ -283,7 +279,10 @@ impl ChoiceTile {
         self.selected = selected;
         self
     }
-    pub fn on_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
         self.on_click = Some(Rc::new(handler));
         self
     }
@@ -309,8 +308,11 @@ impl RenderOnce for ChoiceTile {
             } else {
                 p.foreground
             }));
-        div()
-            .id(self.id)
+        Pressable::new(self.id, Role::RadioButton)
+            .name(label)
+            .selected(selected)
+            .fill(choice_fill(&p, selected))
+            .on_click_rc(handler)
             .w(CHOICE_TILE_WIDTH)
             .p(space::S12)
             .flex()
@@ -319,15 +321,6 @@ impl RenderOnce for ChoiceTile {
             .rounded(radius::LG)
             .border(size::HAIRLINE)
             .border_color(if selected { p.primary } else { p.border })
-            .bg(if selected { p.selection } else { p.secondary })
-            .cursor_pointer()
-            .focusable()
-            .tab_stop(true)
-            .role(Role::RadioButton)
-            .aria_label(label)
-            .aria_selected(selected)
-            .when(!selected, |el| el.hover(move |s| s.bg(p.accent)))
-            .focus_visible(move |s| s.shadow(vec![focus_ring(&p, m.focus_ring)]))
             .child(
                 div()
                     .flex()
@@ -371,10 +364,5 @@ impl RenderOnce for ChoiceTile {
                     })
                     .child(meta)
             }))
-            .on_click(move |_, window, cx| {
-                if let Some(handler) = &handler {
-                    handler(window, cx);
-                }
-            })
     }
 }

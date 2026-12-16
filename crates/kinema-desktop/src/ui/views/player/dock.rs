@@ -1,5 +1,6 @@
 //! Dock controls and timeline.
 use super::*;
+use crate::ui::motion::interaction;
 
 impl PlayerWindow {
     pub(super) fn timeline_ratio(&self, x: Pixels) -> f64 {
@@ -56,7 +57,7 @@ impl PlayerWindow {
     }
     pub(super) fn timeline(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = Palette::cinema();
-        let ring = metrics(cx).focus_ring;
+        let m = metrics(cx);
         let entity = cx.entity();
         let seekable = self.can_seek();
         let duration = self.state.duration.filter(|d| *d > 0.).unwrap_or(0.);
@@ -143,7 +144,9 @@ impl PlayerWindow {
             } else {
                 CursorStyle::Arrow
             })
-            .focus_visible(move |style| style.border(ring).border_color(p.ring))
+            .when(interaction::focus_visible(&self.controls[TIMELINE], window), |el| {
+                el.child(interaction::focus_ring(&p, &m, radius::MD))
+            })
             .child(track)
             .when(seekable, |el| {
                 let size = if active {
@@ -159,7 +162,7 @@ impl PlayerWindow {
                         .size(size)
                         .rounded(radius::FULL)
                         .bg(p.foreground)
-                        .border_2()
+                        .border(s::S2)
                         .border_color(p.primary),
                 )
             })

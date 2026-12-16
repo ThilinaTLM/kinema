@@ -383,7 +383,7 @@ impl Menu {
             .aria_label(self.label.clone())
             .bg(p.popover)
             .rounded(radius::XL)
-            .border_1()
+            .border(size::HAIRLINE)
             .border_color(p.border)
             .shadow(elevation::lg(&p))
             .p(space::S4)

@@ -93,7 +93,7 @@ impl Transfers {
             },
         )
         .body(message)
-        .on_close(move |cx| {
+        .on_closed(move |cx| {
             let _ = weak.update(cx, |t, cx| {
                 if t.result.as_ref().is_some_and(|(_, m)| *m == seen) {
                     t.result = None;

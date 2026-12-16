@@ -5,6 +5,7 @@
 //! chooses and Esc closes and returns focus to the trigger.
 use super::*;
 use crate::ui::theme::typography::{TextSize, TypeExt, Weight};
+use crate::ui::{motion::interaction::StateFill, primitives::Pressable};
 
 /// A typed compact select. Subscribe to `SelectEvent::Changed` for updates.
 pub enum SelectEvent<T> {
@@ -128,55 +129,48 @@ impl<T: Clone + PartialEq + 'static> Render for Select<T> {
             .find(|(v, _)| *v == self.value)
             .map(|(_, l)| l.clone())
             .unwrap_or_default();
-        div()
-            .id("select")
-            .role(Role::ComboBox)
-            .aria_label(self.name())
+        let (glass, glass_hover, glass_edge) = p.glass();
+        Pressable::new("select", Role::ComboBox)
+            .name(self.name())
             .aria_value(label.clone())
-            .aria_expanded(self.menu.is_some())
-            .track_focus(&self.focus)
-            .focus_visible(move |s| s.border(m.focus_ring).border_color(p.ring))
-            .tab_stop(true)
-            .relative()
-            .rounded(if self.toolbar { radius::LG } else { radius::MD })
-            .child({
-                let face = div()
-                    .flex()
-                    .items_center()
-                    .gap(space::S6)
-                    .text_color(p.foreground)
-                    .children(
-                        self.icon
-                            .map(|icon| Icon::new(icon).color(p.muted_foreground)),
-                    )
-                    .children(
-                        self.prefix
-                            .clone()
-                            .map(|prefix| div().text_color(p.subtle_foreground).child(prefix)),
-                    )
-                    .child(label)
-                    .child(Icon::new(IconName::ChevronDown).color(p.muted_foreground));
-                if self.toolbar {
-                    let (fill, hover, edge) = p.glass();
-                    face.h(m.toolbar_control())
-                        .rounded(radius::LG)
-                        .px(space::S12)
-                        .bg(fill)
-                        .border(size::HAIRLINE)
-                        .border_color(edge)
-                        .text(TextSize::Sm)
-                        .weight(Weight::Medium)
-                        .hover(move |s| s.bg(hover))
-                } else {
-                    face.h(m.control(ControlSize::Sm))
-                        .rounded(radius::MD)
-                        .px(space::S8)
-                        .bg(p.secondary)
-                        .border_1()
-                        .border_color(p.input)
-                        .text(TextSize::Base)
-                }
+            .expanded(self.menu.is_some())
+            .focus_handle(self.focus.clone())
+            .fill(if self.toolbar {
+                StateFill::hover(glass, glass_hover)
+            } else {
+                StateFill::fixed(p.secondary)
             })
+            .flex()
+            .items_center()
+            .gap(space::S6)
+            .text_color(p.foreground)
+            .border(size::HAIRLINE)
+            .when(self.toolbar, |el| {
+                el.h(m.toolbar_control())
+                    .rounded(radius::LG)
+                    .px(space::S12)
+                    .border_color(glass_edge)
+                    .text(TextSize::Sm)
+                    .weight(Weight::Medium)
+            })
+            .when(!self.toolbar, |el| {
+                el.h(m.control(ControlSize::Sm))
+                    .rounded(radius::MD)
+                    .px(space::S8)
+                    .border_color(p.input)
+                    .text(TextSize::Base)
+            })
+            .children(
+                self.icon
+                    .map(|icon| Icon::new(icon).color(p.muted_foreground)),
+            )
+            .children(
+                self.prefix
+                    .clone()
+                    .map(|prefix| div().text_color(p.subtle_foreground).child(prefix)),
+            )
+            .child(label)
+            .child(Icon::new(IconName::ChevronDown).color(p.muted_foreground))
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                 this.open(!event.is_keyboard(), window, cx)
             }))

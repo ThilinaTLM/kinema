@@ -10,7 +10,7 @@
 //!   shows again.
 //! * **Closing.** The close button and a timer both close the occurrence. A
 //!   closed occurrence stays closed while its spec keeps being requested, and
-//!   `on_close` runs once so the owner can clear transient state. A spec that
+//!   `on_closed` runs once so the owner can clear transient state. A spec that
 //!   stops being requested is forgotten, so the same condition coming back later
 //!   shows again.
 //! * **Lifetime.** Specs are sticky unless given a timeout. Hovering the region
@@ -39,6 +39,7 @@ use std::{
 };
 
 use gpui::{prelude::*, *};
+use crate::ui::primitives::pressable::ClickHandler;
 
 use crate::{
     ui::motion::{
@@ -117,8 +118,10 @@ impl ToastSpec {
         self.timeout = Some(timeout);
         self
     }
-    /// Runs once when the user or the timer closes this occurrence.
-    pub fn on_close(mut self, on_close: impl Fn(&mut App) + 'static) -> Self {
+    /// Runs once when the user or the timer closes this occurrence. A
+    /// lifecycle notice, not an input event: the timer has no window, so it
+    /// receives only `&mut App` (the close button's click is `Toast::on_close`).
+    pub fn on_closed(mut self, on_close: impl Fn(&mut App) + 'static) -> Self {
         self.on_close = Some(Rc::new(on_close));
         self
     }
@@ -472,7 +475,7 @@ impl Render for ToastHost {
                     }
                     let host = host.clone();
                     let id = shown.id.clone();
-                    toast.close = Some(Rc::new(move |_, cx| {
+                    toast.close = Some(Rc::new(move |_, _, cx| {
                         let _ = host.update(cx, |h, cx| {
                             h.mark_read(&id);
                             h.close(&id, cx)
@@ -514,7 +517,7 @@ pub struct Toast {
     title: SharedString,
     body: Option<SharedString>,
     action: Option<Button>,
-    close: Option<Run>,
+    close: Option<ClickHandler>,
 }
 
 impl Toast {
@@ -536,7 +539,11 @@ impl Toast {
         self.action = Some(action);
         self
     }
-    pub fn on_close(mut self, close: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+    /// The close button's click (pointer, Enter/Space or tap).
+    pub fn on_close(
+        mut self,
+        close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
         self.close = Some(Rc::new(close));
         self
     }
@@ -635,7 +642,7 @@ impl RenderOnce for Toast {
                 el.child(
                     div().flex_none().child(
                         Button::icon_button(close_id, IconName::Close, "Dismiss")
-                            .on_click(move |_, window, cx| close(window, cx)),
+                            .on_click(move |event, window, cx| close(event, window, cx)),
                     ),
                 )
             })
@@ -720,7 +727,7 @@ mod timer_tests {
     fn spec(closed: &Rc<Cell<usize>>, timed: bool) -> ToastSpec {
         let count = closed.clone();
         let spec = ToastSpec::new("k", AlertTone::Success, "Saved")
-            .on_close(move |_| count.set(count.get() + 1));
+            .on_closed(move |_| count.set(count.get() + 1));
         if timed { spec.timeout(TIMEOUT) } else { spec }
     }
 

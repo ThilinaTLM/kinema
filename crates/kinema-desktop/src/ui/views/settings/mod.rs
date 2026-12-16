@@ -7,6 +7,7 @@ use crate::{
     credentials::SecretString,
     player::PlayerChoice,
     settings::{MotionChoice, PosterSize, Settings, ThemeChoice},
+    ui::primitives::Pressable,
     ui::primitives::button::Button,
     ui::primitives::icon::IconName,
     ui::primitives::menu::{Select, SelectEvent},
@@ -32,7 +33,7 @@ mod tests;
 mod welcome;
 pub use welcome::{WelcomeClosed, WelcomeStep};
 
-use crate::ui::motion::{Axis, SmoothWheel};
+use crate::ui::motion::{Axis, SmoothWheel, interaction::StateFill};
 use accounts::*;
 use gpui::{prelude::*, *};
 use kinema_core::provider::{ProviderId, ProviderPriority};
@@ -761,27 +762,24 @@ impl Render for SettingsWindow {
                         }
                     }))
                     .children(Section::ALL.into_iter().map(|section| {
-                        div()
-                            .id(("settings-section", section as usize))
-                            .role(Role::Tab)
-                            .aria_selected(section == selected)
+                        let current = section == selected;
+                        Pressable::new(("settings-section", section as usize), Role::Tab)
+                            .name(section.label())
+                            .selected(current)
+                            .tab_stop(false)
+                            .show_ring(current && sidebar_focus)
+                            .fill(StateFill::row(&p, current))
                             .h(m.row)
                             .px(s::S16)
                             .flex()
                             .items_center()
                             .border_l(s::S2)
-                            .border_color(if section == selected {
+                            .border_color(if current {
                                 p.primary
                             } else {
                                 transparent_black()
                             })
-                            .when(section == selected, |el| {
-                                el.bg(p.selection).text_color(p.primary_text)
-                            })
-                            .when(section == selected && sidebar_focus, |el| {
-                                el.border(m.focus_ring).border_color(p.ring)
-                            })
-                            .hover(|el| el.bg(p.accent))
+                            .when(current, |el| el.text_color(p.primary_text))
                             .child(section.label())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.section = section;

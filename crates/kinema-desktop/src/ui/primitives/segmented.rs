@@ -4,11 +4,18 @@
 //! `selected`, name, position and set size. The group has one tab stop; once
 //! focused, Left/Up and Right/Down move the selection with wraparound and
 //! Home/End jump to the first/last option (selection follows focus, so no
-//! Enter/Space is needed). The focus ring follows the host radius. The
-//! selected option is a raised pill with accent ink, not colour alone.
+//! Enter/Space is needed). The group draws the one focus ring
+//! (`interaction::focus_ring`) inside its track, following the track radius.
+//! Options are [`Pressable`] tabs without their own tab stop; unselected ones
+//! fade in the `accent` fill on hover. The selected option is a raised pill
+//! with accent ink, not colour alone.
 use crate::{
-    ui::motion::{interaction::state_spring, transition::FEEDBACK},
+    ui::motion::{
+        interaction::{StateFill, focus_ring, focus_visible, state_spring},
+        transition::FEEDBACK,
+    },
     ui::primitives::Icon,
+    ui::primitives::Pressable,
     ui::primitives::IconName,
     ui::theme::typography::{TextSize, TypeExt, Weight},
     ui::theme::{ControlSize, elevation, metrics, opacity, palette, radius, size, space},
@@ -85,9 +92,14 @@ impl<T: Clone + PartialEq + 'static> Segmented<T> {
     }
 }
 impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
         let m = metrics(cx);
+        let focus = window
+            .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle().tab_stop(true))
+            .read(cx)
+            .clone();
+        let ring = focus_visible(&focus, window);
         let selected = self
             .options
             .iter()
@@ -139,17 +151,18 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
         };
         div()
             .id(self.id)
+            .relative()
             .flex()
-            .border(m.focus_ring)
-            .border_color(transparent_black())
+            .h(height)
             .p(space::S2)
-            .m(-(m.focus_ring + space::S2))
-            .rounded(outer + space::S2 + m.focus_ring)
-            .focusable()
+            .rounded(outer)
+            .bg(track)
+            .border(size::HAIRLINE)
+            .border_color(track_edge)
+            .track_focus(&focus)
             .tab_stop(true)
             .role(Role::TabList)
             .when_some(group_label, |el, label| el.aria_label(label))
-            .focus_visible(move |s| s.border_color(p.ring))
             .on_key_down(move |event, window, cx| {
                 if let Some(index) = navigate(selected, options.len(), &event.keystroke.key) {
                     cx.stop_propagation();
@@ -158,15 +171,6 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                     }
                 }
             })
-            .child(
-                div()
-                    .flex()
-                    .h(height)
-                    .p(space::S2)
-                    .rounded(outer)
-                    .bg(track)
-                    .border(size::HAIRLINE)
-                    .border_color(track_edge)
                     .children(self.options.into_iter().enumerate().map(
                         |(index, (value, label))| {
                             let active = value == self.selected;
@@ -206,9 +210,15 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                                         .text_color(inactive_ink.blend(active_ink.opacity(t)))
                                 },
                             );
-                            div()
-                                .id(("segment", index))
-                                .relative()
+                            Pressable::new(("segment", index), Role::Tab)
+                                .name(label.clone())
+                                .selected(active)
+                                .tab_stop(false)
+                                .fill(if active {
+                                    StateFill::fixed(transparent_black())
+                                } else {
+                                    StateFill::hover(transparent_black(), p.accent)
+                                })
                                 .h_full()
                                 .min_w(space::S32)
                                 // Width comes from an invisible copy of the label plus padding.
@@ -219,13 +229,8 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                                 .rounded(inner)
                                 .text(TextSize::Sm)
                                 .weight(Weight::Medium)
-                                .role(Role::Tab)
-                                .aria_label(label.clone())
-                                .aria_selected(active)
                                 .aria_position_in_set(index + 1)
                                 .aria_size_of_set(count)
-                                .cursor_pointer()
-                                .when(!active, |el| el.hover(move |s| s.bg(p.accent)))
                                 .child(div().invisible().child(content(
                                     index,
                                     label,
@@ -238,8 +243,8 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                                     }
                                 })
                         },
-                    )),
-            )
+                    ))
+            .when(ring, |el| el.child(focus_ring(&p, &m, outer)))
     }
 }
 #[cfg(test)]

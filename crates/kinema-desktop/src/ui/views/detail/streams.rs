@@ -310,9 +310,8 @@ impl Detail {
         }
         let play = cx.entity().downgrade();
         row.build(cx)
-            .track_focus(&focus)
-            .tab_stop(true)
-            .tooltip(tooltip(candidate.name.clone()))
+            .focus_handle(focus)
+            .tooltip(candidate.name.clone())
             .debug_selector(move || format!("stream-row-{i}"))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 click_focus.focus(window, cx)

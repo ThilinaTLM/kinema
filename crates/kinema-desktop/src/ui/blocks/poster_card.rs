@@ -3,7 +3,11 @@
 use crate::ui::theme::opacity;
 use crate::{
     ui::blocks::state_toggle::{StateToggle, ToggleKind, ToggleStatus},
-    ui::motion::{self, AnimateExt, CardHover, card_hover as hv, transition::CROSSFADE},
+    ui::motion::{
+        self, AnimateExt, CardHover, card_hover as hv,
+        interaction::{focus_ring, focus_visible},
+        transition::CROSSFADE,
+    },
     ui::primitives::badge::{self, Badge},
     ui::primitives::menu::{ContextMenuExt, MenuItem},
     ui::theme::typography::{TextSize, TypeExt, Weight},
@@ -13,9 +17,6 @@ use gpui::{prelude::*, *};
 use std::{sync::Arc, time::Instant};
 fn col() -> Div {
     div().flex().flex_col().gap(s::S8)
-}
-fn focus_is_visible(focus: &FocusHandle, window: &Window) -> bool {
-    window.last_input_was_keyboard() && focus.is_focused(window)
 }
 pub struct PosterCard {
     index: usize,
@@ -322,18 +323,11 @@ impl Render for PosterCard {
                     .absolute()
                     .inset_0()
                     .rounded(radius::LG)
-                    .border_1()
+                    .border(theme::size::HAIRLINE)
                     .border_color(p.poster_edge),
             )
-            .when(focus_is_visible(&self.focus, window), |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .rounded(radius::LG)
-                        .border(theme::metrics(cx).focus_ring)
-                        .border_color(p.ring),
-                )
+            .when(focus_visible(&self.focus, window), |el| {
+                el.child(focus_ring(&p, &theme::metrics(cx), radius::LG))
             });
         let lift = style_lift(lift, hover.lift);
         let card = div()

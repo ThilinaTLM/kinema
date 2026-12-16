@@ -8,7 +8,11 @@
 use crate::ui::theme::layout::controls;
 use crate::ui::theme::opacity;
 use crate::{
-    ui::motion::{self, transition::CROSSFADE},
+    ui::motion::{
+        self,
+        interaction::{focus_ring, focus_visible},
+        transition::CROSSFADE,
+    },
     ui::theme::{metrics, palette, size, space},
 };
 use gpui::{prelude::*, *};
@@ -82,7 +86,14 @@ impl ScrollArea {
 impl RenderOnce for ScrollArea {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
-        let ring = metrics(cx).focus_ring;
+        let m = metrics(cx);
+        let focus = window
+            .use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| {
+                cx.focus_handle().tab_stop(true)
+            })
+            .read(cx)
+            .clone();
+        let ring = focus_visible(&focus, window);
         let keys = self.handle.clone();
         let paint_handle = self.handle.clone();
         let pointer = self.handle.clone();
@@ -145,9 +156,8 @@ impl RenderOnce for ScrollArea {
                     .overflow_y_scroll()
                     .track_scroll(&self.handle)
                     .on_scroll_wheel(wheel)
-                    .focusable()
+                    .track_focus(&focus)
                     .tab_stop(true)
-                    .focus_visible(move |s| s.border(ring).border_color(p.ring))
                     .on_key_down(move |event, window, cx| {
                         let mut offset = keys.offset();
                         let Some(y) = key_target(
@@ -260,6 +270,7 @@ impl RenderOnce for ScrollArea {
                         .size_full(),
                     ),
             )
+            .when(ring, |el| el.child(focus_ring(&p, &m, Pixels::ZERO)))
     }
 }
 

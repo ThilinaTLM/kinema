@@ -48,7 +48,7 @@ impl RenderOnce for SkeletonCard {
                     .absolute()
                     .inset_0()
                     .rounded(radius::LG)
-                    .border_1()
+                    .border(theme::size::HAIRLINE)
                     .border_color(p.poster_edge),
             )
     }

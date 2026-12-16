@@ -4,14 +4,16 @@
 //! [`Popover::label`] (or by its content). Enter/Space/Down open the panel and
 //! move focus into it; Esc or an outside press closes it and returns focus to
 //! the trigger. The panel is a `Dialog` carrying the same name. It is
-//! nonmodal, so Tab may leave it. The trigger focus ring follows the host
-//! radius.
+//! nonmodal, so Tab may leave it. The trigger is a [`Pressable`]: its focus
+//! ring sits inside the trigger edge (`radius::LG`, the header chip radius),
+//! over the face, and never shifts layout. Faces draw their own hover fill.
 use crate::{
+    ui::primitives::Pressable,
     ui::motion::{
         Presence,
         transition::{POPUP_IN, POPUP_OUT},
     },
-    ui::theme::{elevation, metrics, palette, radius, space},
+    ui::theme::{elevation, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 
@@ -178,15 +180,11 @@ impl RenderOnce for Popover {
         let trigger = self.trigger.map(|build| build(open));
         let panel_label = self.label.clone();
         let mut root = div().id(self.id).relative().flex().flex_col().child(
-            div()
-                .id("popover-trigger")
-                .track_focus(&state.read(cx).trigger)
-                .tab_stop(true)
-                .role(Role::Button)
-                .aria_expanded(open)
-                .when_some(self.label, |el, label| el.aria_label(label))
+            Pressable::new("popover-trigger", Role::Button)
+                .focus_handle(state.read(cx).trigger.clone())
+                .expanded(open)
+                .when_some(self.label, |el, label| el.name(label))
                 .rounded(radius::LG)
-                .focus_visible(move |s| s.border(m.focus_ring).border_color(p.ring))
                 .on_click(move |_, window, cx| {
                     click_state.update(cx, |this, cx| {
                         if this.is_open(cx) {
@@ -218,7 +216,7 @@ impl RenderOnce for Popover {
                 .max_w(window.viewport_size().width - space::S16)
                 .bg(p.popover)
                 .rounded(radius::XL)
-                .border_1()
+                .border(size::HAIRLINE)
                 .border_color(p.border)
                 .shadow(elevation::lg(&p))
                 .text_color(p.foreground)

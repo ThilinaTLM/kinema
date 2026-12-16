@@ -10,6 +10,7 @@
 // Element painting and IME integration adapted from gpui-pre 0.3.9 examples/input.rs
 // (Zed Industries contributors, Apache-2.0).
 use crate::{
+    ui::motion::interaction::{focus_ring, focus_visible},
     ui::theme::typography::{TextSize, TypeExt},
     ui::theme::{ControlSize, metrics, palette, radius, size, space},
 };
@@ -819,7 +820,7 @@ impl Render for TextInput {
             .when(!chromeless, |el| {
                 el.rounded(radius::MD)
                     .bg(p.secondary)
-                    .border_1()
+                    .border(size::HAIRLINE)
                     .border_color(if self.invalid {
                         p.destructive
                     } else if focused {
@@ -928,31 +929,10 @@ impl Render for TextInput {
                     .overflow_hidden()
                     .child(TextElement { input: cx.entity() }),
             )
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, _| {
-                        if !disabled
-                            && !chromeless
-                            && focus.is_focused(window)
-                            && window.last_input_was_keyboard()
-                        {
-                            window.paint_quad(
-                                outline(
-                                    bounds.dilate(space::S2 + m.focus_ring),
-                                    p.ring,
-                                    BorderStyle::Solid,
-                                )
-                                .corner_radii(radius::MD + space::S2 + m.focus_ring)
-                                .border_widths(m.focus_ring),
-                            );
-                        }
-                    },
-                )
-                .absolute()
-                .left(Pixels::ZERO)
-                .top(Pixels::ZERO)
-                .size_full(),
+            // The one focus ring, inside the field edge (never shifts layout).
+            .when(
+                !disabled && !chromeless && focus_visible(&focus, window),
+                |el| el.child(focus_ring(&p, &m, radius::MD)),
             )
     }
 }

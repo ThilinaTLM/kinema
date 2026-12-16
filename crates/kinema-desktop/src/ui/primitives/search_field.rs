@@ -4,8 +4,15 @@
 //! placeholder may refine the hint). Tab moves from the field to the clear
 //! button, which appears only for non-empty text, is a named `Button`, and is
 //! activated with Enter/Space or a click; clearing returns focus to the field.
-//! Keyboard focus draws a ring that follows the field radius.
+//! Keyboard focus draws the one focus ring (`interaction::focus_ring`) inside
+//! the field edge; the clear button is a [`Pressable`] with its own ring. The
+//! header field fades to the glass hover fill like the other header controls.
 use crate::{
+    ui::motion::{
+        interaction::{StateFill, focus_ring, hover_state},
+        transition::FEEDBACK,
+    },
+    ui::primitives::Pressable,
     ui::primitives::icon::{Icon, IconName},
     ui::primitives::text_input::{TextInput, TextInputEvent},
     ui::theme::typography::{TextSize, TypeExt, Weight},
@@ -129,11 +136,11 @@ impl Render for SearchField {
         let focus = self.input.read(cx).focus_handle(cx);
         let focused = focus.is_focused(window);
         let ring = focused && window.last_input_was_keyboard();
-        let gap_ring = |color: Hsla, spread: Pixels| {
-            BoxShadow::new(Pixels::ZERO, Pixels::ZERO, color).spread_radius(spread)
-        };
-        div()
+        let corner = if self.toolbar { radius::LG } else { radius::MD };
+        let (hovered, on_hover) = hover_state("kinema-search-field", window, cx);
+        let field = div()
             .id("kinema-search-field")
+            .relative()
             .flex()
             .items_center()
             .gap(space::S4)
@@ -145,20 +152,10 @@ impl Render for SearchField {
             .w_full()
             .pl(if self.toolbar { space::S12 } else { space::S8 })
             .pr(space::S2)
-            .rounded(if self.toolbar { radius::LG } else { radius::MD })
-            .bg(fill)
-            .when(self.toolbar && !focused, |el| {
-                el.hover(move |s| s.bg(hover))
-            })
+            .rounded(corner)
+            .on_hover(on_hover)
             .border(size::HAIRLINE)
             .border_color(if focused { p.primary } else { edge })
-            // Keyboard focus ring follows the host radius: 2 px gap, then the ring.
-            .when(ring, |el| {
-                el.shadow(vec![
-                    gap_ring(p.background, space::S2),
-                    gap_ring(p.ring, space::S2 + m.focus_ring),
-                ])
-            })
             .child(Icon::new(IconName::Search).color(p.muted_foreground))
             .child(div().flex_1().min_w(Pixels::ZERO).child(self.input.clone()))
             .when_some(
@@ -183,14 +180,11 @@ impl Render for SearchField {
             )
             .when(nonempty, |s| {
                 s.child(
-                    div()
-                        .id("clear-search")
-                        .role(Role::Button)
-                        .aria_label("Clear search")
-                        .tab_stop(true)
-                        .track_focus(&self.clear_focus)
+                    Pressable::new("clear-search", Role::Button)
+                        .name("Clear search")
+                        .focus_handle(self.clear_focus.clone())
+                        .fill(StateFill::hover(transparent_black(), p.accent))
                         .rounded(radius::SM)
-                        .focus_visible(move |s| s.border_2().border_color(p.ring))
                         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                             if event.keystroke.key == "enter" || event.keystroke.key == "space" {
                                 this.input.update(cx, |input, cx| input.set_text("", cx));
@@ -202,8 +196,6 @@ impl Render for SearchField {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.accent).text_color(p.foreground))
                         .child(Icon::new(IconName::Close).color(p.muted_foreground))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.input.update(cx, |input, cx| input.set_text("", cx));
@@ -211,6 +203,21 @@ impl Render for SearchField {
                         })),
                 )
             })
+            .when(ring, |el| el.child(focus_ring(&p, &m, corner)));
+        // Only the header field reacts to hover; focus holds the rest fill.
+        let fill = if self.toolbar && !focused {
+            StateFill::hover(fill, hover)
+        } else {
+            StateFill::fixed(fill)
+        };
+        fill.apply(
+            field,
+            "search-field-fill",
+            hovered,
+            true,
+            FEEDBACK,
+            cx,
+        )
     }
 }
 
