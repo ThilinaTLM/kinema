@@ -8,9 +8,10 @@
 //! `RadioButton`s and chips are `RadioButton`s (or `CheckBox`es when
 //! multi-select), named by their label, with `selected` exposed. `on_click`
 //! receives the `ClickEvent` like every pressable. The focus ring is
-//! Pressable's inset ring. Selection
-//! is also shown by an edge and fill (and a check on multi-select chips), not
-//! by colour alone. Arrow keys between siblings are not provided: each option
+//! Pressable's halo. Lamp: options are a raised tone with a rim (one step up
+//! on hover); the selected one takes the `accent_wash` with lamp ink.
+//! Selection is also shown by a glyph (radio dot, check, tile check) or a
+//! heavier label, not by colour alone. Arrow keys between siblings are not provided: each option
 //! is a separate tab stop and the owner owns the group.
 use crate::ui::theme::layout::controls::CHOICE_TILE_WIDTH;
 use crate::{
@@ -19,7 +20,7 @@ use crate::{
     ui::primitives::IconName,
     ui::primitives::pressable::{ClickHandler, Pressable},
     ui::theme::typography::{TextRole, TypeExt, Weight},
-    ui::theme::{ControlSize, metrics, palette, radius, size, space},
+    ui::theme::{ControlSize, lighting, metrics, opacity, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 use std::rc::Rc;
@@ -29,8 +30,13 @@ fn choice_fill(p: &crate::ui::theme::Palette, selected: bool) -> StateFill {
     if selected {
         StateFill::fixed(p.accent_wash)
     } else {
-        StateFill::hover(p.surface_3, p.surface_4)
+        StateFill::new(p.surface_3, p.surface_4, p.surface_5)
     }
+}
+
+/// Every option's key-light rim, constant across states.
+fn choice_light(p: &crate::ui::theme::Palette) -> (Vec<BoxShadow>, Vec<BoxShadow>) {
+    (lighting::rim(p), lighting::rim(p))
 }
 
 /// A selectable card: radio mark, title, optional one-line status.
@@ -99,8 +105,7 @@ impl RenderOnce for ChoiceCard {
             .items_center()
             .gap(space::S12)
             .rounded(radius::CONTROL)
-            .border(size::HAIRLINE)
-            .border_color(if selected { p.accent } else { p.separator })
+            .hover_shadow(choice_light(&p).0, choice_light(&p).1)
             .child(mark)
             .child(
                 div()
@@ -199,8 +204,7 @@ impl RenderOnce for ChoiceChip {
         .justify_center()
         .gap(space::S6)
         .rounded(radius::CONTROL)
-        .border(size::HAIRLINE)
-        .border_color(if selected { p.accent } else { p.separator })
+        .hover_shadow(choice_light(&p).0, choice_light(&p).1)
         .when(self.multi && selected, |el| {
             el.pl(space::S8).child(
                 Icon::new(IconName::Check)
@@ -211,7 +215,11 @@ impl RenderOnce for ChoiceChip {
         .child(
             div()
                 .text(TextRole::BodySm)
-                .weight(Weight::Medium)
+                .weight(if selected {
+                    Weight::Semibold
+                } else {
+                    Weight::Medium
+                })
                 .text_color(if selected { p.accent_text } else { p.ink_1 })
                 .child(self.label),
         )
@@ -299,8 +307,7 @@ impl RenderOnce for ChoiceTile {
             .flex_col()
             .gap(space::S8)
             .rounded(radius::POSTER)
-            .border(size::HAIRLINE)
-            .border_color(if selected { p.accent } else { p.separator })
+            .hover_shadow(choice_light(&p).0, choice_light(&p).1)
             .child(
                 div()
                     .flex()
@@ -332,13 +339,21 @@ impl RenderOnce for ChoiceTile {
             )
             .children(self.meta.map(|meta| {
                 div()
-                    .pt(space::S4)
-                    .border_t(size::HAIRLINE)
-                    .border_color(p.separator)
-                    .text(TextRole::Caption)
-                    .weight(Weight::Semibold)
-                    .text_color(if selected { p.accent_text } else { p.ink_3 })
-                    .child(meta)
+                    .flex()
+                    .flex_col()
+                    .gap(space::S4)
+                    .child(
+                        div()
+                            .h(size::HAIRLINE)
+                            .bg(p.ink_1.opacity(opacity::MENU_SEPARATOR)),
+                    )
+                    .child(
+                        div()
+                            .text(TextRole::Caption)
+                            .weight(Weight::Semibold)
+                            .text_color(if selected { p.accent_text } else { p.ink_3 })
+                            .child(meta),
+                    )
             }))
     }
 }

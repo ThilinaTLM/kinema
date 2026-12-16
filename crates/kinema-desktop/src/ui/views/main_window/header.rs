@@ -81,7 +81,7 @@ impl MainWindow {
             let kind = self.browse.read(cx).library_filters().kind;
             return Segmented::new("library-kind", LibraryFilters::kind_options(), kind)
                 .icons([IconName::Layers, IconName::Film, IconName::Tv])
-                .toolbar()
+                .size(crate::ui::theme::ControlSize::Md)
                 .on_change(move |kind: &LibraryKind, _, cx| {
                     let kind = *kind;
                     let _ =
@@ -98,7 +98,7 @@ impl MainWindow {
             self.coordinator.read(cx).kind,
         )
         .icons([IconName::Film, IconName::Tv])
-        .toolbar()
+        .size(crate::ui::theme::ControlSize::Md)
         .on_change(move |kind, _, cx| {
             let kind = *kind;
             let _ = weak.update(cx, |this, cx| {

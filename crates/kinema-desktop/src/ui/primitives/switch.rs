@@ -14,12 +14,18 @@
 //! position / check / dash / dot as well as colour. The host owns grouping, so
 //! arrow-key navigation between radios is not provided here.
 use crate::{
-    ui::motion::{interaction::state_spring, transition::FEEDBACK},
+    ui::motion::{
+        interaction::{mix, state_spring, state_spring_free},
+        transition::{FEEDBACK, TOGGLE},
+    },
     ui::primitives::Icon,
     ui::primitives::IconName,
     ui::primitives::pressable::{Pressable, ToggleState},
+    ui::theme::motion::entry::CHECK_SCALE_FROM,
     ui::theme::typography::{TextRole, TypeExt},
-    ui::theme::{ControlSize, layout::controls, metrics, palette, radius, size, space},
+    ui::theme::{
+        ControlSize, Palette, layout::controls, lighting, metrics, opacity, palette, radius, space,
+    },
 };
 use gpui::{prelude::*, *};
 use std::rc::Rc;
@@ -58,63 +64,36 @@ impl Checkbox {
         self
     }
 }
+
+/// Track (or box) colours of a toggle: `(off, on)`. Off is a sunken
+/// `surface_5` track (switch) or a raised `surface_4` box; on is the lamp.
+/// Disabled toggles dim their whole indicator instead.
+fn toggle_fill(role: Role, p: &Palette) -> (Hsla, Hsla) {
+    let off = if role == Role::Switch {
+        p.surface_5
+    } else {
+        p.surface_4
+    };
+    (off, p.accent)
+}
+
 impl RenderOnce for Checkbox {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
         let m = metrics(cx);
         let state = self.checked;
         let on = state.is_on();
-        let marked = state != ToggleState::Off;
         let indicator = match self.role {
-            Role::Switch => switch_indicator(on, self.disabled, cx),
-            Role::RadioButton => div()
-                .size(m.icon_sm)
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(radius::PILL)
-                .border(size::HAIRLINE)
-                .border_color(if on && !self.disabled {
-                    p.accent
-                } else {
-                    p.ink_4
-                })
-                .when(on, |el| {
-                    el.child(
-                        div()
-                            .size(space::S6)
-                            .rounded(radius::PILL)
-                            .bg(if self.disabled { p.ink_3 } else { p.accent }),
-                    )
-                })
-                .into_any_element(),
-            _ => div()
-                .size(m.icon)
-                .flex_none()
-                .rounded(radius::CHIP)
-                .border(size::HAIRLINE)
-                .border_color(if marked && !self.disabled {
-                    p.accent
-                } else {
-                    p.ink_4
-                })
-                .bg(if marked { p.accent_wash } else { p.surface_3 })
-                .when(marked, |el| {
-                    el.child(
-                        Icon::new(if on { IconName::Check } else { IconName::Minus })
-                            .size(m.icon - space::S4)
-                            .color(if self.disabled {
-                                p.ink_3
-                            } else {
-                                p.accent_text
-                            }),
-                    )
-                })
-                .into_any_element(),
+            Role::Switch => switch_indicator(on, cx),
+            Role::RadioButton => radio_indicator(on, cx),
+            _ => check_indicator(state, cx),
         };
-        let ink = if self.disabled { p.ink_3 } else { p.ink_1 };
-        let inset = space::S2 + m.focus_ring;
+        let indicator = div()
+            .flex_none()
+            .when(self.disabled, |el| el.opacity(opacity::DISABLED_LAMP))
+            .child(indicator);
+        let ink = if self.disabled { p.ink_4 } else { p.ink_1 };
+        let inset = space::S2;
         let radio = self.role == Role::RadioButton;
         let handler = self.handler;
         Pressable::new(self.id, self.role)
@@ -135,44 +114,97 @@ impl RenderOnce for Checkbox {
             })
     }
 }
-fn switch_indicator(checked: bool, disabled: bool, cx: &App) -> AnyElement {
+
+/// A 34x20 sunken pill; the white knob springs across (with a small
+/// overshoot) and the track blends to the lamp.
+fn switch_indicator(checked: bool, cx: &App) -> AnyElement {
     let p = *palette(cx);
+    let (off, on) = toggle_fill(Role::Switch, &p);
+    let inset = (controls::SWITCH_HEIGHT - controls::SWITCH_KNOB) / 2.;
+    let travel = controls::SWITCH_WIDTH - controls::SWITCH_KNOB - inset * 2.;
     let knob = div()
-        .relative()
-        .size(space::S12)
+        .absolute()
+        .top(inset)
+        .size(controls::SWITCH_KNOB)
         .rounded(radius::PILL)
-        .bg(if disabled {
-            p.ink_3
-        } else if checked {
-            p.accent_ink
-        } else {
-            p.ink_2
-        });
-    // Retarget from the current position when the setting changes mid-slide.
-    let knob = state_spring(knob, "switch-knob", checked, FEEDBACK, cx, |el, t| {
-        el.left(size::HAIRLINE + space::S12 * t)
+        .bg(p.knob)
+        .shadow(lighting::knob(&p));
+    // Retargets from the current position when the setting changes mid-slide.
+    let knob = state_spring_free(knob, "switch-knob", checked, TOGGLE, cx, move |el, t| {
+        el.left(inset + travel * t)
     });
-    div()
+    let track = div()
         .relative()
         .w(controls::SWITCH_WIDTH)
         .h(controls::SWITCH_HEIGHT)
+        .rounded(radius::PILL)
+        .shadow(lighting::well(&p))
+        .child(knob);
+    state_spring(
+        track,
+        "switch-track",
+        checked,
+        FEEDBACK,
+        cx,
+        move |el, t| el.bg(mix(off, on, t)),
+    )
+}
+
+/// An 18 px rounded box one tone up; checking fills it with the lamp and the
+/// check (or the mixed dash) pops in from `scale(.6)`.
+fn check_indicator(state: ToggleState, cx: &App) -> AnyElement {
+    let p = *palette(cx);
+    let (off, on) = toggle_fill(Role::CheckBox, &p);
+    let marked = state != ToggleState::Off;
+    let glyph = if state == ToggleState::Mixed {
+        IconName::Minus
+    } else {
+        IconName::Check
+    };
+    let mark = div()
         .flex()
         .items_center()
-        .flex_none()
+        .justify_center()
+        .size(controls::CHECK_BOX);
+    let mark = state_spring_free(mark, "check-mark", marked, TOGGLE, cx, move |el, t| {
+        let shown = t.clamp(0.0, 1.0);
+        el.child(
+            Icon::new(glyph)
+                .size(controls::CHECK_GLYPH)
+                .color(p.accent_ink.opacity(shown))
+                .scale(CHECK_SCALE_FROM + (1.0 - CHECK_SCALE_FROM) * t),
+        )
+    });
+    let tile = div()
+        .size(controls::CHECK_BOX)
+        .rounded(radius::CHIP)
+        .shadow(lighting::rim(&p))
+        .child(mark);
+    state_spring(tile, "check-box", marked, FEEDBACK, cx, move |el, t| {
+        el.bg(mix(off, on, t))
+    })
+}
+
+/// An 18 px round box one tone up; selecting fills it with the lamp and an
+/// ink dot pops in.
+fn radio_indicator(selected: bool, cx: &App) -> AnyElement {
+    let p = *palette(cx);
+    let (off, on) = toggle_fill(Role::RadioButton, &p);
+    let dot = div().size(space::S6).rounded(radius::PILL).bg(p.accent_ink);
+    let dot = state_spring_free(dot, "radio-dot", selected, TOGGLE, cx, move |el, t| {
+        el.opacity(t.clamp(0.0, 1.0)).size(space::S6 * t.max(0.0))
+    });
+    let tile = div()
+        .size(controls::CHECK_BOX)
+        .flex()
+        .items_center()
+        .justify_center()
         .rounded(radius::PILL)
-        .border(size::HAIRLINE)
-        .border_color(if checked && !disabled {
-            p.accent
-        } else {
-            p.ink_4
-        })
-        .bg(if checked && !disabled {
-            p.accent
-        } else {
-            p.surface_3
-        })
-        .child(knob)
-        .into_any_element()
+        .shadow(lighting::rim(&p))
+        .child(dot);
+    state_spring(tile, "radio-box", selected, FEEDBACK, cx, move |el, t| {
+        el.bg(mix(off, on, t))
+    })
 }
 
 /// Immediate boolean setting with a round sliding knob.

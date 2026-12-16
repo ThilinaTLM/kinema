@@ -31,7 +31,7 @@ use kinema_core::{
 use layout::{LoadingLayout, SearchRow, card_rows, navigate_rows, search_rows};
 pub(crate) use library::{LibraryFilters, Scope};
 use library::{ScopeContext, membership_status, movie_watched, refocus};
-use std::{cmp::Ordering, rc::Rc};
+use std::cmp::Ordering;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Sort {
@@ -659,14 +659,8 @@ fn action_item(
     disabled_reason: Option<&str>,
     handler: impl Fn(&mut Window, &mut App) + 'static,
 ) -> MenuItem {
-    MenuItem::Action {
-        label: label.to_owned().into(),
-        shortcut: None,
-        icon: None,
-        disabled_reason: disabled_reason.map(|r| r.to_owned().into()),
-        checked: false,
-        handler: Rc::new(handler),
-    }
+    MenuItem::action(label.to_owned(), handler)
+        .disabled_because(disabled_reason.map(|r| r.to_owned().into()))
 }
 
 /// Context menu for one card; Library and watched commands act on the clicked title.

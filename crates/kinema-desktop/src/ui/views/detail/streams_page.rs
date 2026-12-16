@@ -655,7 +655,7 @@ impl Detail {
                 active,
             )
             .counts(providers.map(|kind| self.stream_page.counts.get(&kind).copied()))
-            .toolbar()
+            .size(crate::ui::theme::ControlSize::Md)
             .on_change(move |kind, _, cx| {
                 let _ = weak.update(cx, |this, cx| this.choose_indexer(*kind, cx));
             }),
@@ -678,7 +678,7 @@ impl Detail {
             hero = hero.secondary(
                 Segmented::new("streams-quality", options, self.filter)
                     .counts(counts)
-                    .toolbar()
+                    .size(crate::ui::theme::ControlSize::Md)
                     .on_change(move |q, _, cx| {
                         let q = *q;
                         let _ = weak.update(cx, |this, cx| {

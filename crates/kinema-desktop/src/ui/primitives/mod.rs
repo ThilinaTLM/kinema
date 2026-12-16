@@ -10,7 +10,10 @@ pub mod assets;
 pub mod badge;
 pub mod button;
 pub mod choice_card;
+pub mod field;
 pub mod icon;
+pub mod indicator;
+pub mod kbd;
 pub mod layout;
 pub mod menu;
 pub mod overlay;
@@ -21,7 +24,9 @@ pub mod scroll_area;
 pub mod search_field;
 pub mod segmented;
 pub mod sheet;
+pub mod spinner;
 pub mod switch;
+pub mod tabs;
 pub mod tag_list;
 pub mod text_input;
 pub mod toast;
@@ -37,7 +42,9 @@ pub use adaptive::{Container, adaptive};
 pub use badge::{Badge, BadgeTone};
 pub use card::Card;
 pub use carousel::Carousel;
+pub use field::Field;
 pub use icon::{Icon, IconName, IconSize, IconStyle, IconWeight};
+pub use kbd::Kbd;
 pub use layout::{
     Align, Cluster, GridColumns, GridSpec, Justify, ResponsiveGrid, SidePlacement, Split, Stack,
     grid_columns,
@@ -47,3 +54,5 @@ pub use menu::{menu_item, menu_item_icon};
 pub use pressable::{ClickHandler, Pressable, ToggleState};
 pub use section::Section;
 pub use skeleton::{Skeleton, SkeletonShape, SkeletonText};
+pub use spinner::Spinner;
+pub use tabs::Tabs;

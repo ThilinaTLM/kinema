@@ -1,7 +1,8 @@
 //! Context-menu trigger wrapper and the per-window open-menu registry.
 //!
 //! Accessibility: the wrapped element opens the menu with the context-menu
-//! key / `OpenContextMenu` as well as the secondary click; Esc dismisses and
+//! key / `OpenContextMenu` (Shift+F10) as well as the secondary click and a
+//! touch long press; Esc dismisses and
 //! returns focus to the trigger (see `Menu`).
 use super::*;
 use crate::ui::primitives::overlay::Anchored;
@@ -123,6 +124,7 @@ impl<E: InteractiveElement + IntoElement + 'static> RenderOnce for ContextMenu<E
         });
         let key_bounds = bounds.clone();
         let key_open = open.clone();
+        let touch_open = open.clone();
         let mut root = div()
             .id(self.id)
             .relative()
@@ -138,6 +140,13 @@ impl<E: InteractiveElement + IntoElement + 'static> RenderOnce for ContextMenu<E
                 cx.stop_propagation();
             })
             .child(self.element)
+            .child(crate::ui::primitives::pressable::long_press_listener(
+                Rc::new(
+                    move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                        touch_open(event.position(), true, window, cx)
+                    },
+                ),
+            ))
             .child(
                 canvas(
                     move |b, _, cx| {

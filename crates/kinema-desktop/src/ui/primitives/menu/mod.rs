@@ -1,5 +1,11 @@
 //! Rounded native menus with context-menu and select adapters.
 //!
+//! Lamp: the panel is `surface_3` (radius 12, 5 px padding) with
+//! `rim_strong` and `lift_3`; rows are 30 px (pointer) with a 15 px `ink_2`
+//! glyph, 7 px corners and a `surface_5` highlight. Separators are inset 6 %
+//! ink lines; a [`MenuItem::Header`] is an overline; shortcuts are
+//! [`Kbd`](crate::ui::primitives::Kbd) chips; danger rows use `err` ink.
+//!
 //! `Menu` (this file) is the popup list; `context` attaches it to a right-click
 //! or keyboard trigger; `select` is the typed compact select; `item` has the
 //! plain-action constructors.
@@ -27,10 +33,11 @@ use crate::{
         transition::{POPUP_IN, POPUP_OUT, SHEET},
     },
     ui::primitives::icon::{Icon, IconName},
+    ui::primitives::kbd::Kbd,
     ui::primitives::overlay::{self, Presentation},
     ui::primitives::tooltip::tooltip,
-    ui::theme::typography::{TextRole, TypeExt},
-    ui::theme::{ControlSize, metrics, palette, radius, size, space},
+    ui::theme::typography::{TextRole, TypeExt, Weight, caps},
+    ui::theme::{ControlSize, metrics, opacity, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 use std::{rc::Rc, time::Instant};
@@ -38,6 +45,7 @@ use std::{rc::Rc, time::Instant};
 pub type MenuHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// Action callbacks use the same application commands as toolbar buttons.
+/// Build actions with [`MenuItem::action`] and its modifiers.
 #[derive(Clone)]
 pub enum MenuItem {
     Action {
@@ -46,8 +54,13 @@ pub enum MenuItem {
         icon: Option<IconName>,
         disabled_reason: Option<SharedString>,
         checked: bool,
+        /// Destructive: `err` ink and glyph.
+        danger: bool,
         handler: MenuHandler,
     },
+    /// A non-interactive overline naming the group below (e.g. the title a
+    /// context menu acts on).
+    Header(SharedString),
     Separator,
     Submenu {
         label: SharedString,
@@ -55,10 +68,68 @@ pub enum MenuItem {
     },
 }
 impl MenuItem {
+    /// A plain action; refine it with the modifiers below.
+    pub fn action(
+        label: impl Into<SharedString>,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self::Action {
+            label: label.into(),
+            shortcut: None,
+            icon: None,
+            disabled_reason: None,
+            checked: false,
+            danger: false,
+            handler: Rc::new(handler),
+        }
+    }
+    fn map_action(
+        mut self,
+        f: impl FnOnce(
+            &mut Option<SharedString>,
+            &mut Option<IconName>,
+            &mut Option<SharedString>,
+            &mut bool,
+            &mut bool,
+        ),
+    ) -> Self {
+        if let Self::Action {
+            shortcut,
+            icon,
+            disabled_reason,
+            checked,
+            danger,
+            ..
+        } = &mut self
+        {
+            f(shortcut, icon, disabled_reason, checked, danger);
+        }
+        self
+    }
+    /// Keyboard hint drawn as a key chip at the row's end.
+    pub fn shortcut(self, keys: impl Into<SharedString>) -> Self {
+        let keys = keys.into();
+        self.map_action(|shortcut, _, _, _, _| *shortcut = Some(keys))
+    }
+    pub fn icon(self, glyph: IconName) -> Self {
+        self.map_action(|_, icon, _, _, _| *icon = Some(glyph))
+    }
+    pub fn checked(self, on: bool) -> Self {
+        self.map_action(|_, _, _, checked, _| *checked = on)
+    }
+    /// Destructive command: `err` ink and glyph.
+    pub fn danger(self, on: bool) -> Self {
+        self.map_action(|_, _, _, _, danger| *danger = on)
+    }
+    /// Unavailable, with the reason as tooltip and description; `None`
+    /// keeps the action enabled.
+    pub fn disabled_because(self, reason: Option<SharedString>) -> Self {
+        self.map_action(|_, _, disabled, _, _| *disabled = reason)
+    }
     fn label(&self) -> Option<&str> {
         match self {
             Self::Action { label, .. } | Self::Submenu { label, .. } => Some(label),
-            Self::Separator => None,
+            Self::Separator | Self::Header(_) => None,
         }
     }
     fn disabled_text(&self) -> Option<SharedString> {
@@ -164,6 +235,7 @@ pub struct Menu {
     child_scroll: ScrollHandle,
     wheel: SmoothWheel,
     child_wheel: SmoothWheel,
+    pinned: bool,
     _window_subscriptions: Vec<Subscription>,
 }
 impl EventEmitter<DismissEvent> for Menu {}
@@ -176,6 +248,13 @@ impl Menu {
     /// Accessible name of the menu (default "Menu").
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = label.into();
+        self
+    }
+    /// Stay open: outside presses, Esc, window changes and chosen actions
+    /// never dismiss it. For specimen galleries that show an open menu in
+    /// flow; the host decides where focus goes after creating it.
+    pub fn pinned(mut self) -> Self {
+        self.pinned = true;
         self
     }
     /// Opened by pointer: nothing is highlighted until the pointer or an arrow
@@ -250,6 +329,7 @@ impl Menu {
             child_scroll: ScrollHandle::new(),
             wheel: SmoothWheel::new(),
             child_wheel: SmoothWheel::new(),
+            pinned: false,
             _window_subscriptions: vec![
                 cx.observe(&presence, |_, _, cx| cx.notify()),
                 cx.subscribe(&presence, |_, _, _: &Closed, cx| cx.emit(DismissEvent)),
@@ -285,7 +365,7 @@ impl Menu {
         self.presence.read(cx).is_open()
     }
     pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.is_open(cx) {
+        if self.pinned || !self.is_open(cx) {
             return;
         }
         if let Some(previous) = &self.previous {
@@ -411,25 +491,57 @@ impl Menu {
             .occlude()
             .role(Role::Menu)
             .aria_label(self.label.clone())
-            .p(space::S4)
+            .p(controls::MENU_PAD)
             .text(TextRole::Body)
+            .weight(Weight::Medium)
             .text_color(p.ink_1);
         for (i, item) in items.iter().enumerate() {
-            if matches!(item, MenuItem::Separator) {
-                panel = panel.child(
-                    div()
-                        .h(size::HAIRLINE)
-                        .mx(space::S8)
-                        .my(space::S4)
-                        .bg(p.separator),
-                );
-                continue;
+            match item {
+                MenuItem::Separator => {
+                    panel = panel.child(
+                        div()
+                            .h(size::HAIRLINE)
+                            .mx(controls::MENU_ROW_PAD_X)
+                            .my(controls::MENU_SEPARATOR_Y)
+                            .bg(p.ink_1.opacity(opacity::MENU_SEPARATOR)),
+                    );
+                    continue;
+                }
+                MenuItem::Header(label) => {
+                    panel = panel.child(
+                        div()
+                            .px(controls::MENU_ROW_PAD_X)
+                            .pt(controls::MENU_HEADER_TOP)
+                            .pb(controls::MENU_HEADER_BOTTOM)
+                            .text(TextRole::Overline)
+                            .text_color(p.ink_3)
+                            .truncate()
+                            .child(caps(label)),
+                    );
+                    continue;
+                }
+                _ => {}
             }
             let enabled = item.enabled();
             let selected = if child || self.submenu.is_none() {
                 self.nav.selected == Some(i)
             } else {
                 self.parent_selection == Some(i)
+            };
+            let danger = matches!(item, MenuItem::Action { danger: true, .. });
+            let ink = if !enabled {
+                p.ink_4
+            } else if danger {
+                p.err
+            } else {
+                p.ink_1
+            };
+            let glyph_ink = if !enabled {
+                p.ink_4
+            } else if danger {
+                p.err
+            } else {
+                p.ink_2
             };
             let (role, checked, expanded) = match item {
                 MenuItem::Action { checked: true, .. } => (Role::MenuItemCheckBox, true, None),
@@ -448,13 +560,13 @@ impl Menu {
                 .when_some(item.disabled_text(), |el, reason| {
                     el.aria_description(reason)
                 })
-                .h(m.row)
+                .h(m.menu_row)
                 .flex()
                 .items_center()
-                .gap(space::S8)
-                .px(space::S8)
-                .rounded(radius::CONTROL)
-                .text_color(if enabled { p.ink_1 } else { p.ink_3 })
+                .gap(controls::MENU_ROW_GAP)
+                .px(controls::MENU_ROW_PAD_X)
+                .rounded(radius::MENU_ROW)
+                .text_color(ink)
                 .when(enabled, |row| {
                     row.on_mouse_move(cx.listener(move |this, _, _, cx| {
                         if !child && this.submenu.is_some_and(|open| open != i) {
@@ -491,28 +603,29 @@ impl Menu {
                     ..
                 } => {
                     row = row
-                        .child(div().w(m.icon).when(*checked || icon.is_some(), |d| {
-                            d.child(
-                                Icon::new(if *checked {
-                                    IconName::Check
-                                } else {
-                                    icon.unwrap_or(IconName::Check)
-                                })
-                                .color(if enabled {
-                                    p.ink_2
-                                } else {
-                                    p.ink_3
-                                }),
-                            )
-                        }))
-                        .child(div().flex_1().child(label.clone()));
+                        .child(div().w(controls::MENU_GLYPH).flex_none().when(
+                            *checked || icon.is_some(),
+                            |d| {
+                                d.child(
+                                    Icon::new(if *checked {
+                                        IconName::Check
+                                    } else {
+                                        icon.unwrap_or(IconName::Check)
+                                    })
+                                    .size(controls::MENU_GLYPH)
+                                    .color(
+                                        if *checked && enabled {
+                                            p.accent_text
+                                        } else {
+                                            glyph_ink
+                                        },
+                                    ),
+                                )
+                            },
+                        ))
+                        .child(div().flex_1().min_w_0().truncate().child(label.clone()));
                     if let Some(shortcut) = shortcut {
-                        row = row.child(
-                            div()
-                                .text(TextRole::BodySm)
-                                .text_color(p.ink_3)
-                                .child(shortcut.clone()),
-                        );
+                        row = row.child(Kbd::new(shortcut.clone()));
                     }
                     if let Some(reason) = disabled_reason {
                         row = row
@@ -522,13 +635,17 @@ impl Menu {
                 }
                 MenuItem::Submenu { label, .. } => {
                     row = row
-                        .child(div().w(m.icon))
-                        .child(div().flex_1().child(label.clone()))
-                        .child(Icon::new(IconName::ChevronRight));
+                        .child(div().w(controls::MENU_GLYPH).flex_none())
+                        .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+                        .child(
+                            Icon::new(IconName::ChevronRight)
+                                .size(controls::MENU_GLYPH)
+                                .color(glyph_ink),
+                        );
                 }
-                MenuItem::Separator => unreachable!(),
+                MenuItem::Separator | MenuItem::Header(_) => unreachable!(),
             }
-            let row = row.bg(if selected { p.surface_4 } else { p.surface_3 });
+            let row = row.when(selected, |row| row.bg(p.surface_5));
             panel = panel.child(row);
         }
         panel
@@ -574,14 +691,8 @@ pub use select::{Select, SelectEvent};
 mod tests {
     use super::*;
     fn action(label: &str, disabled: bool) -> MenuItem {
-        MenuItem::Action {
-            label: label.to_owned().into(),
-            shortcut: None,
-            icon: None,
-            disabled_reason: disabled.then(|| "Unavailable".into()),
-            checked: false,
-            handler: Rc::new(|_, _| {}),
-        }
+        MenuItem::action(label.to_owned(), |_, _| {})
+            .disabled_because(disabled.then(|| "Unavailable".into()))
     }
     #[::core::prelude::v1::test]
     fn hover_sets_single_index_and_arrows_continue() {

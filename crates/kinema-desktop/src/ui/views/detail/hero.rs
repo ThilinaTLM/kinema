@@ -92,7 +92,7 @@ impl Detail {
                 }
                 layout::MetaPart::Chip(text) => MetaItem::Badge(Badge::new(text)),
                 layout::MetaPart::Kind(text) => {
-                    MetaItem::Badge(Badge::new(text).uppercase(true).tone(BadgeTone::Primary))
+                    MetaItem::Badge(Badge::new(text).tone(BadgeTone::Primary))
                 }
             });
         }

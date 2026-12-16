@@ -16,7 +16,7 @@
 
 use gpui::{
     AnyElement, App, Hsla, IntoElement, ParentElement, Pixels, RenderOnce, SharedString, Styled,
-    Window, div, svg,
+    Transformation, Window, div, svg,
 };
 
 use crate::ui::theme::{self, opacity};
@@ -191,6 +191,8 @@ pub struct Icon {
     weight: Option<IconWeight>,
     style: Option<IconStyle>,
     color: Option<Hsla>,
+    inherit: bool,
+    scale: f32,
 }
 
 impl Icon {
@@ -201,6 +203,8 @@ impl Icon {
             weight: None,
             style: None,
             color: None,
+            inherit: false,
+            scale: 1.0,
         }
     }
 
@@ -234,18 +238,44 @@ impl Icon {
         self.color = Some(color);
         self
     }
+
+    /// Take the surrounding text color (CSS `currentColor`), so the glyph
+    /// follows a label whose ink animates (hover ink on ghost controls).
+    pub fn inherit(mut self) -> Self {
+        self.inherit = true;
+        self
+    }
+
+    /// Scale the glyph about its center without changing its box (a check
+    /// mark springing in). Sprite transform: no relayout.
+    pub fn scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self
+    }
 }
 
 impl RenderOnce for Icon {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let color = self.color.unwrap_or_else(|| theme::palette(cx).ink_2);
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let color = match (self.color, self.inherit) {
+            (Some(color), _) => color,
+            (None, true) => window.text_style().color,
+            (None, false) => theme::palette(cx).ink_2,
+        };
+        let scale = self.scale;
         let metrics = theme::metrics(cx);
         let size = self.size.unwrap_or(metrics.icon);
         let weight = self
             .weight
             .unwrap_or_else(|| IconWeight::for_size(size, &metrics));
         let style = self.style.unwrap_or(self.name.default_style());
-        let glyph = |path: SharedString| svg().path(path).size(size).flex_none().text_color(color);
+        let glyph = |path: SharedString| {
+            let glyph = svg().path(path).size(size).flex_none().text_color(color);
+            if scale == 1.0 {
+                glyph
+            } else {
+                glyph.with_transformation(Transformation::scale(gpui::size(scale, scale)))
+            }
+        };
         let el: AnyElement = match style {
             IconStyle::Duotone => div()
                 .relative()

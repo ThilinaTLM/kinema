@@ -44,7 +44,7 @@ use crate::{
     ui::theme::{
         self, Density,
         layout::{self, SizeClass, overlay::MARGIN},
-        lighting, palette, radius, size,
+        lighting, palette, radius,
     },
 };
 use gpui::{prelude::*, *};
@@ -236,21 +236,18 @@ pub fn presentation(window: &Window, cx: &App) -> Presentation {
 /// `layout::overlay::SHEET_TOP_CLEARANCE`). Callers add padding and content.
 pub fn surface(presentation: Presentation, window: &Window, cx: &App) -> Div {
     let p = palette(cx);
-    let surface = div().bg(p.surface_3).border_color(p.separator);
+    let surface = div().bg(p.surface_3);
+    let light = lighting::stack([lighting::rim_strong(p), lighting::lift_3(p)]);
     match presentation {
-        Presentation::Anchored => surface
-            .rounded(radius::POPOVER)
-            .border(size::HAIRLINE)
-            .shadow(lighting::lift_3(p)),
+        Presentation::Anchored => surface.rounded(radius::POPOVER).shadow(light),
         Presentation::BottomSheet => surface
             .w_full()
             .max_h(
                 (window.viewport_size().height - layout::overlay::SHEET_TOP_CLEARANCE)
                     .max(Pixels::ZERO),
             )
-            .rounded_t(radius::POPOVER)
-            .border_t(size::HAIRLINE)
-            .shadow(lighting::lift_3(p)),
+            .rounded_t(radius::SHEET)
+            .shadow(light),
     }
 }
 

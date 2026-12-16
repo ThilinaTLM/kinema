@@ -2,17 +2,18 @@
 //!
 //! Accessibility: `Role::TextInput` (`SearchInput` / `PasswordInput` as set),
 //! named by `set_label`, with value and placeholder exposed (never the value of
-//! a secret field) and an invalid description. Tab focuses; the edge turns
-//! `primary` while focused. Disabled inputs leave the tab order and ignore
+//! a secret field) and an invalid description. Tab focuses; focus draws the
+//! field's inset lamp ring (see [`field`](super::field)). Disabled inputs leave the tab order and ignore
 //! edits; GPUI has no disabled attribute, so assistive technology is not told
 //! the field is disabled. Caret and selection are not exposed to assistive
 //! technology (no synthetic text nodes yet).
 // Element painting and IME integration adapted from gpui-pre 0.3.9 examples/input.rs
 // (Zed Industries contributors, Apache-2.0).
 use crate::{
-    ui::motion::interaction::{focus_ring, focus_visible},
+    ui::primitives::field::{FieldState, field_chrome},
+    ui::theme::layout::controls::FIELD_PAD_X,
     ui::theme::typography::{TextRole, TypeExt},
-    ui::theme::{ControlSize, metrics, palette, radius, size, space},
+    ui::theme::{ControlSize, metrics, palette, radius, size},
 };
 use gpui::{prelude::*, *};
 use std::ops::Range;
@@ -219,6 +220,8 @@ pub struct TextInput {
     read_only: bool,
     invalid: bool,
     chromeless: bool,
+    hovered: bool,
+    size: ControlSize,
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
@@ -250,6 +253,8 @@ impl TextInput {
             read_only: false,
             invalid: false,
             chromeless: false,
+            hovered: false,
+            size: ControlSize::Md,
             last_layout: None,
             last_bounds: None,
             is_selecting: false,
@@ -309,6 +314,11 @@ impl TextInput {
         cx.notify();
     }
     /// Drop the fill, edge and focus ring so a host (e.g. a search field) can draw them.
+    /// Field height (default [`ControlSize::Md`], 32 px at pointer density).
+    pub fn set_size(&mut self, size: ControlSize, cx: &mut Context<Self>) {
+        self.size = size;
+        cx.notify();
+    }
     pub fn set_chromeless(&mut self, value: bool, cx: &mut Context<Self>) {
         self.chromeless = value;
         cx.notify();
@@ -813,24 +823,27 @@ impl Render for TextInput {
             .track_focus(&self.focus_handle)
             .w_full()
             .min_w(Pixels::ZERO)
-            .h(m.control(ControlSize::Sm))
-            .px(space::S6)
+            .h(m.control(self.size))
             .flex()
             .items_center()
             .when(!chromeless, |el| {
-                el.rounded(radius::CONTROL)
-                    .bg(p.surface_3)
-                    .border(size::HAIRLINE)
-                    .border_color(if self.invalid {
-                        p.err
-                    } else if focused {
-                        p.accent
-                    } else {
-                        p.ink_4
-                    })
+                let state = FieldState {
+                    focused,
+                    hovered: self.hovered,
+                    invalid: self.invalid,
+                    disabled,
+                };
+                field_chrome(el.px(FIELD_PAD_X).rounded(radius::CONTROL), state, &p).on_hover(
+                    cx.listener(|this, hovered: &bool, _, cx| {
+                        if this.hovered != *hovered {
+                            this.hovered = *hovered;
+                            cx.notify();
+                        }
+                    }),
+                )
             })
             .text(TextRole::Body)
-            .text_color(if self.disabled { p.ink_3 } else { p.ink_1 })
+            .text_color(if self.disabled { p.ink_4 } else { p.ink_1 })
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(|s, _: &Left, _, cx| s.navigate(false, false, false, cx)))
             .on_action(cx.listener(|s, _: &Right, _, cx| s.navigate(true, false, false, cx)))
@@ -924,11 +937,6 @@ impl Render for TextInput {
                     .w_full()
                     .overflow_hidden()
                     .child(TextElement { input: cx.entity() }),
-            )
-            // The one focus ring, inside the field edge (never shifts layout).
-            .when(
-                !disabled && !chromeless && focus_visible(&focus, window),
-                |el| el.child(focus_ring(&p, &m, radius::CONTROL)),
             )
     }
 }

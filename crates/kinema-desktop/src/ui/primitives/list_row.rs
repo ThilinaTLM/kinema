@@ -1,6 +1,12 @@
 //! Dense list row: leading slot, title/subtitle, trailing slot. The highlight
 //! is an inset rounded rectangle so adjacent rows never touch.
 //!
+//! Lamp: a row is transparent at rest and raises to `surface_2` on hover; the
+//! selected row sits on `surface_3` with a glowing 3 px lamp marker at its
+//! leading edge. Titles are semibold ink 1, facts quiet ink 3 captions. Put
+//! rows in a grouped panel (`surface_1`, rim, 4 px padding) such as
+//! [`Card`](super::Card).
+//!
 //! Accessibility: `Role::ListItem` named by the title, with `selected`
 //! exposed. With `on_click` the row is a [`Pressable`]: one tab stop,
 //! Enter/Space activate it and its inset ring shows keyboard focus.
@@ -13,12 +19,13 @@ use gpui::{prelude::*, *};
 use crate::{
     ui::motion::interaction::StateFill,
     ui::primitives::pressable::{ClickHandler, Pressable},
+    ui::theme::typography::Weight,
     ui::theme::typography::{TextRole, TypeExt},
-    ui::theme::{metrics, palette, radius, space},
+    ui::theme::{
+        layout::controls::{LIST_MARKER, LIST_MARKER_INSET, LIST_ROW_PAD_X, LIST_ROW_PAD_Y},
+        lighting, metrics, palette, radius, space,
+    },
 };
-
-/// Gap between the row highlight and the container edge.
-const INSET: Pixels = space::S4;
 
 #[derive(IntoElement)]
 pub struct ListRow {
@@ -26,6 +33,7 @@ pub struct ListRow {
     leading: Option<AnyElement>,
     title: SharedString,
     subtitle: Option<SharedString>,
+    detail: Option<AnyElement>,
     subtitle_lines: usize,
     trailing: Option<AnyElement>,
     selected: bool,
@@ -40,6 +48,7 @@ impl ListRow {
             leading: None,
             title: title.into(),
             subtitle: None,
+            detail: None,
             subtitle_lines: 1,
             trailing: None,
             selected: false,
@@ -53,6 +62,12 @@ impl ListRow {
     }
     pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
         self.subtitle = Some(subtitle.into());
+        self
+    }
+    /// Rich facts under the title (badges, dotted facts) instead of a
+    /// plain subtitle; drawn as a quiet caption line.
+    pub fn detail(mut self, detail: impl IntoElement) -> Self {
+        self.detail = Some(detail.into_any_element());
         self
     }
     /// Let the subtitle wrap to this many lines (default 1, truncated with an
@@ -85,7 +100,7 @@ impl RenderOnce for ListRow {
         let p = *palette(cx);
         let m = metrics(cx);
         let fill = StateFill::row(&p, self.selected);
-        let min_height = if self.subtitle.is_some() {
+        let min_height = if self.subtitle.is_some() || self.detail.is_some() {
             m.row_tall
         } else {
             m.row
@@ -96,12 +111,13 @@ impl RenderOnce for ListRow {
             children.push(
                 div()
                     .absolute()
-                    .left(space::S2)
-                    .top(space::S8)
-                    .bottom(space::S8)
-                    .w(space::S2)
+                    .left_0()
+                    .top(LIST_MARKER_INSET)
+                    .bottom(LIST_MARKER_INSET)
+                    .w(LIST_MARKER)
                     .rounded(radius::PILL)
                     .bg(p.accent)
+                    .shadow(lighting::marker(&p))
                     .into_any_element(),
             );
         }
@@ -117,6 +133,7 @@ impl RenderOnce for ListRow {
                 .child(
                     div()
                         .text(TextRole::Body)
+                        .weight(Weight::Semibold)
                         .text_color(p.ink_1)
                         .truncate()
                         .child(self.title.clone()),
@@ -125,10 +142,18 @@ impl RenderOnce for ListRow {
                     el.child(
                         div()
                             .text(TextRole::BodySm)
-                            .text_color(p.ink_2)
+                            .text_color(p.ink_3)
                             .when(lines <= 1, |el| el.truncate())
                             .when(lines > 1, |el| el.clamp_lines(lines))
                             .child(subtitle),
+                    )
+                })
+                .when_some(self.detail, |el, detail| {
+                    el.child(
+                        div()
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_3)
+                            .child(detail),
                     )
                 })
                 .into_any_element(),
@@ -136,7 +161,7 @@ impl RenderOnce for ListRow {
         if let Some(trailing) = self.trailing {
             children.push(div().flex_none().child(trailing).into_any_element());
         }
-        let face = match self.on_click {
+        match self.on_click {
             Some(handler) => row_style(
                 Pressable::new(self.id, Role::ListItem)
                     .name(self.title)
@@ -155,8 +180,7 @@ impl RenderOnce for ListRow {
                 .bg(fill.rest)
                 .children(children)
                 .into_any_element(),
-        };
-        div().w_full().px(INSET).child(face)
+        }
     }
 }
 
@@ -168,6 +192,7 @@ fn row_style<E: Styled>(el: E, min_height: Pixels) -> E {
         .flex()
         .items_center()
         .gap(space::S12)
-        .px(space::S8)
-        .rounded(radius::CONTROL)
+        .px(LIST_ROW_PAD_X)
+        .py(LIST_ROW_PAD_Y)
+        .rounded(radius::ROW)
 }

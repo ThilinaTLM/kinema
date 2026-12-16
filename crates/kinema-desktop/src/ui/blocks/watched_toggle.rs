@@ -233,7 +233,7 @@ impl RenderOnce for WatchedToggle {
         if self.action_form {
             let mut button = Button::new(self.id, face.action.clone())
                 .size(ButtonSize::Sm)
-                .variant(ButtonVariant::Outline)
+                .variant(ButtonVariant::Secondary)
                 .glyph(WatchMark::new(face.target_mark))
                 .busy(self.busy)
                 .name(name);

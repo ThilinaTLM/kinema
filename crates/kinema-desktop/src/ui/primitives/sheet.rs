@@ -99,9 +99,10 @@ impl RenderOnce for Sheet {
             .max_w_full()
             .bg(p.surface_3)
             .rounded(radius::SHEET)
-            .border(size::HAIRLINE)
-            .border_color(p.separator)
-            .shadow(lighting::lift_3(&p))
+            .shadow(lighting::stack([
+                lighting::rim_strong(&p),
+                lighting::lift_3(&p),
+            ]))
             .p(space::S24)
             .flex()
             .flex_col()

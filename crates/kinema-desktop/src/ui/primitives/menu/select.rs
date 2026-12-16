@@ -83,22 +83,17 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
             .map(|(value, label)| {
                 let value = value.clone();
                 let weak = weak.clone();
-                MenuItem::Action {
-                    label: label.clone(),
-                    shortcut: None,
-                    icon: None,
-                    disabled_reason: None,
-                    checked: value == self.value,
-                    handler: Rc::new(move |_, cx| {
-                        let _ = weak.update(cx, |this, cx| {
-                            if this.value != value {
-                                this.value = value.clone();
-                                cx.emit(SelectEvent::Changed(value.clone()));
-                                cx.notify();
-                            }
-                        });
-                    }),
-                }
+                let checked = value == self.value;
+                MenuItem::action(label.clone(), move |_, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        if this.value != value {
+                            this.value = value.clone();
+                            cx.emit(SelectEvent::Changed(value.clone()));
+                            cx.notify();
+                        }
+                    });
+                })
+                .checked(checked)
             })
             .collect();
         let name = self.name();
@@ -130,36 +125,39 @@ impl<T: Clone + PartialEq + 'static> Render for Select<T> {
             .find(|(v, _)| *v == self.value)
             .map(|(_, l)| l.clone())
             .unwrap_or_default();
-        let (glass, glass_hover, glass_edge) = p.glass();
+        let (glass, glass_hover, _) = p.glass();
+        let rim = crate::ui::theme::lighting::rim(p);
         Pressable::new("select", Role::ComboBox)
             .name(self.name())
             .aria_value(label.clone())
             .expanded(self.menu.is_some())
             .focus_handle(self.focus.clone())
+            // A raised secondary tone (or header glass) with a rim, one
+            // step up on hover, like a button.
             .fill(if self.toolbar {
                 StateFill::hover(glass, glass_hover)
             } else {
-                StateFill::fixed(p.surface_3)
+                StateFill::new(p.surface_3, p.surface_4, p.surface_5)
             })
+            .hover_shadow(rim.clone(), rim)
             .flex()
             .items_center()
             .gap(space::S6)
             .text_color(p.ink_1)
-            .border(size::HAIRLINE)
             .when(self.toolbar, |el| {
                 el.h(m.toolbar_control())
                     .rounded(radius::POSTER)
                     .px(space::S12)
-                    .border_color(glass_edge)
                     .text(TextRole::BodySm)
                     .weight(Weight::Medium)
             })
             .when(!self.toolbar, |el| {
-                el.h(m.control(ControlSize::Sm))
+                el.h(m.control(ControlSize::Md))
                     .rounded(radius::CONTROL)
-                    .px(space::S8)
-                    .border_color(p.ink_4)
+                    .pl(controls::BUTTON_PAD_SM)
+                    .pr(controls::BUTTON_GAP_MD)
                     .text(TextRole::Body)
+                    .weight(Weight::Medium)
             })
             .children(self.icon.map(|icon| Icon::new(icon).color(p.ink_2)))
             .children(

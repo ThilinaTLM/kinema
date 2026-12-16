@@ -23,9 +23,11 @@
 //!   toast is gone. An entry is unread until the user closes its toast, uses its
 //!   action or opens the log ([`ToastHost::open_log`]). Expiry is not reading.
 //!
-//! Look: a `popover` card (radius `XL`, `lg` lighting) like the header panels,
-//! with the tone icon on a soft status wash, a semibold label and a muted
-//! description.
+//! Look (Lamp): a `surface_3` card (radius 12, `rim_strong` + `lift_3`) with
+//! the tone glyph on a 28 px tile of its status wash, a semibold title, an
+//! ink-2 description, an action one tone above the card and a quiet close
+//! button. A timed toast draws its remaining time as a 2 px lamp line along
+//! the bottom edge (paused, and hidden, while the region is hovered).
 //!
 //! Accessibility: a card exposes `Role::Alert` for warnings and errors and
 //! `Role::Status` otherwise, named by its title and body. The tone is paired with
@@ -42,16 +44,22 @@ use crate::ui::primitives::pressable::ClickHandler;
 use gpui::{prelude::*, *};
 
 use crate::{
+    ui::motion::interaction::StateFill,
     ui::motion::{
         self, AnimateExt,
         transition::{POPUP_IN, POPUP_OUT},
     },
     ui::primitives::alert::AlertTone,
     ui::primitives::button::Button,
+    ui::primitives::pressable::Pressable,
     ui::primitives::{Icon, IconName},
-    ui::theme::layout::controls::{TOAST_LOG_LIMIT, TOAST_MAX_VISIBLE, TOAST_WIDTH},
+    ui::theme::layout::controls::{
+        TOAST_CLOSE, TOAST_CLOSE_GLYPH, TOAST_GAP, TOAST_GLYPH, TOAST_LOG_LIMIT, TOAST_MAX_VISIBLE,
+        TOAST_TILE, TOAST_TIMER, TOAST_WIDTH,
+    },
+    ui::theme::motion::rate::TIMER_FPS,
     ui::theme::typography::{TextRole, TypeExt, Weight},
-    ui::theme::{lighting, metrics, opacity, palette, radius, size, space},
+    ui::theme::{lighting, opacity, palette, radius, space},
 };
 
 type Run = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -235,7 +243,9 @@ pub struct ToastHost {
     queue: Queue,
     specs: Vec<ToastSpec>,
     shown: Vec<Shown>,
-    timers: HashMap<ToastId, Task<()>>,
+    /// Running timers with their arming generation (keys the timer line).
+    timers: HashMap<ToastId, (Task<()>, u64)>,
+    armed: u64,
     hovered: bool,
     /// Oldest first, at most `TOAST_LOG_LIMIT`.
     log: Vec<LogEntry>,
@@ -257,6 +267,7 @@ impl ToastHost {
             specs: Vec::new(),
             shown: Vec::new(),
             timers: HashMap::new(),
+            armed: 0,
             hovered: false,
             log: Vec::new(),
             next_log_id: 0,
@@ -408,7 +419,8 @@ impl ToastHost {
             cx.background_executor().timer(after).await;
             let _ = this.update(cx, |this, cx| this.close(&key, cx));
         });
-        self.timers.insert(id, task);
+        self.armed += 1;
+        self.timers.insert(id, (task, self.armed));
     }
 
     fn close(&mut self, id: &ToastId, cx: &mut Context<Self>) {
@@ -458,6 +470,12 @@ impl Render for ToastHost {
                     spec.title.clone(),
                 );
                 toast.body = spec.body.clone();
+                if let (Some(timeout), Some((_, armed))) =
+                    (spec.timeout, self.timers.get(&shown.id))
+                    && !leaving
+                {
+                    toast.timer = Some((timeout, *armed));
+                }
                 if !leaving {
                     if let Some(action) = spec.action.clone() {
                         let host = host.clone();
@@ -467,6 +485,7 @@ impl Render for ToastHost {
                                 ElementId::NamedInteger("toast-action".into(), shown.hash),
                                 action.label,
                             )
+                            .in_panel(true)
                             .on_click(move |_, window, cx| {
                                 let _ = host.update(cx, |h, _| h.mark_read(&id));
                                 (action.run)(window, cx)
@@ -518,6 +537,8 @@ pub struct Toast {
     body: Option<SharedString>,
     action: Option<Button>,
     close: Option<ClickHandler>,
+    /// Timeout and arming generation: draws the countdown line.
+    timer: Option<(Duration, u64)>,
 }
 
 impl Toast {
@@ -529,14 +550,22 @@ impl Toast {
             body: None,
             action: None,
             close: None,
+            timer: None,
         }
     }
     pub fn body(mut self, body: impl Into<SharedString>) -> Self {
         self.body = Some(body.into());
         self
     }
+    /// The action button; it is raised one tone above the card.
     pub fn action(mut self, action: Button) -> Self {
-        self.action = Some(action);
+        self.action = Some(action.in_panel(true));
+        self
+    }
+    /// Show the remaining time of a `timeout` countdown; a new `generation`
+    /// restarts the line.
+    pub fn timer(mut self, timeout: Duration, generation: u64) -> Self {
+        self.timer = Some((timeout, generation));
         self
     }
     /// The close button's click (pointer, Enter/Space or tap).
@@ -549,40 +578,42 @@ impl Toast {
     }
 }
 
-/// The tone icon on its own soft status wash, like a Badge. Shared with the
-/// notification panel so a logged entry looks like its toast.
+/// The tone glyph on a tile of its status wash, like a Badge. Shared with
+/// the notification panel so a logged entry looks like its toast.
 pub fn tone_mark_for(tone: AlertTone, cx: &App) -> Div {
-    let (icon, ink) = tone_style(tone, palette(cx));
-    tone_mark(icon, ink, metrics(cx).icon_target)
+    let p = palette(cx);
+    let (icon, ink, wash) = tone_style(tone, p);
+    tone_mark(icon, ink, wash)
 }
 
-fn tone_mark(icon: IconName, ink: Hsla, size: Pixels) -> Div {
+fn tone_mark(icon: IconName, ink: Hsla, wash: Hsla) -> Div {
     div()
         .flex_none()
-        .size(size)
+        .size(TOAST_TILE)
         .flex()
         .items_center()
         .justify_center()
-        .rounded(radius::PILL)
-        .bg(ink.opacity(opacity::STATUS_WASH))
-        .child(Icon::new(icon).color(ink))
+        .rounded(radius::CONTROL)
+        .bg(wash)
+        .child(Icon::new(icon).size(TOAST_GLYPH).color(ink))
 }
 
-/// Icon and ink for a tone; neutral tones use muted ink.
-fn tone_style(tone: AlertTone, p: &crate::ui::theme::Palette) -> (IconName, Hsla) {
+/// Glyph, ink and tile wash for a tone; neutral tones sit on a raised tile.
+fn tone_style(tone: AlertTone, p: &crate::ui::theme::Palette) -> (IconName, Hsla, Hsla) {
+    let wash = |ink: Hsla| ink.opacity(opacity::STATUS_WASH);
     match tone {
-        AlertTone::Info => (IconName::Info, p.ink_2),
-        AlertTone::Success => (IconName::Check, p.ok),
-        AlertTone::Warning => (IconName::Warning, p.warn),
-        AlertTone::Error => (IconName::Error, p.err),
-        AlertTone::Empty => (IconName::Search, p.ink_3),
+        AlertTone::Info => (IconName::Bookmark, p.ink_2, p.surface_5),
+        AlertTone::Success => (IconName::Check, p.ok, wash(p.ok)),
+        AlertTone::Warning => (IconName::Warning, p.warn, wash(p.warn)),
+        AlertTone::Error => (IconName::Error, p.err, wash(p.err)),
+        AlertTone::Empty => (IconName::Search, p.ink_3, p.surface_5),
     }
 }
 
 impl RenderOnce for Toast {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
-        let (icon, ink) = tone_style(self.tone, &p);
+        let (icon, ink, wash) = tone_style(self.tone, &p);
         let name: SharedString = match &self.body {
             Some(body) => format!("{}. {body}", self.title).into(),
             None => self.title.clone(),
@@ -591,6 +622,12 @@ impl RenderOnce for Toast {
             ElementId::NamedInteger(_, n) => ElementId::NamedInteger("toast-close".into(), *n),
             other => ElementId::NamedChild(std::sync::Arc::new(other.clone()), "close".into()),
         };
+        let timer_id = match &self.id {
+            ElementId::NamedInteger(_, n) => *n,
+            _ => 0,
+        };
+        // A frozen countdown would mislead: no line under reduced motion.
+        let timer = self.timer.filter(|_| !motion::reduced(cx));
         div()
             .id(self.id)
             .occlude()
@@ -599,17 +636,20 @@ impl RenderOnce for Toast {
                 _ => Role::Status,
             })
             .aria_label(name)
+            .relative()
+            .overflow_hidden()
             .w_full()
             .flex()
             .items_start()
-            .gap(space::S12)
+            .gap(TOAST_GAP)
             .p(space::S12)
             .rounded(radius::POPOVER)
             .bg(p.surface_3)
-            .border(size::HAIRLINE)
-            .border_color(p.separator)
-            .shadow(lighting::lift_3(&p))
-            .child(tone_mark(icon, ink, metrics(cx).icon_target))
+            .shadow(lighting::stack([
+                lighting::rim_strong(&p),
+                lighting::lift_3(&p),
+            ]))
+            .child(tone_mark(icon, ink, wash))
             .child(
                 div()
                     .flex()
@@ -617,9 +657,12 @@ impl RenderOnce for Toast {
                     .flex_1()
                     .min_w_0()
                     .gap(space::S2)
-                    .pt(space::S4)
+                    // The title shares the tile's row; the body starts below it.
                     .child(
                         div()
+                            .min_h(TOAST_TILE)
+                            .flex()
+                            .items_center()
                             .text(TextRole::Body)
                             .weight(Weight::Semibold)
                             .text_color(p.ink_1)
@@ -628,7 +671,7 @@ impl RenderOnce for Toast {
                     .when_some(self.body, |el, body| {
                         el.child(
                             div()
-                                .text(TextRole::BodySm)
+                                .text(TextRole::Body)
                                 .text_color(p.ink_2)
                                 .clamp_lines(DESCRIPTION_LINES)
                                 .child(body),
@@ -640,10 +683,43 @@ impl RenderOnce for Toast {
             )
             .when_some(self.close, |el, close| {
                 el.child(
-                    div().flex_none().child(
-                        Button::icon_button(close_id, IconName::Close, "Dismiss")
-                            .on_click(move |event, window, cx| close(event, window, cx)),
-                    ),
+                    Pressable::new(close_id, Role::Button)
+                        .name("Dismiss")
+                        .tooltip("Dismiss")
+                        .fill(StateFill::new(
+                            transparent_black(),
+                            p.surface_5,
+                            p.surface_5,
+                        ))
+                        .hover_ink(p.ink_3, p.ink_1)
+                        .on_click_rc(Some(close))
+                        .flex_none()
+                        .size(TOAST_CLOSE)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(radius::CLOSE)
+                        .child(Icon::new(IconName::Close).size(TOAST_CLOSE_GLYPH).inherit()),
+                )
+            })
+            .when_some(timer, |el, (timeout, generation)| {
+                el.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .bottom_0()
+                        .h(TOAST_TIMER)
+                        .bg(p.accent.opacity(opacity::TIMER_LINE))
+                        .animate_countdown(
+                            ElementId::NamedInteger(
+                                "toast-timer".into(),
+                                timer_id ^ generation.rotate_left(32),
+                            ),
+                            timeout,
+                            TIMER_FPS,
+                            cx,
+                            |line, t| line.w(relative(1.0 - t)),
+                        ),
                 )
             })
     }

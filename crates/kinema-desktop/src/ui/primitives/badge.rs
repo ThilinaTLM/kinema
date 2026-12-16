@@ -1,11 +1,15 @@
 //! Compact, non-interactive labels: technical metadata (quality, HDR, codec),
 //! status and the rating chip.
 //!
+//! Lamp: badges are text first and never outlined. Labels are set in the
+//! wide display face as capitals ([`TextRole::Overline`]) on a `surface_3`
+//! chip; status tones are a 10 % wash of their colour with a filled glyph
+//! ([`Badge::status`]). The rating chip is the UI face with the star glyph.
+//!
 //! One `Badge` with tones `Neutral | Primary | Success | Warning | Destructive |
-//! OnArt`. `strong(true)` raises a neutral badge to the hover fill with
-//! foreground ink (the former `Info` tone). Over artwork a badge keeps its
-//! tone's dark-palette ink on the dark `chip_on_art` backing. Absent ratings
-//! produce no element.
+//! OnArt`. `strong(true)` raises a neutral badge to `surface_4` with
+//! foreground ink. Over artwork a badge keeps its tone's dark-palette ink on
+//! the dark `art_chip` backing. Absent ratings produce no element.
 //!
 //! Accessibility: badges are static text, not focusable and not interactive.
 //! Their text is the accessible content; tone is never the only carrier of
@@ -15,8 +19,8 @@ use gpui::{prelude::*, *};
 use crate::{
     ui::primitives::Icon,
     ui::primitives::{IconName, IconStyle},
-    ui::theme::typography::{TextRole, TypeExt, Weight},
-    ui::theme::{Palette, metrics, opacity, palette, radius, space},
+    ui::theme::typography::{TextRole, TypeExt, Weight, caps},
+    ui::theme::{Palette, layout::controls::BADGE_GLYPH, metrics, opacity, palette, radius, space},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,6 +60,17 @@ fn colors(tone: BadgeTone, strong: bool, p: &Palette) -> (Hsla, Hsla) {
     }
 }
 
+/// The filled glyph a status tone carries, so colour is never the only cue.
+pub fn status_icon(tone: BadgeTone) -> Option<IconName> {
+    match tone {
+        BadgeTone::Success => Some(IconName::CircleCheck),
+        BadgeTone::Warning => Some(IconName::Warning),
+        BadgeTone::Destructive => Some(IconName::Error),
+        BadgeTone::Primary => Some(IconName::Zap),
+        BadgeTone::Neutral | BadgeTone::OnArt => None,
+    }
+}
+
 #[derive(Clone, Debug)]
 enum Content {
     Text,
@@ -68,7 +83,6 @@ pub struct Badge {
     label: SharedString,
     tone: BadgeTone,
     icon: Option<IconName>,
-    uppercase: bool,
     over_art: bool,
     strong: bool,
     content: Content,
@@ -80,7 +94,6 @@ impl Badge {
             label: label.into(),
             tone: BadgeTone::Neutral,
             icon: None,
-            uppercase: false,
             over_art: false,
             strong: false,
             content: Content::Text,
@@ -96,9 +109,15 @@ impl Badge {
     pub fn series() -> Self {
         Self::new("SERIES")
     }
-    /// Upper-cased quality label such as `1080P`.
+    /// A quality label such as `1080P`.
     pub fn quality(text: impl Into<SharedString>) -> Self {
-        Self::new(text).uppercase(true)
+        Self::new(text)
+    }
+    /// A status: the tone's wash, its filled glyph and the label.
+    pub fn status(label: impl Into<SharedString>, tone: BadgeTone) -> Self {
+        let mut badge = Self::new(label).tone(tone);
+        badge.icon = status_icon(tone);
+        badge
     }
     pub fn tone(mut self, tone: BadgeTone) -> Self {
         self.tone = tone;
@@ -120,11 +139,6 @@ impl Badge {
         self.over_art = over_art;
         self
     }
-    /// Shouty labels such as `HDR10` or `4K`.
-    pub fn uppercase(mut self, uppercase: bool) -> Self {
-        self.uppercase = uppercase;
-        self
-    }
 }
 
 impl RenderOnce for Badge {
@@ -137,8 +151,7 @@ impl RenderOnce for Badge {
             colors(self.tone, self.strong, &p)
         };
         let (label, rating): (SharedString, bool) = match self.content {
-            Content::Text if self.uppercase => (self.label.to_uppercase().into(), false),
-            Content::Text => (self.label, false),
+            Content::Text => (caps(&self.label), false),
             Content::Rating(None) => return Empty.into_any_element(),
             Content::Rating(Some(score)) => {
                 ink = if self.over_art { art.ink_1 } else { p.ink_1 };
@@ -155,14 +168,18 @@ impl RenderOnce for Badge {
             .rounded(radius::CHIP)
             .bg(fill)
             .text_color(ink)
-            .text(TextRole::Caption)
-            .weight(Weight::Semibold)
-            .when(rating, |el| el.tabular())
+            .map(|el| {
+                if rating {
+                    el.text(TextRole::Label).weight(Weight::Semibold).tabular()
+                } else {
+                    el.text(TextRole::Overline)
+                }
+            })
             .when(rating, |el| {
                 el.child(
                     Icon::new(IconName::Star)
                         .style(IconStyle::Fill)
-                        .size(space::S12)
+                        .size(BADGE_GLYPH)
                         .color(if self.over_art {
                             p.rating_on_art
                         } else {
@@ -171,7 +188,12 @@ impl RenderOnce for Badge {
                 )
             })
             .when_some(self.icon, |el, icon| {
-                el.child(Icon::new(icon).size(space::S12).color(ink))
+                el.child(
+                    Icon::new(icon)
+                        .style(IconStyle::Fill)
+                        .size(BADGE_GLYPH)
+                        .color(ink),
+                )
             })
             .child(label)
             .into_any_element()

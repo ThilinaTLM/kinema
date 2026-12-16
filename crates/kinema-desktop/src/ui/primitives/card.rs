@@ -1,4 +1,6 @@
-//! Surface container: radius LG, soft edge, optional lighting and hover lift.
+//! Surface container. Lamp: a panel is a tone with a rim, never an edge:
+//! `surface_1` with radius 14 and the key-light `rim` (raised cards sit on
+//! `surface_2` with `lift_1`), optional hover lighting and lift.
 //!
 //! [`Card::new`] is static content. [`Card::interactive`] is a [`Pressable`]
 //! button (named, focusable, Enter/Space activate) whose hover brightens the
@@ -8,7 +10,7 @@ use gpui::{prelude::*, *};
 use crate::{
     ui::motion::{interaction::StateFill, transition::HOVER},
     ui::primitives::pressable::{ClickHandler, Pressable},
-    ui::theme::{lighting, palette, radius, size, transparent},
+    ui::theme::{lighting, palette, radius, transparent},
 };
 
 #[derive(IntoElement)]
@@ -87,17 +89,15 @@ impl RenderOnce for Card {
             p.surface_1
         };
         let rest_shadow = if self.raised {
-            lighting::lift_1(&p)
+            lighting::stack([lighting::rim(&p), lighting::lift_1(&p)])
         } else {
-            Vec::new()
+            lighting::rim(&p)
         };
         let Some((id, name)) = self.action else {
             return self
                 .base
                 .bg(rest_fill)
-                .border(size::HAIRLINE)
-                .border_color(p.separator)
-                .rounded(radius::POSTER)
+                .rounded(radius::PANEL)
                 .shadow(rest_shadow)
                 .children(self.children)
                 .into_any_element();
@@ -111,10 +111,7 @@ impl RenderOnce for Card {
                 if self.lift { p.surface_3 } else { rest_fill },
             ));
         *card.style() = self.base.style().clone();
-        let card = card
-            .border(size::HAIRLINE)
-            .border_color(p.separator)
-            .rounded(radius::POSTER);
+        let card = card.rounded(radius::PANEL);
         let card = if self.lift {
             // Resting shadow for a flat card is the lifted one at zero alpha.
             let mut from = lighting::lift_1(&p);
@@ -123,7 +120,10 @@ impl RenderOnce for Card {
                     shadow.color = transparent(shadow.color);
                 }
             }
-            card.hover_shadow(from, lighting::lift_2(&p))
+            card.hover_shadow(
+                lighting::stack([lighting::rim(&p), from]),
+                lighting::stack([lighting::rim(&p), lighting::lift_2(&p)]),
+            )
         } else {
             card.shadow(rest_shadow)
         };

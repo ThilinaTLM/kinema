@@ -1,32 +1,40 @@
 //! The interactive base of every pressable primitive: one element that owns
 //! identity, semantics, focus, activation, blocking, hover/pressed feedback
-//! and the focus ring. `Button`, `ListRow`, the choice controls, `Card`,
-//! `Segmented` options, the toggles and the header chips are thin wrappers.
+//! and the focus halo. `Button`, `ListRow`, the choice controls, `Card`,
+//! `Segmented` and `Tabs` options, the toggles, menu rows, the select and
+//! popover triggers and the header chips are thin wrappers.
 //!
 //! - **Identity and semantics:** a stable `id`, a `Role`, an accessible
 //!   `name`, and `selected`/`toggled` ([`ToggleState`])/`expanded` state.
 //! - **Focus:** a tab stop by default (`tab_stop(false)` for options inside
-//!   a group that owns focus; `tab_index` for scoped order). A caller's
+//!   a group that owns focus; `tab_index` for scoped order;
+//!   `focusable(false)` for rows of a widget that keeps focus itself, such as
+//!   menu rows, which must never take it on click). A caller's
 //!   `focus_handle` is tracked; otherwise the element keeps its own.
 //! - **Activation:** one callback shape, `on_click(&ClickEvent, &mut Window,
 //!   &mut App)`, for the pointer, Enter/Space and touch taps (GPUI
 //!   synthesizes taps as mouse clicks). `on_secondary` receives right clicks
 //!   and, unless `on_long_press` is set, touch long presses as
 //!   `ClickEvent::Touch { long_press: true }`, so one handler serves a context
-//!   menu everywhere. A claimed long press suppresses the long-press tooltip.
+//!   menu everywhere. A claimed long press suppresses the long-press tooltip;
+//!   otherwise GPUI shows the `tooltip` on a long press.
 //! - **Blocking:** `disabled` and `busy` drop the tab stop, the click,
 //!   secondary and long-press handlers, the hover feedback and the pointer
 //!   cursor; a blocked element never takes focus, but one that already has it
-//!   keeps it and its ring. GPUI has no
-//!   `disabled` attribute, so assistive technology sees an element without a
-//!   click action.
-//! - **Feedback:** an optional [`StateFill`] (plus `hover_shadow` lift and
-//!   `hover_border` edge) on the
-//!   hover spring of `motion::interaction`, with the pressed fill on top.
-//! - **Focus ring:** `motion::interaction::focus_ring`, drawn over the content
-//!   while keyboard focus is visible, following the element's corner radius
-//!   (read from its style). `show_ring(true)` forces it for an option whose
-//!   group owns focus.
+//!   keeps it and its halo. GPUI has no `disabled` attribute, so assistive
+//!   technology sees an element without a click action.
+//! - **Feedback:** an optional [`StateFill`] (plus `hover_ink`, a
+//!   `hover_shadow` light and a `hover_border` edge) on the hover spring of
+//!   `motion::interaction`, with the pressed fill on top.
+//! - **Focus halo** (the one focus treatment): while keyboard focus is
+//!   visible (or `show_ring(true)` for the current option of a group that owns
+//!   focus), an **opaque** host gets `lighting::halo` added to its shadows; a
+//!   host that is not opaque at rest (ghost buttons, text tabs, rows, washes)
+//!   gets `interaction::focus_halo`, the same light drawn as rings outside its
+//!   edge, because GPUI paints an outer shadow under the whole element and a
+//!   translucent face would show the glow through. Both follow the corner
+//!   radius (read from the style) and never move layout. `halo(false)` is for
+//!   hosts that draw their own focus (fields brighten instead).
 //! - **Targets:** when the element has a fixed width or height below
 //!   `Metrics::min_target`, a transparent hit area centred on it grows the
 //!   pointer target to the minimum without moving layout (not inside an
@@ -43,11 +51,11 @@ use gpui::{prelude::*, *};
 
 use crate::{
     ui::motion::{
-        interaction::{StateFill, focus_ring, focus_visible, lerp_shadows, mix, state_spring},
+        interaction::{StateFill, focus_halo, focus_visible, lerp_shadows, mix, state_spring},
         transition::{FEEDBACK, Transition},
     },
     ui::primitives::tooltip::tooltip,
-    ui::theme::{metrics, palette},
+    ui::theme::{lighting, metrics, palette},
 };
 
 /// The one callback shape for activation events.
@@ -119,6 +127,9 @@ pub struct Pressable {
     tab_stop: bool,
     tab_index: Option<isize>,
     focus: Option<FocusHandle>,
+    focusable: bool,
+    halo: bool,
+    ink: Option<(Hsla, Hsla)>,
     disabled: bool,
     busy: bool,
     tooltip: Option<SharedString>,
@@ -147,6 +158,9 @@ impl Pressable {
             tab_stop: true,
             tab_index: None,
             focus: None,
+            focusable: true,
+            halo: true,
+            ink: None,
             disabled: false,
             busy: false,
             tooltip: None,
@@ -192,6 +206,23 @@ impl Pressable {
         self.focus = Some(focus);
         self
     }
+    /// `false` for a row of a widget that keeps keyboard focus itself (menu
+    /// rows): no focus handle, no tab stop, and a click never moves focus.
+    pub fn focusable(mut self, focusable: bool) -> Self {
+        self.focusable = focusable;
+        self
+    }
+    /// `false` when the host draws its own focus (fields); default `true`.
+    pub fn halo(mut self, halo: bool) -> Self {
+        self.halo = halo;
+        self
+    }
+    /// Ink at rest and at full hover (pressed keeps the hover ink), blended on
+    /// the hover spring: ghost and text controls brighten their label.
+    pub fn hover_ink(mut self, rest: Hsla, hover: Hsla) -> Self {
+        self.ink = Some((rest, hover));
+        self
+    }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -226,7 +257,7 @@ impl Pressable {
         self.transition = preset;
         self
     }
-    /// Draw the focus ring regardless of this element's own focus: for the
+    /// Draw the focus halo regardless of this element's own focus: for the
     /// current option of a group that owns focus (roving or active descendant).
     pub fn show_ring(mut self, show: bool) -> Self {
         self.show_ring = show;
@@ -289,7 +320,7 @@ fn fixed_length(length: Option<Length>, rem: Pixels) -> Option<Pixels> {
 
 /// Dispatch touch long presses that start on this element (a hitbox-checked
 /// listener; GPUI has no element-level long-press listener).
-fn long_press_listener(handler: ClickHandler) -> impl IntoElement {
+pub(crate) fn long_press_listener(handler: ClickHandler) -> impl IntoElement {
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |_, hitbox, window, _| {
@@ -337,6 +368,12 @@ impl InteractiveElement for Pressable {
 /// `tooltip`, `tab_stop` and focus methods take precedence over the trait's.
 impl StatefulInteractiveElement for Pressable {}
 
+/// Whether a fill fully hides what is behind it (an outer shadow under it
+/// stays invisible).
+fn is_opaque(fill: Option<Hsla>) -> bool {
+    fill.is_some_and(|fill| fill.a >= 1.0)
+}
+
 impl RenderOnce for Pressable {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
@@ -350,16 +387,17 @@ impl RenderOnce for Pressable {
             let state = state.read(cx);
             (state.hovered && !blocked, state.focus.clone())
         };
+        let focusable = self.focusable;
         let focus = self
             .focus
             .take()
             .unwrap_or(own_focus)
-            .tab_stop(self.tab_stop && !blocked);
+            .tab_stop(focusable && self.tab_stop && !blocked);
         let focus = match self.tab_index {
             Some(index) => focus.tab_index(index),
             None => focus,
         };
-        let ring = self.show_ring || focus_visible(&focus, window);
+        let ring = self.halo && (self.show_ring || (focusable && focus_visible(&focus, window)));
         let rem = window.rem_size();
         let style = self.base.style();
         let radius = style
@@ -370,6 +408,21 @@ impl RenderOnce for Pressable {
             hit_slop(fixed_length(style.size.width, rem), m.min_target),
             hit_slop(fixed_length(style.size.height, rem), m.min_target),
         );
+        // The face behind the halo: the rest fill, else the caller's background.
+        let face = self.fill.map(|fill| fill.rest).or_else(|| {
+            style
+                .background
+                .as_ref()
+                .and_then(|fill| fill.color())
+                .and_then(|color| color.as_solid())
+        });
+        let own_shadows = style.box_shadow.clone().unwrap_or_default();
+        // Opaque hosts take the halo as a shadow; others draw it as rings.
+        let (halo_shadow, halo_rings) = match (ring, is_opaque(face)) {
+            (false, _) => (Vec::new(), false),
+            (true, true) => (lighting::halo(&p), false),
+            (true, false) => (Vec::new(), true),
+        };
         let on_hover = move |value: &bool, _: &mut Window, cx: &mut App| {
             state.update(cx, |state, cx| {
                 if state.hovered != *value {
@@ -411,11 +464,13 @@ impl RenderOnce for Pressable {
             .when_some(self.expanded, |el, expanded| el.aria_expanded(expanded))
             // A blocked element keeps focus it already has (a button that went
             // busy on Enter) but never takes it.
-            .when(!blocked || focus.is_focused(window), |el| {
+            .when(focusable && (!blocked || focus.is_focused(window)), |el| {
                 el.track_focus(&focus)
             })
-            .tab_stop(self.tab_stop && !blocked)
-            .when_some(self.tab_index, |el, index| el.tab_index(index))
+            .tab_stop(focusable && self.tab_stop && !blocked)
+            .when_some(self.tab_index.filter(|_| focusable), |el, index| {
+                el.tab_index(index)
+            })
             .when(!has_slop, |el| el.on_hover(on_hover))
             .when(!blocked, |el| el.cursor_pointer())
             .when_some(self.tooltip, |el, text| el.tooltip(tooltip(text)))
@@ -434,27 +489,36 @@ impl RenderOnce for Pressable {
                 el.child(long_press_listener(handler))
             })
             .children(self.children)
-            .when(ring, |el| el.child(focus_ring(&p, &m, radius)));
-        if blocked {
+            .when(halo_rings, |el| el.child(focus_halo(&p, radius)));
+        let with_halo = move |mut shadows: Vec<BoxShadow>, halo: &[BoxShadow]| {
+            shadows.extend_from_slice(halo);
+            shadows
+        };
+        let animated = self.fill.is_some()
+            || self.shadows.is_some()
+            || self.borders.is_some()
+            || self.ink.is_some();
+        if blocked || !animated {
             if let Some(fill) = self.fill {
                 el = el.bg(fill.rest);
             }
-            if let Some((rest, _)) = self.shadows {
-                el = el.shadow(rest);
+            if let Some((rest, _)) = self.ink {
+                el = el.text_color(rest);
             }
             if let Some((rest, _)) = self.borders {
                 el = el.border_color(rest);
             }
-            return el.into_any_element();
-        }
-        if self.fill.is_none() && self.shadows.is_none() && self.borders.is_none() {
+            let base = self.shadows.map_or(own_shadows, |(rest, _)| rest);
+            if !base.is_empty() || !halo_shadow.is_empty() {
+                el = el.shadow(with_halo(base, &halo_shadow));
+            }
             return el.into_any_element();
         }
         if let Some(fill) = self.fill {
             let pressed = fill.pressed;
             el = el.active(move |s| s.bg(pressed));
         }
-        let (fill, shadows, borders) = (self.fill, self.shadows, self.borders);
+        let (fill, shadows, borders, ink) = (self.fill, self.shadows, self.borders, self.ink);
         state_spring(
             el,
             (self.id, "state"),
@@ -466,13 +530,22 @@ impl RenderOnce for Pressable {
                     Some(fill) => el.bg(mix(fill.rest, fill.hover, t)),
                     None => el,
                 };
+                let el = match ink {
+                    Some((rest, hover)) => el.text_color(mix(rest, hover, t)),
+                    None => el,
+                };
                 let el = match borders {
                     Some((rest, hover)) => el.border_color(mix(rest, hover, t)),
                     None => el,
                 };
-                match &shadows {
-                    Some((rest, hover)) => el.shadow(lerp_shadows(rest, hover, t)),
-                    None => el,
+                let base = match &shadows {
+                    Some((rest, hover)) => lerp_shadows(rest, hover, t),
+                    None => own_shadows.clone(),
+                };
+                if base.is_empty() && halo_shadow.is_empty() {
+                    el
+                } else {
+                    el.shadow(with_halo(base, &halo_shadow))
                 }
             },
         )

@@ -106,6 +106,19 @@ glyphs! {
 }
 
 const LOGO: &[u8] = include_bytes!("../../../assets/tmdb-logo.svg");
+/// The spinner: a quarter arc (rotated as a sprite) over its track ring.
+pub const SPINNER_ARC: &str = "kinema/spinner-arc.svg";
+pub const SPINNER_TRACK: &str = "kinema/spinner-track.svg";
+const MOTION: [(&str, &[u8]); 2] = [
+    (
+        SPINNER_ARC,
+        include_bytes!("../../../assets/motion/spinner-arc.svg"),
+    ),
+    (
+        SPINNER_TRACK,
+        include_bytes!("../../../assets/motion/spinner-track.svg"),
+    ),
+];
 /// The Lamp faces: Mona Sans (UI), Archivo Condensed and Expanded (display)
 /// and JetBrains Mono. Static instances, because GPUI ignores variable axes.
 const FONTS: [&[u8]; 9] = [
@@ -127,6 +140,8 @@ impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         let bytes = if path == "kinema/tmdb-logo.svg" {
             Some(LOGO)
+        } else if let Some((_, bytes)) = MOTION.iter().find(|(name, _)| *name == path) {
+            Some(*bytes)
         } else {
             ICONS
                 .iter()
@@ -203,10 +218,12 @@ mod tests {
 
     #[test]
     fn logo_loads_and_unknown_paths_are_empty() -> gpui::Result<()> {
-        assert!(matches!(
-            Assets.load("kinema/tmdb-logo.svg")?,
-            Some(bytes) if bytes.starts_with(b"<svg")
-        ));
+        for path in ["kinema/tmdb-logo.svg", SPINNER_ARC, SPINNER_TRACK] {
+            assert!(
+                matches!(Assets.load(path)?, Some(bytes) if bytes.starts_with(b"<svg")),
+                "{path}"
+            );
+        }
         for path in [
             "kinema/missing.svg",
             "icons/missing.svg",

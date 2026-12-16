@@ -10,7 +10,7 @@ use crate::{
     ui::primitives::IconName,
     ui::primitives::button::Button,
     ui::theme::typography::{TextRole, TypeExt, Weight},
-    ui::theme::{opacity, palette, radius, size, space},
+    ui::theme::{lighting, opacity, palette, radius, space},
 };
 use gpui::{prelude::*, *};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,14 +57,12 @@ impl Alert {
         self
     }
 }
-/// Status-tinted fill and edge for an alert; neutral kinds stay untinted.
-fn tint(kind: AlertTone, ink: Hsla, surface: Hsla, subtle: Hsla) -> (Hsla, Hsla) {
+/// Status-tinted fill for an alert; neutral kinds stay on the surface. No
+/// edge: the tone and the glyph carry the status.
+fn tint(kind: AlertTone, ink: Hsla, surface: Hsla) -> Hsla {
     match kind {
-        AlertTone::Info | AlertTone::Empty => (surface, subtle),
-        _ => (
-            surface.blend(ink.opacity(opacity::STATUS_WASH)),
-            ink.opacity(opacity::ALERT_EDGE),
-        ),
+        AlertTone::Info | AlertTone::Empty => surface,
+        _ => surface.blend(ink.opacity(opacity::STATUS_WASH)),
     }
 }
 
@@ -78,7 +76,7 @@ impl RenderOnce for Alert {
             AlertTone::Error => (IconName::Error, p.err),
             AlertTone::Empty => (IconName::Search, p.ink_3),
         };
-        let (fill, edge) = tint(self.kind, ink, p.surface_1, p.separator);
+        let fill = tint(self.kind, ink, p.surface_2);
         let name: SharedString = match &self.body {
             Some(body) => format!("{}. {body}", self.title).into(),
             None => self.title.clone(),
@@ -100,8 +98,7 @@ impl RenderOnce for Alert {
             .px(space::S12)
             .py(space::S12)
             .bg(fill)
-            .border(size::HAIRLINE)
-            .border_color(edge)
+            .shadow(lighting::rim(&p))
             .child(Icon::new(icon).color(ink))
             .child(
                 div()
@@ -134,15 +131,10 @@ mod tests {
     fn neutral_kinds_are_untinted_and_status_kinds_tint() {
         let p = Palette::dark();
         for kind in [AlertTone::Info, AlertTone::Empty] {
-            assert_eq!(
-                tint(kind, p.ok, p.surface_1, p.separator),
-                (p.surface_1, p.separator)
-            );
+            assert_eq!(tint(kind, p.ok, p.surface_2), p.surface_2);
         }
         for kind in [AlertTone::Success, AlertTone::Warning, AlertTone::Error] {
-            let (fill, edge) = tint(kind, p.err, p.surface_1, p.separator);
-            assert_ne!(fill, p.surface_1);
-            assert!(edge.a < 0.5);
+            assert_ne!(tint(kind, p.err, p.surface_2), p.surface_2);
         }
     }
 }
