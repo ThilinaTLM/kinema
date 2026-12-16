@@ -1,4 +1,4 @@
-//! Desktop v3 design tokens (see `docs/architecture/design-system.md`).
+//! Lamp design tokens (see `docs/architecture/design-system.md`).
 //!
 //! This is the only source of color, type and geometry for `ui` primitives, blocks
 //! and views. Views must not use raw color or size literals. Pure values and
@@ -7,8 +7,9 @@
 use gpui::{App, Global};
 
 pub mod color;
-pub mod elevation;
+pub mod icon;
 pub mod layout;
+pub mod lighting;
 pub mod metrics;
 pub mod motion;
 pub mod opacity;
@@ -18,6 +19,7 @@ pub mod space;
 pub mod typography;
 
 pub use color::{Palette, transparent};
+pub use icon::{IconSize, IconWeight};
 pub use metrics::{ControlSize, Density, Metrics};
 
 /// Effective color scheme. Dark is the product default.
@@ -261,8 +263,8 @@ mod tests {
     fn theme_new_selects_the_palette_for_the_mode() {
         let dark = Theme::new(Mode::Dark, false);
         let light = Theme::new(Mode::Light, true);
-        assert_eq!(dark.palette.background, Palette::dark().background);
-        assert_eq!(light.palette.background, Palette::light().background);
+        assert_eq!(dark.palette.canvas, Palette::dark().canvas);
+        assert_eq!(light.palette.canvas, Palette::light().canvas);
         assert!(light.reduce_motion && !dark.reduce_motion);
     }
 

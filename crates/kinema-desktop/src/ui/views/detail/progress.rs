@@ -330,8 +330,8 @@ impl Detail {
                 .right_0()
                 .bottom_0()
                 .h(s::S2)
-                .bg(p.border)
-                .child(div().h_full().w(relative(fraction)).bg(p.primary)),
+                .bg(p.separator)
+                .child(div().h_full().w(relative(fraction)).bg(p.accent)),
         )
     }
 }

@@ -760,8 +760,8 @@ impl PlayerWindow {
                     .child(div().children(filter))
                     .child(
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.muted_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_2)
                             .children(allowance),
                     ),
             );
@@ -771,11 +771,11 @@ impl PlayerWindow {
         }
         out = out.body(match &model.phase {
             Phase::Idle => div()
-                .text_color(p.muted_foreground)
+                .text_color(p.ink_2)
                 .child("Enter a title to search.")
                 .into_any_element(),
             Phase::Loading => div()
-                .text_color(p.muted_foreground)
+                .text_color(p.ink_2)
                 .child("Searching…")
                 .into_any_element(),
             Phase::Empty => Alert::new(AlertTone::Empty, "No subtitles found")
@@ -806,8 +806,8 @@ impl PlayerWindow {
                         .when(adding, |el| {
                             el.child(
                                 div()
-                                    .text(TextSize::Sm)
-                                    .text_color(p.muted_foreground)
+                                    .text(TextRole::BodySm)
+                                    .text_color(p.ink_2)
                                     .child("Adding…"),
                             )
                         });

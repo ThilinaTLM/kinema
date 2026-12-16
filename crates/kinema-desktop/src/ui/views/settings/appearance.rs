@@ -67,10 +67,7 @@ impl SettingsWindow {
                     });
                 }),
             ))
-            .child(text(
-                motion_hint(theme::os_reduce_motion(cx)),
-                p.subtle_foreground,
-            ));
+            .child(text(motion_hint(theme::os_reduce_motion(cx)), p.ink_3));
         body
     }
 }

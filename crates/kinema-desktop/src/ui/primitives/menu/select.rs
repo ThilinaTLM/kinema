@@ -5,7 +5,7 @@
 //! chooses and Esc closes and returns focus to the trigger.
 use super::*;
 use crate::ui::primitives::overlay::Anchored;
-use crate::ui::theme::typography::{TextSize, TypeExt, Weight};
+use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 use crate::ui::{motion::interaction::StateFill, primitives::Pressable};
 
 /// A typed compact select. Subscribe to `SelectEvent::Changed` for updates.
@@ -139,39 +139,36 @@ impl<T: Clone + PartialEq + 'static> Render for Select<T> {
             .fill(if self.toolbar {
                 StateFill::hover(glass, glass_hover)
             } else {
-                StateFill::fixed(p.secondary)
+                StateFill::fixed(p.surface_3)
             })
             .flex()
             .items_center()
             .gap(space::S6)
-            .text_color(p.foreground)
+            .text_color(p.ink_1)
             .border(size::HAIRLINE)
             .when(self.toolbar, |el| {
                 el.h(m.toolbar_control())
-                    .rounded(radius::LG)
+                    .rounded(radius::POSTER)
                     .px(space::S12)
                     .border_color(glass_edge)
-                    .text(TextSize::Sm)
+                    .text(TextRole::BodySm)
                     .weight(Weight::Medium)
             })
             .when(!self.toolbar, |el| {
                 el.h(m.control(ControlSize::Sm))
-                    .rounded(radius::MD)
+                    .rounded(radius::CONTROL)
                     .px(space::S8)
-                    .border_color(p.input)
-                    .text(TextSize::Base)
+                    .border_color(p.ink_4)
+                    .text(TextRole::Body)
             })
-            .children(
-                self.icon
-                    .map(|icon| Icon::new(icon).color(p.muted_foreground)),
-            )
+            .children(self.icon.map(|icon| Icon::new(icon).color(p.ink_2)))
             .children(
                 self.prefix
                     .clone()
-                    .map(|prefix| div().text_color(p.subtle_foreground).child(prefix)),
+                    .map(|prefix| div().text_color(p.ink_3).child(prefix)),
             )
             .child(label)
-            .child(Icon::new(IconName::ChevronDown).color(p.muted_foreground))
+            .child(Icon::new(IconName::ChevronDown).color(p.ink_2))
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                 this.open(!event.is_keyboard(), window, cx)
             }))

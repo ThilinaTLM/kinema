@@ -44,9 +44,9 @@ impl SettingsWindow {
             .w(theme::layout::settings::LIST_WIDTH)
             .child(
                 div()
-                    .text(TextSize::Sm)
+                    .text(TextRole::BodySm)
                     .weight(Weight::Medium)
-                    .text_color(p.muted_foreground)
+                    .text_color(p.ink_2)
                     .child("Subtitle languages, most wanted first"),
             );
         for (index, &code) in languages.codes().iter().enumerate() {
@@ -60,15 +60,15 @@ impl SettingsWindow {
                     .px(s::S12)
                     .py(s::S4)
                     .min_h(theme::metrics(cx).control(theme::ControlSize::Sm) * 1.5)
-                    .bg(p.card)
+                    .bg(p.surface_2)
                     .border(size::HAIRLINE)
-                    .border_color(p.border)
+                    .border_color(p.separator)
                     .child(
                         div()
                             .w(s::S16)
                             .flex_none()
-                            .text(TextSize::Sm)
-                            .text_color(p.muted_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_2)
                             .child((index + 1).to_string()),
                     )
                     .child(div().flex_1().child(name.clone()))
@@ -121,7 +121,7 @@ impl SettingsWindow {
             .child(div().flex().children(self.language_add.clone()))
             .child(text(
                 "Online subtitle search uses these languages. It needs an OpenSubtitles API key in Accounts.",
-                p.subtle_foreground,
+                p.ink_3,
             ))
     }
 }

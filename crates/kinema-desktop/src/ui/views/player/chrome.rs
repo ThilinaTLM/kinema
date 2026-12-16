@@ -6,7 +6,7 @@ impl PlayerWindow {
     /// Measure with the bundled typography, not a character-count breakpoint.
     /// Remove the optional episode name before applying normal end truncation.
     pub(super) fn chrome_title(&self, window: &Window) -> String {
-        let text_width = |text: &str, size: TextSize, weight: Weight| {
+        let text_width = |text: &str, size: TextRole, weight: Weight| {
             let mut font = font(typography::UI_FAMILY);
             font.weight = weight.value();
             let run = TextRun {
@@ -25,7 +25,7 @@ impl PlayerWindow {
         let available = window.viewport_size().width - DOCK_SIDE_INSET * 2. - s::S12 - s::S32;
         title_for_width(
             &self.title,
-            text_width(&self.title.full, TextSize::Base, Weight::Semibold),
+            text_width(&self.title.full, TextRole::Body, Weight::Semibold),
             available,
         )
         .to_owned()
@@ -182,15 +182,11 @@ impl PlayerWindow {
             .items_center()
             .gap(s::S12)
             .px(s::S8)
-            .text(TextSize::Sm)
+            .text(TextRole::BodySm)
             .font_features(FontFeatures(vec![("tnum".into(), 1)].into()))
-            .text_color(p.muted_foreground)
+            .text_color(p.ink_2)
             .children(status_items.into_iter().map(|item| {
-                let color = if item.warn {
-                    p.warning
-                } else {
-                    p.muted_foreground
-                };
+                let color = if item.warn { p.warn } else { p.ink_2 };
                 div()
                     .flex_none()
                     .flex()
@@ -326,7 +322,7 @@ impl PlayerWindow {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text(TextSize::Base)
+                            .text(TextRole::Body)
                             .weight(Weight::Semibold)
                             .truncate()
                             .child(self.chrome_title(window)),
@@ -377,9 +373,9 @@ impl PlayerWindow {
                                     .flex()
                                     .items_center()
                                     .gap(s::S12)
-                                    .text(TextSize::Sm)
+                                    .text(TextRole::BodySm)
                                     .mono()
-                                    .text_color(p.muted_foreground)
+                                    .text_color(p.ink_2)
                                     .child(div().w(s::S48 + s::S16).child(format_clock(shown)))
                                     .child(
                                         div()
@@ -387,9 +383,9 @@ impl PlayerWindow {
                                             .min_w_0()
                                             .truncate()
                                             .text_center()
-                                            .text(TextSize::Base)
+                                            .text(TextRole::Body)
                                             .weight(Weight::Semibold)
-                                            .text_color(p.foreground)
+                                            .text_color(p.ink_1)
                                             .children(chapter),
                                     )
                                     .child(div().w(s::S48 + s::S16).text_right().child(

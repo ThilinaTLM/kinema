@@ -113,8 +113,8 @@ impl Render for ProbeProxy {
         let p = Palette::cinema();
         div()
             .size_full()
-            .bg(p.surface)
-            .text_color(p.foreground)
+            .bg(p.surface_1)
+            .text_color(p.ink_1)
             .child("Offline auxiliary surface — no settings or services")
     }
 }

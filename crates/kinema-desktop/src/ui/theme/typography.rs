@@ -1,80 +1,160 @@
-//! Typography tokens: families, the [`TextSize`] scale, [`Weight`] and [`TypeExt`].
+//! Lamp typography: families, the [`TextRole`] ramp, [`Weight`] and [`TypeExt`].
 //!
-//! Order matters when chaining: `.text(size)` sets size, line height, the UI
-//! family and Regular weight, so apply `.weight(..)` / `.mono()` / `.tabular()`
-//! afterwards.
+//! - **Mona Sans** for everything you read (static 400/500/600/700).
+//! - **Archivo Condensed** (800, Heavy 850) for titles over artwork: `Hero`
+//!   and `Display`.
+//! - **Archivo Expanded** (650) for overlines and quality badges. GPUI has no
+//!   letter-spacing, so the expanded width stands in for tracking.
+//! - **JetBrains Mono** (400/500) for paths, codes and keycaps.
 //!
-//! `.tabular()` is available: gpui-pre exposes `Styled::font_features`, and the
-//! bundled Inter face supports `tnum`. It has no effect on fonts without it.
+//! GPUI has no text-transform either: `Hero` and `Overline` are set in
+//! capitals, so pass their text through [`caps`].
+//!
+//! Order matters when chaining: `.text(role)` sets family, size, line height
+//! and the role's weight, so apply `.weight(..)` / `.mono()` / `.tabular()`
+//! afterwards. Every bundled face supports `tnum`.
 
 use std::sync::Arc;
 
-use gpui::{FontFeatures, FontWeight, Pixels, Styled, px};
+use gpui::{FontFeatures, FontWeight, Pixels, SharedString, Styled, px};
 
-pub const UI_FAMILY: &str = "Inter";
+use super::Metrics;
+
+pub const UI_FAMILY: &str = "Mona Sans";
+pub const DISPLAY_FAMILY: &str = "Archivo Condensed";
+pub const WIDE_FAMILY: &str = "Archivo Expanded";
 pub const MONO_FAMILY: &str = "JetBrains Mono";
 
-/// One step of the size scale: pixel size and line height.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TextSize {
-    /// 11 / 14 (captions).
-    Xs,
-    /// 12 / 16 (small, mono).
-    Sm,
-    /// 13 / 18 (body).
-    Base,
-    /// 14 / 21 (prose, synopsis).
-    Md,
-    /// 15 / 20 (headings).
-    Lg,
-    /// 18 / 24 (titles).
-    Xl,
-    /// 30 / 36 (display).
-    Xxl,
+/// One step of the type ramp. Colors are not part of a role; the board's
+/// defaults are noted per variant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextRole {
+    /// Display 850, 64/60, capitals: the title over a hero backdrop.
+    Hero,
+    /// Display 800, 40/42: page and detail titles.
+    Display,
+    /// UI 700, 22/28: section headlines, sheet and dialog titles.
+    Headline,
+    /// UI 600, 15/20: card, row and group titles.
+    Title,
+    /// UI 400, 15/23: synopsis and long prose (ink 2).
+    BodyLg,
+    /// UI 400, 13/19: the default reading size (ink 2).
+    Body,
+    /// UI 400, 12/16: dense meta lines and field hints.
+    BodySm,
+    /// UI 500, 12/16: buttons, field labels, chips.
+    Label,
+    /// UI 500, 11/14: captions and facts (ink 3).
+    Caption,
+    /// Wide 650, 10.5/13, capitals: overlines and quality badges (ink 3).
+    Overline,
+    /// Mono 400, 12/16: paths, file names and codes.
+    Mono,
 }
 
-impl TextSize {
-    pub const ALL: [TextSize; 7] = [
-        Self::Xs,
-        Self::Sm,
-        Self::Base,
-        Self::Md,
-        Self::Lg,
-        Self::Xl,
-        Self::Xxl,
+/// Resolved type: what `.text(..)` applies.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TypeSpec {
+    pub family: &'static str,
+    pub size: Pixels,
+    pub line_height: Pixels,
+    pub weight: FontWeight,
+}
+
+/// How much one `Metrics::type_step` grows every role (TV couch distance).
+const STEP_SCALE: f32 = 1.25;
+
+impl TextRole {
+    pub const ALL: [TextRole; 11] = [
+        Self::Hero,
+        Self::Display,
+        Self::Headline,
+        Self::Title,
+        Self::BodyLg,
+        Self::Body,
+        Self::BodySm,
+        Self::Label,
+        Self::Caption,
+        Self::Overline,
+        Self::Mono,
     ];
 
-    /// The size `steps` places up the scale, saturating at [`TextSize::Xxl`].
-    pub fn stepped(self, steps: u8) -> Self {
-        let index = Self::ALL.iter().position(|size| *size == self).unwrap_or(0);
-        Self::ALL[(index + usize::from(steps)).min(Self::ALL.len() - 1)]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Hero => "Hero",
+            Self::Display => "Display",
+            Self::Headline => "Headline",
+            Self::Title => "Title",
+            Self::BodyLg => "BodyLg",
+            Self::Body => "Body",
+            Self::BodySm => "BodySm",
+            Self::Label => "Label",
+            Self::Caption => "Caption",
+            Self::Overline => "Overline",
+            Self::Mono => "Mono",
+        }
+    }
+
+    /// The role at pointer and touch density.
+    pub const fn spec(self) -> TypeSpec {
+        let (family, size, line_height, weight) = match self {
+            Self::Hero => (DISPLAY_FAMILY, 64.0, 60.0, 850.0),
+            Self::Display => (DISPLAY_FAMILY, 40.0, 42.0, 800.0),
+            Self::Headline => (UI_FAMILY, 22.0, 28.0, 700.0),
+            Self::Title => (UI_FAMILY, 15.0, 20.0, 600.0),
+            Self::BodyLg => (UI_FAMILY, 15.0, 23.0, 400.0),
+            Self::Body => (UI_FAMILY, 13.0, 19.0, 400.0),
+            Self::BodySm => (UI_FAMILY, 12.0, 16.0, 400.0),
+            Self::Label => (UI_FAMILY, 12.0, 16.0, 500.0),
+            Self::Caption => (UI_FAMILY, 11.0, 14.0, 500.0),
+            Self::Overline => (WIDE_FAMILY, 10.5, 13.0, 650.0),
+            Self::Mono => (MONO_FAMILY, 12.0, 16.0, 400.0),
+        };
+        TypeSpec {
+            family,
+            size: px(size),
+            line_height: px(line_height),
+            weight: FontWeight(weight),
+        }
+    }
+
+    /// The role after `step` density type steps: size and line height grow by
+    /// a quarter per step, rounded to whole pixels.
+    pub fn stepped(self, step: u8) -> TypeSpec {
+        let spec = self.spec();
+        if step == 0 {
+            return spec;
+        }
+        let scale = STEP_SCALE.powi(i32::from(step));
+        let grow = |value: Pixels| px((f32::from(value) * scale).round());
+        TypeSpec {
+            size: grow(spec.size),
+            line_height: grow(spec.line_height),
+            ..spec
+        }
+    }
+
+    /// Set in capitals ([`caps`]).
+    pub const fn is_caps(self) -> bool {
+        matches!(self, Self::Hero | Self::Overline)
     }
 
     pub const fn size(self) -> Pixels {
-        px(match self {
-            Self::Xs => 11.0,
-            Self::Sm => 12.0,
-            Self::Base => 13.0,
-            Self::Md => 14.0,
-            Self::Lg => 15.0,
-            Self::Xl => 18.0,
-            Self::Xxl => 30.0,
-        })
+        self.spec().size
     }
 
     pub const fn line_height(self) -> Pixels {
-        px(match self {
-            Self::Xs => 14.0,
-            Self::Sm => 16.0,
-            Self::Base => 18.0,
-            Self::Md => 21.0,
-            Self::Lg => 20.0,
-            Self::Xl => 24.0,
-            Self::Xxl => 36.0,
-        })
+        self.spec().line_height
     }
 }
 
+/// Text for a capitals role (`Hero`, `Overline`): GPUI has no text-transform.
+pub fn caps(text: impl AsRef<str>) -> SharedString {
+    text.as_ref().to_uppercase().into()
+}
+
+/// UI weights for `.weight(..)` overrides. Display weights belong to their roles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weight {
     Regular,
@@ -95,17 +175,25 @@ impl Weight {
 }
 
 pub trait TypeExt: Styled + Sized {
-    /// Size and line height from the scale, with the UI family and Regular weight.
-    fn text(self, size: TextSize) -> Self {
-        self.font_family(UI_FAMILY)
-            .text_size(size.size())
-            .line_height(size.line_height())
-            .font_weight(Weight::Regular.value())
+    /// Apply a role at the base step (pointer and touch).
+    fn text(self, role: TextRole) -> Self {
+        self.type_spec(role.spec())
+    }
+    /// Apply a role at the density's `type_step` (TV grows the ramp). Prefer
+    /// this in components that already read `theme::metrics(cx)`.
+    fn text_at(self, role: TextRole, metrics: &Metrics) -> Self {
+        self.type_spec(role.stepped(metrics.type_step))
+    }
+    fn type_spec(self, spec: TypeSpec) -> Self {
+        self.font_family(spec.family)
+            .text_size(spec.size)
+            .line_height(spec.line_height)
+            .font_weight(spec.weight)
     }
     fn weight(self, weight: Weight) -> Self {
         self.font_weight(weight.value())
     }
-    /// Monospace family.
+    /// Monospace family (keeps the role's size).
     fn mono(self) -> Self {
         self.font_family(MONO_FAMILY)
     }
@@ -137,28 +225,56 @@ mod tests {
     }
 
     #[test]
-    fn scale_matches_the_spec() {
+    fn ramp_matches_the_board() {
         let want = [
-            (TextSize::Xs, 11.0, 14.0),
-            (TextSize::Sm, 12.0, 16.0),
-            (TextSize::Base, 13.0, 18.0),
-            (TextSize::Md, 14.0, 21.0),
-            (TextSize::Lg, 15.0, 20.0),
-            (TextSize::Xl, 18.0, 24.0),
-            (TextSize::Xxl, 30.0, 36.0),
+            (TextRole::Hero, DISPLAY_FAMILY, 64.0, 60.0, 850.0),
+            (TextRole::Display, DISPLAY_FAMILY, 40.0, 42.0, 800.0),
+            (TextRole::Headline, UI_FAMILY, 22.0, 28.0, 700.0),
+            (TextRole::Title, UI_FAMILY, 15.0, 20.0, 600.0),
+            (TextRole::BodyLg, UI_FAMILY, 15.0, 23.0, 400.0),
+            (TextRole::Body, UI_FAMILY, 13.0, 19.0, 400.0),
+            (TextRole::BodySm, UI_FAMILY, 12.0, 16.0, 400.0),
+            (TextRole::Label, UI_FAMILY, 12.0, 16.0, 500.0),
+            (TextRole::Caption, UI_FAMILY, 11.0, 14.0, 500.0),
+            (TextRole::Overline, WIDE_FAMILY, 10.5, 13.0, 650.0),
+            (TextRole::Mono, MONO_FAMILY, 12.0, 16.0, 400.0),
         ];
-        for (size, px_size, line) in want {
-            assert_eq!(size.size(), px(px_size));
-            assert_eq!(size.line_height(), px(line));
+        assert_eq!(want.len(), TextRole::ALL.len());
+        for (role, family, size, line, weight) in want {
+            let spec = role.spec();
+            assert_eq!(spec.family, family, "{role:?}");
+            assert_eq!(
+                (spec.size, spec.line_height),
+                (px(size), px(line)),
+                "{role:?}"
+            );
+            assert_eq!(spec.weight, FontWeight(weight), "{role:?}");
         }
-        assert_eq!(Weight::Semibold.value(), FontWeight(600.0));
+        assert!(TextRole::Hero.is_caps() && TextRole::Overline.is_caps());
+        assert!(!TextRole::Display.is_caps());
     }
 
     #[test]
-    fn stepping_moves_up_the_scale_and_saturates() {
-        assert_eq!(TextSize::Xs.stepped(0), TextSize::Xs);
-        assert_eq!(TextSize::Base.stepped(1), TextSize::Md);
-        assert_eq!(TextSize::Xl.stepped(3), TextSize::Xxl);
+    fn a_type_step_grows_size_and_line_height_only() {
+        assert_eq!(TextRole::Body.stepped(0), TextRole::Body.spec());
+        let tv = TextRole::Body.stepped(1);
+        assert_eq!((tv.size, tv.line_height), (px(16.0), px(24.0)));
+        assert_eq!(tv.weight, TextRole::Body.spec().weight);
+        assert_eq!(tv.family, UI_FAMILY);
+        let tv = TextRole::Caption.stepped(Metrics::tv().type_step);
+        assert_eq!(tv.size, px(14.0));
+    }
+
+    #[test]
+    fn text_applies_the_whole_role() {
+        let mut el = div().text(TextRole::Overline);
+        let text = &el.style().text;
+        assert_eq!(
+            text.font_family.as_ref().map(|f| f.as_ref()),
+            Some(WIDE_FAMILY)
+        );
+        assert_eq!(text.font_weight, Some(FontWeight(650.0)));
+        assert_eq!(caps("New season"), SharedString::from("NEW SEASON"));
     }
 
     #[test]

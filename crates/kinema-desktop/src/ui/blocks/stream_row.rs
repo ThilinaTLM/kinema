@@ -15,7 +15,7 @@ use crate::{
     ui::primitives::Icon,
     ui::primitives::IconName,
     ui::primitives::Pressable,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{metrics, palette, radius, space},
 };
 
@@ -81,17 +81,17 @@ impl StreamRow {
                 .items_end()
                 .child(
                     div()
-                        .text(TextSize::Base)
+                        .text(TextRole::Body)
                         .weight(Weight::Medium)
-                        .text_color(p.foreground)
+                        .text_color(p.ink_1)
                         .child(value),
                 )
                 .child(
                     div()
-                        .text(TextSize::Xs)
+                        .text(TextRole::Caption)
                         .weight(Weight::Semibold)
                         .weight(Weight::Medium)
-                        .text_color(p.subtle_foreground)
+                        .text_color(p.ink_3)
                         .child(caption),
                 )
         };
@@ -100,11 +100,7 @@ impl StreamRow {
             .into_any_element();
         let seeders = match self.seeders {
             Some(n) => {
-                let ink = if n >= HEALTHY_SEEDERS {
-                    p.success
-                } else {
-                    p.muted_foreground
-                };
+                let ink = if n >= HEALTHY_SEEDERS { p.ok } else { p.ink_2 };
                 div()
                     .flex()
                     .items_center()
@@ -121,9 +117,9 @@ impl StreamRow {
             .name(self.title.clone())
             .selected(selected)
             .fill(if selected {
-                StateFill::fixed(p.selection)
+                StateFill::fixed(p.accent_wash)
             } else {
-                StateFill::hover(transparent_black(), p.surface)
+                StateFill::hover(transparent_black(), p.surface_1)
             })
             .w_full()
             .min_h(m.row_tall)
@@ -132,7 +128,7 @@ impl StreamRow {
             .flex()
             .items_center()
             .gap(space::S16)
-            .rounded(radius::LG)
+            .rounded(radius::POSTER)
             .when(selected, |el| {
                 el.child(
                     div()
@@ -141,8 +137,8 @@ impl StreamRow {
                         .top(space::S12 - space::S2)
                         .bottom(space::S12 - space::S2)
                         .w(space::S2)
-                        .rounded(radius::FULL)
-                        .bg(p.primary),
+                        .rounded(radius::PILL)
+                        .bg(p.accent),
                 )
             })
             .children(self.leading.map(|leading| div().flex_none().child(leading)))
@@ -155,9 +151,9 @@ impl StreamRow {
                     .gap(space::S6)
                     .child(
                         div()
-                            .text(TextSize::Base)
+                            .text(TextRole::Body)
                             .weight(Weight::Medium)
-                            .text_color(p.foreground)
+                            .text_color(p.ink_1)
                             .clamp_lines(2)
                             .child(self.title),
                     )

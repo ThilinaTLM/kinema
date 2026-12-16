@@ -156,7 +156,7 @@ fn animate_page(
     offset.x = px(motion::lerp(
         f32::from(anim.from),
         f32::from(anim.to),
-        COLUMN.ease.apply(t),
+        COLUMN.resolved(false).progress_at(t),
     ));
     handle.set_offset(offset);
     let written = handle.offset().x;
@@ -276,7 +276,7 @@ impl RenderOnce for Carousel {
                     .into_any_element(),
             );
         }
-        let edge = self.edge.unwrap_or(p.background);
+        let edge = self.edge.unwrap_or(p.canvas);
         div()
             .w_full()
             .min_w_0()

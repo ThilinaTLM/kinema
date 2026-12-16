@@ -13,7 +13,7 @@ use crate::{
     ui::primitives::menu::ContextMenuExt,
     ui::primitives::toast::ToastSpec,
     ui::theme::motion::timing,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{self, space as s},
 };
 use gpui::{prelude::*, *};
@@ -117,7 +117,7 @@ impl Render for Transfers {
         let mut content = div()
             .w(PANEL_WIDTH)
             .flex_none()
-            .text(TextSize::Base)
+            .text(TextRole::Body)
             .p(s::S16)
             .flex()
             .flex_col()
@@ -129,7 +129,7 @@ impl Render for Transfers {
                     .justify_between()
                     .child(
                         div()
-                            .text(TextSize::Lg)
+                            .text(TextRole::Title)
                             .weight(Weight::Semibold)
                             .child("Transfers"),
                     )
@@ -189,12 +189,7 @@ impl Render for Transfers {
                         ),
                 );
         }
-        let muted = |text: String| {
-            div()
-                .text(TextSize::Sm)
-                .text_color(p.muted_foreground)
-                .child(text)
-        };
+        let muted = |text: String| div().text(TextRole::BodySm).text_color(p.ink_2).child(text);
         content = content.child(match usage {
             Some(usage) => muted(format!(
                 "Cache {} of {} · {} downloaded",

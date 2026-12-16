@@ -1,7 +1,7 @@
 //! `StatTile`: one labelled technical fact (caption label over a heading
 //! value) on a raised tile. Tiles are laid out in equal-width rows by callers.
 use crate::{
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
@@ -37,26 +37,26 @@ impl RenderOnce for StatTile {
             .min_w_0()
             .px(space::S12 - space::S2)
             .py(space::S8)
-            .rounded(radius::LG)
-            .bg(p.card)
+            .rounded(radius::POSTER)
+            .bg(p.surface_2)
             .border(size::HAIRLINE)
-            .border_color(p.border)
+            .border_color(p.separator)
             .flex()
             .flex_col()
             .gap(space::S2)
             .child(
                 div()
-                    .text(TextSize::Xs)
+                    .text(TextRole::Caption)
                     .weight(Weight::Semibold)
-                    .text_color(p.subtle_foreground)
+                    .text_color(p.ink_3)
                     .truncate()
                     .child(self.label),
             )
             .child(
                 div()
-                    .text(TextSize::Lg)
+                    .text(TextRole::Title)
                     .weight(Weight::Semibold)
-                    .text_color(self.ink.unwrap_or(p.foreground))
+                    .text_color(self.ink.unwrap_or(p.ink_1))
                     .truncate()
                     .child(self.value.unwrap_or_else(|| "\u{2014}".into())),
             )

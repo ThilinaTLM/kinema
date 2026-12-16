@@ -3,7 +3,7 @@
 //! The view model below is filled from the fields the providers expose today;
 //! richer title facts plug into `facts_view` without changing the layout.
 use super::*;
-use crate::ui::theme::typography::{TextSize, TypeExt, Weight};
+use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 use kinema_core::catalog::TitleFacts;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -237,9 +237,9 @@ impl Detail {
         let p = self.tinted_palette(cx);
         let caption = |text: SharedString| {
             div()
-                .text(TextSize::Xs)
+                .text(TextRole::Caption)
                 .weight(Weight::Medium)
-                .text_color(p.subtle_foreground)
+                .text_color(p.ink_3)
                 .child(text)
         };
         let ratings = view.ratings.iter().enumerate().map(|(i, tile)| {
@@ -256,18 +256,22 @@ impl Detail {
                         .flex()
                         .items_center()
                         .gap(s::S4)
-                        .child(Icon::new(IconName::StarFilled).color(p.primary_text))
+                        .child(
+                            Icon::new(IconName::Star)
+                                .style(crate::ui::primitives::IconStyle::Fill)
+                                .color(p.accent_text),
+                        )
                         .child(
                             div()
-                                .text(TextSize::Lg)
+                                .text(TextRole::Title)
                                 .weight(Weight::Bold)
-                                .text_color(p.foreground)
+                                .text_color(p.ink_1)
                                 .child(tile.value.clone()),
                         )
                         .child(
                             div()
-                                .text(TextSize::Sm)
-                                .text_color(p.subtle_foreground)
+                                .text(TextRole::BodySm)
+                                .text_color(p.ink_3)
                                 .child("/10"),
                         ),
                 )
@@ -281,9 +285,9 @@ impl Detail {
                 .child(caption((*label).into()))
                 .child(
                     div()
-                        .text(TextSize::Sm)
+                        .text(TextRole::BodySm)
                         .weight(Weight::Medium)
-                        .text_color(p.foreground)
+                        .text_color(p.ink_1)
                         .child(value.clone()),
                 )
                 .into_any_element()
@@ -293,7 +297,7 @@ impl Detail {
                 .flex_none()
                 .w(size::HAIRLINE)
                 .h(s::S24)
-                .bg(p.border)
+                .bg(p.separator)
                 .into_any_element()
         };
         let mut items: Vec<AnyElement> = Vec::new();
@@ -330,15 +334,15 @@ impl Detail {
             .gap(s::S4)
             .child(
                 div()
-                    .text(TextSize::Xs)
+                    .text(TextRole::Caption)
                     .weight(Weight::Semibold)
-                    .text_color(p.subtle_foreground)
+                    .text_color(p.ink_3)
                     .child(label.to_uppercase()),
             )
             .child(
                 div()
-                    .text(TextSize::Base)
-                    .text_color(p.foreground)
+                    .text(TextRole::Body)
+                    .text_color(p.ink_1)
                     .child(value.to_owned()),
             )
     }
@@ -351,16 +355,16 @@ impl Detail {
             .h(tile * CAST_PHOTO_ASPECT)
             .relative()
             .overflow_hidden()
-            .rounded(radius::LG)
-            .bg(p.muted)
+            .rounded(radius::POSTER)
+            .bg(p.surface_3)
             .border(size::HAIRLINE)
             .border_color(p.poster_edge)
             .flex()
             .items_center()
             .justify_center()
-            .text(TextSize::Xl)
+            .text(TextRole::Headline)
             .weight(Weight::Semibold)
-            .text_color(p.subtle_foreground)
+            .text_color(p.ink_3)
             .child(initials(&member.name));
         if let Some(image) = self.image(
             member.profile_url.as_deref(),
@@ -386,17 +390,17 @@ impl Detail {
             .child(
                 div()
                     .pt(s::S4)
-                    .text(TextSize::Sm)
+                    .text(TextRole::BodySm)
                     .weight(Weight::Medium)
                     .weight(Weight::Semibold)
-                    .text_color(p.foreground)
+                    .text_color(p.ink_1)
                     .truncate()
                     .child(member.name.clone()),
             )
             .children(member.role.clone().map(|role| {
                 div()
-                    .text(TextSize::Sm)
-                    .text_color(p.subtle_foreground)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_3)
                     .truncate()
                     .child(role)
             }))
@@ -487,9 +491,9 @@ impl Detail {
             section = section.child(
                 div()
                     .id("detail-about")
-                    .text(TextSize::Xl)
+                    .text(TextRole::Headline)
                     .weight(Weight::Semibold)
-                    .text_color(p.foreground)
+                    .text_color(p.ink_1)
                     .child("About the series"),
             );
         }
@@ -586,8 +590,8 @@ impl Detail {
                         div()
                             .flex()
                             .gap(s::S12)
-                            .text(TextSize::Sm)
-                            .text_color(p.subtle_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_3)
                             .child(div().w(geometry::FACT_LABEL_WIDTH).flex_none().child(label))
                             .child(div().flex_1().min_w_0().child(value))
                     }),
@@ -596,8 +600,8 @@ impl Detail {
                 div()
                     .id("detail-attribution")
                     .pt(s::S4)
-                    .text(TextSize::Sm)
-                    .text_color(p.subtle_foreground)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_3)
                     .child(text)
             }))
             .into_any_element()

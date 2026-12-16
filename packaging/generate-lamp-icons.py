@@ -111,8 +111,6 @@ GLYPHS = {
 ICON_NAMES = {
     "ArrowLeft": ("arrow-left", "regular"),
     "Bookmark": ("bookmark", "regular"),
-    "BookmarkOff": ("bookmark", "regular"),
-    "BookmarkFilled": ("bookmark", "fill"),
     "Check": ("check", "regular"),
     "CircleCheck": ("check-circle", "regular"),
     "Circle": ("circle", "regular"),
@@ -148,7 +146,6 @@ ICON_NAMES = {
     "Search": ("search", "regular"),
     "Settings": ("settings", "regular"),
     "Star": ("star", "regular"),
-    "StarFilled": ("star", "fill"),
     "Stop": ("stop", "fill"),
     "Transfers": ("transfers", "regular"),
     "Tv": ("tv", "regular"),
@@ -164,6 +161,15 @@ ICON_NAMES = {
     "Keyboard": ("keyboard", "regular"),
     "Timer": ("timer", "regular"),
     "Bell": ("bell", "regular"),
+    "CloudDownload": ("cloud-download", "regular"),
+    "Eye": ("eye", "regular"),
+    "EyeOff": ("eye-off", "regular"),
+    "Grid": ("grid", "regular"),
+    "History": ("history", "regular"),
+    "MonitorPlay": ("monitor-play", "regular"),
+    "Sparkle": ("sparkle", "regular"),
+    "Subtitles": ("subtitles", "regular"),
+    "User": ("user", "regular"),
 }
 
 TODO = [
@@ -246,12 +252,14 @@ The Lamp fonts have no ★ (U+2605); draw ratings with the `star` glyph.
 | --- | --- | --- |
 {rows}
 
-## Current `IconName` mapping
+## `IconName` mapping
 
-Lucide's separate filled and "off" files become styles of one glyph.
-Transport controls (play, pause, skip, stop) use Fill, as on the board.
+One `IconName` per glyph; the file is its default style (`Icon` picks the
+weight per size and density, and `IconStyle::Fill`/`Duotone` per state).
+Saved and rated states use Fill (`Icon::filled`, `Button` toggled on).
+Transport controls (play, pause, skip, stop) default to Fill, as on the board.
 
-| IconName | Lamp file |
+| IconName | Default file |
 | --- | --- |
 {variants}
 

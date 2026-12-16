@@ -37,7 +37,7 @@ pub use adaptive::{Container, adaptive};
 pub use badge::{Badge, BadgeTone};
 pub use card::Card;
 pub use carousel::Carousel;
-pub use icon::{Icon, IconName};
+pub use icon::{Icon, IconName, IconSize, IconStyle, IconWeight};
 pub use layout::{
     Align, Cluster, GridColumns, GridSpec, Justify, ResponsiveGrid, SidePlacement, Split, Stack,
     grid_columns,

@@ -133,13 +133,13 @@ impl SettingsWindow {
             WelcomeStep::Metadata => body
                 .child(text(
                     "Kinema browses with Cinemeta out of the box. It needs no account or token.",
-                    p.foreground,
+                    p.ink_1,
                 ))
                 .child(text(
                     "TMDB is optional and adds richer details, artwork, cast and similar titles. \
                      It needs your own API Read Access Token: the long token under themoviedb.org \
                      → Settings → API, not the short API key. Kinema keeps it only in the OS keyring.",
-                    p.muted_foreground,
+                    p.ink_2,
                 ))
                 .child(self.account_row(Account::Tmdb, cx))
                 .children(self.secret_entry(Some(&[Account::Tmdb]), p, weak))
@@ -149,14 +149,14 @@ impl SettingsWindow {
                 body.child(text(
                     "Streams play through a debrid service. Choose yours, add its API key, then \
                      Test it. The key is stored only in the OS keyring, never in settings or logs.",
-                    p.muted_foreground,
+                    p.ink_2,
                 ))
                 .child(row("Debrid", self.debrid.clone()))
                 .child(self.account_row(account, cx))
                 .children(self.secret_entry(Some(&[account]), p, weak))
                 .child(text(
                     "No account yet? Skip this step and add one later in Settings › Accounts.",
-                    p.subtle_foreground,
+                    p.ink_3,
                 ))
             }
             WelcomeStep::Playback => {
@@ -164,13 +164,13 @@ impl SettingsWindow {
                 body.child(self.player_row(weak.clone()))
                     .child(text(
                         playback::player_preview(&self.settings.player),
-                        p.muted_foreground,
+                        p.ink_2,
                     ))
                     .child(self.libmpv_status(p, weak))
                     .when(!embedded, |el| {
                         el.child(text(
                             "Only Embedded MPV needs libmpv. External players are separate programs; Kinema does not check for them here.",
-                            p.subtle_foreground,
+                            p.ink_3,
                         ))
                     })
             }
@@ -178,7 +178,7 @@ impl SettingsWindow {
                 .child(text(
                     "Playback downloads into a managed media cache. The limit bounds how much it \
                      may hold (20 GiB by default). Settings › Storage can clean unused files.",
-                    p.muted_foreground,
+                    p.ink_2,
                 ))
                 .child(self.limit_row())
                 .child(self.usage_line(p, cx))
@@ -201,8 +201,8 @@ impl SettingsWindow {
                 let message = self.errors.get(field)?;
                 Some(
                     div()
-                        .text(TextSize::Sm)
-                        .text_color(p.destructive)
+                        .text(TextRole::BodySm)
+                        .text_color(p.err)
                         .child(format!("{field}: {message}"))
                         .into_any_element(),
                 )
@@ -229,9 +229,9 @@ impl SettingsWindow {
             })
             .body(
                 div()
-                    .text(TextSize::Sm)
+                    .text(TextRole::BodySm)
                     .weight(Weight::Medium)
-                    .text_color(p.muted_foreground)
+                    .text_color(p.ink_2)
                     .child(step.progress()),
             )
             .body(self.welcome_body(step, p, cx))

@@ -42,9 +42,9 @@
 use crate::{
     ui::motion::{AnimateExt, transition::CROSSFADE},
     ui::theme::{
-        self, Density, elevation,
+        self, Density,
         layout::{self, SizeClass, overlay::MARGIN},
-        palette, radius, size,
+        lighting, palette, radius, size,
     },
 };
 use gpui::{prelude::*, *};
@@ -236,21 +236,21 @@ pub fn presentation(window: &Window, cx: &App) -> Presentation {
 /// `layout::overlay::SHEET_TOP_CLEARANCE`). Callers add padding and content.
 pub fn surface(presentation: Presentation, window: &Window, cx: &App) -> Div {
     let p = palette(cx);
-    let surface = div().bg(p.popover).border_color(p.border);
+    let surface = div().bg(p.surface_3).border_color(p.separator);
     match presentation {
         Presentation::Anchored => surface
-            .rounded(radius::XL)
+            .rounded(radius::POPOVER)
             .border(size::HAIRLINE)
-            .shadow(elevation::lg(p)),
+            .shadow(lighting::lift_3(p)),
         Presentation::BottomSheet => surface
             .w_full()
             .max_h(
                 (window.viewport_size().height - layout::overlay::SHEET_TOP_CLEARANCE)
                     .max(Pixels::ZERO),
             )
-            .rounded_t(radius::XL)
+            .rounded_t(radius::POPOVER)
             .border_t(size::HAIRLINE)
-            .shadow(elevation::xl(p)),
+            .shadow(lighting::lift_3(p)),
     }
 }
 
@@ -445,7 +445,7 @@ fn sheet_frame(
                 .id("overlay-scrim")
                 .absolute()
                 .inset_0()
-                .bg(p.overlay)
+                .bg(p.backdrop)
                 .occlude()
                 .animate_enter("overlay-scrim", CROSSFADE, cx),
         )

@@ -315,12 +315,12 @@ impl SettingsWindow {
             .copied()
             .unwrap_or(AccountStatus::Loading);
         let ink = match status {
-            AccountStatus::Verified => p.success,
-            AccountStatus::Saved => p.warning,
+            AccountStatus::Verified => p.ok,
+            AccountStatus::Saved => p.warn,
             AccountStatus::Rejected
             | AccountStatus::ServiceFailure
-            | AccountStatus::Unavailable => p.destructive,
-            AccountStatus::Loading | AccountStatus::Missing => p.subtle_foreground,
+            | AccountStatus::Unavailable => p.err,
+            AccountStatus::Loading | AccountStatus::Missing => p.ink_3,
         };
         let pending = self.latest_account.contains_key(&account);
         let weak = cx.entity().downgrade();
@@ -349,7 +349,7 @@ impl SettingsWindow {
                             .flex()
                             .items_center()
                             .gap(s::S8)
-                            .text(TextSize::Sm)
+                            .text(TextRole::BodySm)
                             .text_color(ink)
                             .child(div().size(s::S8).flex_none().bg(ink))
                             .child(div().flex_1().min_w_0().child(status.label())),
@@ -428,8 +428,8 @@ impl SettingsWindow {
                 |el, guidance| {
                     el.child(
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.muted_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_2)
                             .child(guidance),
                     )
                 },
@@ -468,8 +468,8 @@ impl SettingsWindow {
             .w(theme::layout::settings::LIST_WIDTH)
             .child(
                 div()
-                    .text(TextSize::Sm)
-                    .text_color(p.muted_foreground)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_2)
                     .child("Metadata providers, highest priority first"),
             );
         for (index, (id, role)) in roles.into_iter().enumerate() {
@@ -479,9 +479,9 @@ impl SettingsWindow {
                     Some(AccountStatus::Missing | AccountStatus::Unavailable)
                 );
             let ink = if role == ProviderRole::Inactive {
-                p.subtle_foreground
+                p.ink_3
             } else {
-                p.foreground
+                p.ink_1
             };
             let (up, down) = (weak.clone(), weak.clone());
             list = list.child(
@@ -492,15 +492,15 @@ impl SettingsWindow {
                     .px(s::S12)
                     .py(s::S4)
                     .min_h(theme::metrics(cx).control(theme::ControlSize::Sm) * 1.5)
-                    .bg(p.card)
+                    .bg(p.surface_2)
                     .border(size::HAIRLINE)
-                    .border_color(p.border)
+                    .border_color(p.separator)
                     .child(
                         div()
                             .w(s::S48 * 2.)
                             .flex_none()
-                            .text(TextSize::Sm)
-                            .text_color(p.muted_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_2)
                             .child(role.label()),
                     )
                     .child(
@@ -513,8 +513,8 @@ impl SettingsWindow {
                             .when(tmdb_hint, |el| {
                                 el.child(
                                     div()
-                                        .text(TextSize::Sm)
-                                        .text_color(p.warning)
+                                        .text(TextRole::BodySm)
+                                        .text_color(p.warn)
                                         .child("Inactive — needs token"),
                                 )
                             }),
@@ -638,14 +638,14 @@ impl SettingsWindow {
             .flex()
             .flex_col()
             .border_t(size::HAIRLINE)
-            .border_color(p.border)
+            .border_color(p.separator)
             .pt(s::S16)
             .child(
                 div()
                     .mb(s::S16)
-                    .text(TextSize::Sm)
+                    .text(TextRole::BodySm)
                     .weight(Weight::Medium)
-                    .text_color(p.muted_foreground)
+                    .text_color(p.ink_2)
                     .child("Credentials"),
             );
         for account in Account::ALL {
@@ -653,10 +653,10 @@ impl SettingsWindow {
         }
         body = body.child(accounts).child(text(
             "Online subtitle search needs your own OpenSubtitles API key: create one at opensubtitles.com → API Consumers. A login is optional.",
-            p.subtle_foreground,
+            p.ink_3,
         ));
         if let Some(note) = &self.os_note {
-            body = body.child(text(note.clone(), p.success));
+            body = body.child(text(note.clone(), p.ok));
         }
         if let Some(entry) = self.secret_entry(None, p, weak) {
             body = body.child(entry);
@@ -684,9 +684,9 @@ impl SettingsWindow {
                 .flex_col()
                 .gap(s::S8)
                 .p(s::S12)
-                .bg(p.card)
+                .bg(p.surface_2)
                 .border(size::HAIRLINE)
-                .border_color(p.border)
+                .border_color(p.separator)
                 // Same verb as the row button that opened this card.
                 .child(format!(
                     "{} {}",

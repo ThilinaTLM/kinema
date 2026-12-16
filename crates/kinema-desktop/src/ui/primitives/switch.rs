@@ -18,7 +18,7 @@ use crate::{
     ui::primitives::Icon,
     ui::primitives::IconName,
     ui::primitives::pressable::{Pressable, ToggleState},
-    ui::theme::typography::{TextSize, TypeExt},
+    ui::theme::typography::{TextRole, TypeExt},
     ui::theme::{ControlSize, layout::controls, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
@@ -73,55 +73,47 @@ impl RenderOnce for Checkbox {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(radius::FULL)
+                .rounded(radius::PILL)
                 .border(size::HAIRLINE)
                 .border_color(if on && !self.disabled {
-                    p.primary
+                    p.accent
                 } else {
-                    p.input
+                    p.ink_4
                 })
                 .when(on, |el| {
                     el.child(
                         div()
                             .size(space::S6)
-                            .rounded(radius::FULL)
-                            .bg(if self.disabled {
-                                p.subtle_foreground
-                            } else {
-                                p.primary
-                            }),
+                            .rounded(radius::PILL)
+                            .bg(if self.disabled { p.ink_3 } else { p.accent }),
                     )
                 })
                 .into_any_element(),
             _ => div()
                 .size(m.icon)
                 .flex_none()
-                .rounded(radius::SM)
+                .rounded(radius::CHIP)
                 .border(size::HAIRLINE)
                 .border_color(if marked && !self.disabled {
-                    p.primary
+                    p.accent
                 } else {
-                    p.input
+                    p.ink_4
                 })
-                .bg(if marked { p.selection } else { p.secondary })
+                .bg(if marked { p.accent_wash } else { p.surface_3 })
                 .when(marked, |el| {
                     el.child(
                         Icon::new(if on { IconName::Check } else { IconName::Minus })
                             .size(m.icon - space::S4)
                             .color(if self.disabled {
-                                p.subtle_foreground
+                                p.ink_3
                             } else {
-                                p.primary_text
+                                p.accent_text
                             }),
                     )
                 })
                 .into_any_element(),
         };
-        let ink = if self.disabled {
-            p.subtle_foreground
-        } else {
-            p.foreground
-        };
+        let ink = if self.disabled { p.ink_3 } else { p.ink_1 };
         let inset = space::S2 + m.focus_ring;
         let radio = self.role == Role::RadioButton;
         let handler = self.handler;
@@ -135,9 +127,9 @@ impl RenderOnce for Checkbox {
             .h(m.control(ControlSize::Sm) + inset * 2.)
             .p(inset)
             .m(-inset)
-            .rounded(radius::MD + inset)
+            .rounded(radius::CONTROL + inset)
             .child(indicator)
-            .child(div().text(TextSize::Base).text_color(ink).child(self.label))
+            .child(div().text(TextRole::Body).text_color(ink).child(self.label))
             .when_some(handler, |el, handler| {
                 el.on_click(move |_, window, cx| handler(radio || !on, window, cx))
             })
@@ -148,13 +140,13 @@ fn switch_indicator(checked: bool, disabled: bool, cx: &App) -> AnyElement {
     let knob = div()
         .relative()
         .size(space::S12)
-        .rounded(radius::FULL)
+        .rounded(radius::PILL)
         .bg(if disabled {
-            p.subtle_foreground
+            p.ink_3
         } else if checked {
-            p.primary_foreground
+            p.accent_ink
         } else {
-            p.muted_foreground
+            p.ink_2
         });
     // Retarget from the current position when the setting changes mid-slide.
     let knob = state_spring(knob, "switch-knob", checked, FEEDBACK, cx, |el, t| {
@@ -167,17 +159,17 @@ fn switch_indicator(checked: bool, disabled: bool, cx: &App) -> AnyElement {
         .flex()
         .items_center()
         .flex_none()
-        .rounded(radius::FULL)
+        .rounded(radius::PILL)
         .border(size::HAIRLINE)
         .border_color(if checked && !disabled {
-            p.primary
+            p.accent
         } else {
-            p.input
+            p.ink_4
         })
         .bg(if checked && !disabled {
-            p.primary
+            p.accent
         } else {
-            p.secondary
+            p.surface_3
         })
         .child(knob)
         .into_any_element()

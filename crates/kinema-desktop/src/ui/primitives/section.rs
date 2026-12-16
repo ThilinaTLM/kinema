@@ -2,7 +2,7 @@
 use gpui::{prelude::*, *};
 
 use crate::{
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{Metrics, metrics, palette, space},
 };
 
@@ -28,18 +28,18 @@ pub(super) fn header(
                 .gap(space::S8)
                 .child(
                     div()
-                        .text(TextSize::Lg)
+                        .text(TextRole::Title)
                         .weight(Weight::Semibold)
-                        .text_color(palette.foreground)
+                        .text_color(palette.ink_1)
                         .truncate()
                         .child(title),
                 )
                 .when_some(count, |el, count| {
                     el.child(
                         div()
-                            .text(TextSize::Sm)
+                            .text(TextRole::BodySm)
                             .font_features(FontFeatures(vec![("tnum".into(), 1)].into()))
-                            .text_color(palette.subtle_foreground)
+                            .text_color(palette.ink_3)
                             .child(count.to_string()),
                     )
                 }),

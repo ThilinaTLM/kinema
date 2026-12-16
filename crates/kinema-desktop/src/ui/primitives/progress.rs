@@ -36,11 +36,7 @@ impl Progress {
 impl RenderOnce for Progress {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
-        let fill = div()
-            .absolute()
-            .h_full()
-            .rounded(radius::FULL)
-            .bg(p.primary);
+        let fill = div().absolute().h_full().rounded(radius::PILL).bg(p.accent);
         let fill = match self.value {
             Some(value) => fill.w(relative(value)).into_any_element(),
             None => {
@@ -59,9 +55,9 @@ impl RenderOnce for Progress {
             .relative()
             .w_full()
             .h(space::S4)
-            .rounded(radius::FULL)
+            .rounded(radius::PILL)
             .overflow_hidden()
-            .bg(p.secondary)
+            .bg(p.surface_3)
             .child(fill)
     }
 }
@@ -91,12 +87,12 @@ impl RenderOnce for Spinner {
             .size(self.size)
             .flex_none()
             .border(size::HAIRLINE)
-            .border_color(palette(cx).subtle_foreground)
+            .border_color(palette(cx).ink_3)
             .child(
                 div()
                     .size_full()
                     .border_l(space::S2)
-                    .border_color(palette(cx).primary_text),
+                    .border_color(palette(cx).accent_text),
             )
     }
 }

@@ -247,7 +247,7 @@ impl RenderOnce for ScrollArea {
                                         if t < 1.0 {
                                             window.request_animation_frame();
                                         }
-                                        fade.ease.apply(t)
+                                        fade.progress_at(t)
                                     };
                                     1.0 - t * (1.0 - opacity::SCROLLBAR_IDLE)
                                 };
@@ -261,7 +261,7 @@ impl RenderOnce for ScrollArea {
                                 window.paint_quad(
                                     fill(
                                         Bounds::new(point(left, top), size(width, height)),
-                                        p.input.opacity(p.input.a * alpha),
+                                        p.ink_4.opacity(p.ink_4.a * alpha),
                                     )
                                     .corner_radii(width / 2.0),
                                 );

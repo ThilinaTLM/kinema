@@ -41,13 +41,13 @@ impl PlayerWindow {
                 .h(chip)
                 .flex()
                 .items_center()
-                .rounded(radius::MD)
-                .bg(p.card)
+                .rounded(radius::CONTROL)
+                .bg(p.surface_2)
                 .border_1()
-                .border_color(p.input)
-                .text(TextSize::Sm)
+                .border_color(p.ink_4)
+                .text(TextRole::BodySm)
                 .weight(Weight::Medium)
-                .text_color(p.foreground)
+                .text_color(p.ink_1)
                 .whitespace_nowrap()
                 .child(text)
         };
@@ -59,9 +59,9 @@ impl PlayerWindow {
                 .child(
                     div()
                         .pb(s::S2)
-                        .text(TextSize::Xs)
+                        .text(TextRole::Caption)
                         .weight(Weight::Semibold)
-                        .text_color(p.subtle_foreground)
+                        .text_color(p.ink_3)
                         .child(group.title.to_uppercase()),
                 )
                 .children(group.entries.iter().map(move |entry| {
@@ -75,8 +75,8 @@ impl PlayerWindow {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text(TextSize::Sm)
-                                .text_color(p.muted_foreground)
+                                .text(TextRole::BodySm)
+                                .text_color(p.ink_2)
                                 .child(entry.label),
                         )
                         .child(if mouse {
@@ -84,9 +84,9 @@ impl PlayerWindow {
                                 .flex_none()
                                 .max_w(player::HELP_MOUSE_LABEL_MAX)
                                 .text_right()
-                                .text(TextSize::Sm)
+                                .text(TextRole::BodySm)
                                 .weight(Weight::Medium)
-                                .text_color(p.foreground)
+                                .text_color(p.ink_1)
                                 .child(entry.keys)
                         } else {
                             div()
@@ -102,7 +102,7 @@ impl PlayerWindow {
             .id("player-shortcut-overlay")
             .absolute()
             .inset_0()
-            .bg(p.overlay)
+            .bg(p.backdrop)
             .flex()
             .items_center()
             .justify_center()
@@ -120,10 +120,10 @@ impl PlayerWindow {
                         HELP_COLUMN * columns as f32 + s::S32 * (columns as f32 - 1.) + s::S24 * 2.,
                     )
                     .max_h_full()
-                    .bg(p.popover)
+                    .bg(p.surface_3)
                     .border_1()
-                    .border_color(p.border)
-                    .rounded(radius::XL)
+                    .border_color(p.separator)
+                    .rounded(radius::POPOVER)
                     .overflow_hidden()
                     .child(
                         div()
@@ -134,17 +134,17 @@ impl PlayerWindow {
                             .pr(s::S12)
                             .py(s::S12)
                             .border_b_1()
-                            .border_color(p.border)
+                            .border_color(p.separator)
                             .child(
                                 Icon::new(IconName::Keyboard)
                                     .size(player::HELP_HEADER_ICON)
-                                    .color(p.muted_foreground),
+                                    .color(p.ink_2),
                             )
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .text(TextSize::Lg)
+                                    .text(TextRole::Title)
                                     .weight(Weight::Semibold)
                                     .child("Keyboard & mouse shortcuts"),
                             )
@@ -190,9 +190,9 @@ impl PlayerWindow {
                                     .flex_col()
                                     .gap(s::S4)
                                     .border_t_1()
-                                    .border_color(p.border)
-                                    .text(TextSize::Sm)
-                                    .text_color(p.subtle_foreground)
+                                    .border_color(p.separator)
+                                    .text(TextRole::BodySm)
+                                    .text_color(p.ink_3)
                                     .child(shortcuts::FOCUS_NOTE)
                                     .child(shortcuts::MEDIA_NOTE),
                             ),

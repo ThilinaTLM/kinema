@@ -35,9 +35,9 @@ impl Skeleton {
     pub fn new(shape: SkeletonShape) -> Self {
         let base = div().flex_none();
         let base = match shape {
-            SkeletonShape::Block => base.rounded(radius::LG).w_full().h(space::S48),
-            SkeletonShape::Line => base.rounded(radius::SM).w_full().h(LINE_HEIGHT),
-            SkeletonShape::Circle => base.rounded(radius::FULL).size(CIRCLE_SIZE),
+            SkeletonShape::Block => base.rounded(radius::POSTER).w_full().h(space::S48),
+            SkeletonShape::Line => base.rounded(radius::CHIP).w_full().h(LINE_HEIGHT),
+            SkeletonShape::Circle => base.rounded(radius::PILL).size(CIRCLE_SIZE),
         };
         Self { base }
     }
@@ -60,7 +60,7 @@ impl Styled for Skeleton {
 
 impl RenderOnce for Skeleton {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let el = self.base.bg(palette(cx).muted);
+        let el = self.base.bg(palette(cx).surface_3);
         if motion::reduced(cx) {
             return el.into_any_element();
         }

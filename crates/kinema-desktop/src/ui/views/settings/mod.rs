@@ -14,7 +14,7 @@ use crate::{
     ui::primitives::segmented::{self, Segmented},
     ui::primitives::switch::Switch,
     ui::primitives::text_input::{TextInput, TextInputEvent},
-    ui::theme::typography::{self, TextSize, TypeExt, Weight},
+    ui::theme::typography::{self, TextRole, TypeExt, Weight},
     ui::theme::{self, size, space as s},
 };
 mod about;
@@ -667,7 +667,7 @@ impl SettingsWindow {
         let weak = cx.entity().downgrade();
         let mut body = div().flex().flex_col().gap(s::S24).child(
             div()
-                .text(TextSize::Xl)
+                .text(TextRole::Headline)
                 .weight(Weight::Semibold)
                 .child(self.section.label()),
         );
@@ -683,17 +683,13 @@ impl SettingsWindow {
         for (field, message) in &self.errors {
             body = body.child(
                 div()
-                    .text(TextSize::Sm)
-                    .text_color(if *field == "Cleanup" {
-                        p.muted_foreground
-                    } else {
-                        p.destructive
-                    })
+                    .text(TextRole::BodySm)
+                    .text_color(if *field == "Cleanup" { p.ink_2 } else { p.err })
                     .child(format!("{field}: {message}")),
             );
         }
         if self.save_pending {
-            body = body.child(text("Applying settings…", p.subtle_foreground));
+            body = body.child(text("Applying settings…", p.ink_3));
         }
         body.into_any_element()
     }
@@ -736,10 +732,10 @@ impl Render for SettingsWindow {
             .on_action(|_: &PreviousFocus, window, cx| window.focus_prev(cx))
             .size_full()
             .flex()
-            .bg(p.background)
-            .text_color(p.foreground)
+            .bg(p.canvas)
+            .text_color(p.ink_1)
             .font_family(typography::UI_FAMILY)
-            .text(TextSize::Base)
+            .text(TextRole::Body)
             .child(
                 div()
                     .id("settings-sidebar")
@@ -751,9 +747,9 @@ impl Render for SettingsWindow {
                     .h_full()
                     .flex_none()
                     .py(s::S16)
-                    .bg(p.surface)
+                    .bg(p.surface_1)
                     .border_r(size::HAIRLINE)
-                    .border_color(p.border)
+                    .border_color(p.separator)
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                         if let Some(section) = this.section.navigate(&event.keystroke.key) {
                             this.section = section;
@@ -775,11 +771,11 @@ impl Render for SettingsWindow {
                             .items_center()
                             .border_l(s::S2)
                             .border_color(if current {
-                                p.primary
+                                p.accent
                             } else {
                                 transparent_black()
                             })
-                            .when(current, |el| el.text_color(p.primary_text))
+                            .when(current, |el| el.text_color(p.accent_text))
                             .child(section.label())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.section = section;

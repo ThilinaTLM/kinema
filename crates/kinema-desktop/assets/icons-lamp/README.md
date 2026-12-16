@@ -86,17 +86,17 @@ The Lamp fonts have no ★ (U+2605); draw ratings with the `star` glyph.
 | `warning` | [`warning`](https://phosphoricons.com/?q=warning) |  |
 | `zap` | [`lightning`](https://phosphoricons.com/?q=lightning) |  |
 
-## Current `IconName` mapping
+## `IconName` mapping
 
-Lucide's separate filled and "off" files become styles of one glyph.
-Transport controls (play, pause, skip, stop) use Fill, as on the board.
+One `IconName` per glyph; the file is its default style (`Icon` picks the
+weight per size and density, and `IconStyle::Fill`/`Duotone` per state).
+Saved and rated states use Fill (`Icon::filled`, `Button` toggled on).
+Transport controls (play, pause, skip, stop) default to Fill, as on the board.
 
-| IconName | Lamp file |
+| IconName | Default file |
 | --- | --- |
 | `IconName::ArrowLeft` | `arrow-left.regular.svg` |
 | `IconName::Bookmark` | `bookmark.regular.svg` |
-| `IconName::BookmarkOff` | `bookmark.regular.svg` |
-| `IconName::BookmarkFilled` | `bookmark.fill.svg` |
 | `IconName::Check` | `check.regular.svg` |
 | `IconName::CircleCheck` | `check-circle.regular.svg` |
 | `IconName::Circle` | `circle.regular.svg` |
@@ -132,7 +132,6 @@ Transport controls (play, pause, skip, stop) use Fill, as on the board.
 | `IconName::Search` | `search.regular.svg` |
 | `IconName::Settings` | `settings.regular.svg` |
 | `IconName::Star` | `star.regular.svg` |
-| `IconName::StarFilled` | `star.fill.svg` |
 | `IconName::Stop` | `stop.fill.svg` |
 | `IconName::Transfers` | `transfers.regular.svg` |
 | `IconName::Tv` | `tv.regular.svg` |
@@ -148,6 +147,15 @@ Transport controls (play, pause, skip, stop) use Fill, as on the board.
 | `IconName::Keyboard` | `keyboard.regular.svg` |
 | `IconName::Timer` | `timer.regular.svg` |
 | `IconName::Bell` | `bell.regular.svg` |
+| `IconName::CloudDownload` | `cloud-download.regular.svg` |
+| `IconName::Eye` | `eye.regular.svg` |
+| `IconName::EyeOff` | `eye-off.regular.svg` |
+| `IconName::Grid` | `grid.regular.svg` |
+| `IconName::History` | `history.regular.svg` |
+| `IconName::MonitorPlay` | `monitor-play.regular.svg` |
+| `IconName::Sparkle` | `sparkle.regular.svg` |
+| `IconName::Subtitles` | `subtitles.regular.svg` |
+| `IconName::User` | `user.regular.svg` |
 
 ## TODO: Kinema redraws
 

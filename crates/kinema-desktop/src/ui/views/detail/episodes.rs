@@ -4,7 +4,7 @@ use crate::ui::theme::layout::detail::{
     OVERVIEW_MAX_WIDTH, SEASON_HEADER_POSTER_W, SEASON_POSTER_W, SEASON_TILE_GAP, SEASON_TILE_MAX,
     SEASON_TILE_MIN,
 };
-use crate::ui::theme::typography::{TextSize, TypeExt, Weight};
+use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 use crate::{
     ui::blocks::ViewState,
     ui::blocks::media_card::MediaCard,
@@ -119,7 +119,7 @@ fn episode_skeleton(grid: ResponsiveGrid) -> AnyElement {
                 Skeleton::block()
                     .w(tile)
                     .h(tile * 9. / 16.)
-                    .rounded(radius::MD),
+                    .rounded(radius::CONTROL),
             )
             .child(Skeleton::line().w(relative(0.6)))
             .child(Skeleton::line().w(relative(0.9)))
@@ -504,8 +504,8 @@ impl Detail {
                     .when(hidden > 0 && !self.season_expanded, |el| {
                         el.child(
                             div()
-                                .text(TextSize::Sm)
-                                .text_color(p.subtle_foreground)
+                                .text(TextRole::BodySm)
+                                .text_color(p.ink_3)
                                 .child(format!("Showing {} of {total}", total - hidden)),
                         )
                     }),
@@ -555,7 +555,7 @@ impl Detail {
         let poster = Thumb::new(
             self.season_thumb_state(n, tile.poster.as_deref(), cx),
             POSTER_RATIO,
-            radius::SM,
+            radius::CHIP,
         )
         .width(SEASON_POSTER_W);
         // 2 px accent progress line.
@@ -565,23 +565,23 @@ impl Detail {
                 .h(s::S2)
                 .w_full()
                 .rounded(s::S2)
-                .bg(p.border)
+                .bg(p.separator)
                 .overflow_hidden()
-                .child(div().h_full().w(relative(t.fraction())).bg(p.primary))
+                .child(div().h_full().w(relative(t.fraction())).bg(p.accent))
         });
         let rest = if special {
-            theme::transparent(p.background)
+            theme::transparent(p.canvas)
         } else {
-            p.card
+            p.surface_2
         };
         Pressable::new(("season-tile", n as usize), Role::RadioButton)
             .name(a11y)
             .toggled(selected)
             .focus_handle(focus)
             .fill(if selected {
-                StateFill::fixed(p.selection)
+                StateFill::fixed(p.accent_wash)
             } else {
-                StateFill::hover(rest, p.accent)
+                StateFill::hover(rest, p.surface_4)
             })
             .debug_selector(move || format!("season-tile-{n}"))
             .w(fit.item)
@@ -592,9 +592,9 @@ impl Detail {
             .py(s::S8)
             .pl(s::S8)
             .pr(s::S12)
-            .rounded(radius::LG)
+            .rounded(radius::POSTER)
             .border(theme::size::HAIRLINE)
-            .border_color(if selected { p.primary } else { p.border })
+            .border_color(if selected { p.accent } else { p.separator })
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 click_focus.focus(window, cx)
             })
@@ -635,9 +635,9 @@ impl Detail {
                             .child(
                                 div()
                                     .min_w_0()
-                                    .text(TextSize::Base)
+                                    .text(TextRole::Body)
                                     .weight(Weight::Semibold)
-                                    .text_color(p.foreground)
+                                    .text_color(p.ink_1)
                                     .truncate()
                                     .child(title),
                             )
@@ -648,13 +648,13 @@ impl Detail {
                             .flex()
                             .items_baseline()
                             .gap(s::S4)
-                            .text(TextSize::Sm)
-                            .child(div().text_color(p.subtle_foreground).truncate().child(sub))
+                            .text(TextRole::BodySm)
+                            .child(div().text_color(p.ink_3).truncate().child(sub))
                             .when(tile.next_up, |el| {
                                 el.child(
                                     div()
                                         .flex_none()
-                                        .text_color(p.primary_text)
+                                        .text_color(p.accent_text)
                                         .child("\u{b7} Next up"),
                                 )
                             }),
@@ -723,15 +723,15 @@ impl Detail {
         let poster = Thumb::new(
             self.season_thumb_state(season, poster.as_deref(), cx),
             POSTER_RATIO,
-            radius::MD,
+            radius::CONTROL,
         )
         .width(SEASON_HEADER_POSTER_W);
         let open = self.season_overview_open == Some(season);
         let long = overview.as_deref().is_some_and(overview_needs_toggle);
         let overview_el = overview.map(|text| {
             div()
-                .text(TextSize::Base)
-                .text_color(p.muted_foreground)
+                .text(TextRole::Body)
+                .text_color(p.ink_2)
                 .max_w(OVERVIEW_MAX_WIDTH)
                 .when(!open, |el| el.clamp_lines(3))
                 .child(text)
@@ -751,15 +751,15 @@ impl Detail {
                     .gap(s::S2)
                     .child(
                         div()
-                            .text(TextSize::Xl)
+                            .text(TextRole::Headline)
                             .weight(Weight::Semibold)
-                            .text_color(p.foreground)
+                            .text_color(p.ink_1)
                             .child(personal::season_label(season)),
                     )
                     .child(
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.subtle_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_3)
                             .child(meta.join(" \u{b7} ")),
                     )
                     .child(div().flex().py(s::S8).child(toggle))
@@ -775,8 +775,8 @@ impl Detail {
                                 .toggled(open)
                                 .self_start()
                                 .pt(s::S4)
-                                .text(TextSize::Sm)
-                                .text_color(p.primary_text)
+                                .text(TextRole::BodySm)
+                                .text_color(p.accent_text)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.season_overview_open = (!open).then_some(season);
                                     cx.notify();
@@ -869,7 +869,7 @@ impl Detail {
                         .w_full()
                         .mt(s::S8)
                         .h(size::HAIRLINE)
-                        .bg(theme::palette(cx).border),
+                        .bg(theme::palette(cx).separator),
                 )
                 .child(
                     div()
@@ -941,11 +941,7 @@ impl Detail {
         let season = ep.season;
         let key_rest = episode_meta(&ep);
         let overview = episode_overview(&ep);
-        let name_ink = if watched_now {
-            p.muted_foreground
-        } else {
-            p.foreground
-        };
+        let name_ink = if watched_now { p.ink_2 } else { p.ink_1 };
         let mut still = Thumb::new(state, STILL_RATIO, Pixels::ZERO)
             .muted(watched_now)
             .overlay(
@@ -977,12 +973,12 @@ impl Detail {
                     .flex()
                     .items_baseline()
                     .gap(s::S6)
-                    .text(TextSize::Sm)
-                    .text_color(p.subtle_foreground)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_3)
                     .child(
                         div()
                             .weight(Weight::Semibold)
-                            .text_color(p.muted_foreground)
+                            .text_color(p.ink_2)
                             .child(format!("E{:02}", ep.number)),
                     )
                     .children(key_rest.map(|rest| div().truncate().child(format!("\u{b7} {rest}"))))
@@ -991,7 +987,7 @@ impl Detail {
                             .id(("episode-resume", id))
                             .flex_none()
                             .ml_auto()
-                            .text_color(p.primary_text)
+                            .text_color(p.accent_text)
                             .tooltip(tooltip(point.spoken()))
                             .child(format!(
                                 "{} {}",
@@ -1002,7 +998,7 @@ impl Detail {
             )
             .child(
                 div()
-                    .text(TextSize::Lg)
+                    .text(TextRole::Title)
                     .weight(Weight::Semibold)
                     .text_color(name_ink)
                     .truncate()
@@ -1012,8 +1008,8 @@ impl Detail {
                 // Reserve two lines so cards in a row keep one height.
                 div()
                     .min_h(s::S32)
-                    .text(TextSize::Sm)
-                    .text_color(p.muted_foreground)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_2)
                     .clamp_lines(2)
                     .children(overview),
             );
@@ -1024,7 +1020,7 @@ impl Detail {
             .debug_selector(move || format!("episode-{id}"))
             .w(tile)
             .flex_none()
-            .rounded(radius::LG)
+            .rounded(radius::POSTER)
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 click_focus.focus(window, cx)
             })

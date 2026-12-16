@@ -34,8 +34,7 @@ pub enum ToggleStatus {
 impl ToggleKind {
     pub const fn icon(self, on: bool) -> IconName {
         match (self, on) {
-            (ToggleKind::Membership, false) => IconName::BookmarkOff,
-            (ToggleKind::Membership, true) => IconName::Bookmark,
+            (ToggleKind::Membership, _) => IconName::Bookmark,
             (ToggleKind::Watched, false) => IconName::Circle,
             (ToggleKind::Watched, true) => IconName::CircleCheck,
         }
@@ -172,7 +171,7 @@ mod tests {
     use super::*;
     #[test]
     fn icons_and_labels_follow_plan() {
-        assert_eq!(ToggleKind::Membership.icon(false), IconName::BookmarkOff);
+        assert_eq!(ToggleKind::Membership.icon(false), IconName::Bookmark);
         assert_eq!(ToggleKind::Membership.icon(true), IconName::Bookmark);
         assert_eq!(ToggleKind::Watched.icon(false), IconName::Circle);
         assert_eq!(ToggleKind::Watched.icon(true), IconName::CircleCheck);

@@ -9,7 +9,10 @@
 
 use gpui::{Pixels, px};
 
-use super::typography::TextSize;
+use super::{
+    icon::IconWeight,
+    typography::{TextRole, TypeSpec},
+};
 
 /// How the user points at the UI. Chosen at runtime (never by compile
 /// target): a desktop touchscreen or a tablet with a keyboard picks its own.
@@ -83,6 +86,8 @@ pub struct Metrics {
     pub icon: Pixels,
     /// Compact glyph (player chrome, switch thumb).
     pub icon_sm: Pixels,
+    /// Stroke weight of the default glyph (`IconWeight::for_size` refines it).
+    pub icon_weight: IconWeight,
     /// Square icon-only button and its glyph slot.
     pub icon_target: Pixels,
     /// Smallest hit target an interactive element may have.
@@ -91,7 +96,7 @@ pub struct Metrics {
     pub page_inset: Inset,
     /// Focus-ring width.
     pub focus_ring: Pixels,
-    /// Steps added to every [`TextSize`] (see [`Metrics::text`]).
+    /// Type steps applied to every [`TextRole`] (see [`Metrics::text`]).
     pub type_step: u8,
 }
 
@@ -113,6 +118,7 @@ impl Metrics {
             chip: px(20.0),
             icon: px(16.0),
             icon_sm: px(14.0),
+            icon_weight: IconWeight::Regular,
             icon_target: px(28.0),
             min_target: px(24.0),
             page_inset: Inset {
@@ -137,6 +143,7 @@ impl Metrics {
             chip: px(24.0),
             icon: px(20.0),
             icon_sm: px(16.0),
+            icon_weight: IconWeight::Regular,
             icon_target: px(48.0),
             min_target: px(48.0),
             page_inset: Inset {
@@ -161,6 +168,7 @@ impl Metrics {
             chip: px(24.0),
             icon: px(24.0),
             icon_sm: px(20.0),
+            icon_weight: IconWeight::Bold,
             icon_target: px(48.0),
             min_target: px(48.0),
             page_inset: Inset {
@@ -209,12 +217,11 @@ impl Metrics {
         self.toolbar_height() + self.page_inset.y
     }
 
-    /// `size` moved up by [`Metrics::type_step`] steps of the scale.
-    ///
-    /// `TypeExt::text` has no context, so call sites do not apply this yet.
-    /// TODO(TV layouts): resolve text through it when TV density ships.
-    pub fn text(&self, size: TextSize) -> TextSize {
-        size.stepped(self.type_step)
+    /// `role` at this density's [`Metrics::type_step`]. Components that read
+    /// the metrics apply it with `TypeExt::text_at`; `TypeExt::text` is the
+    /// base step (pointer and touch).
+    pub fn text(&self, role: TextRole) -> TypeSpec {
+        role.stepped(self.type_step)
     }
 }
 
@@ -288,8 +295,8 @@ mod tests {
             }
         );
         assert_eq!(tv.type_step, 1);
-        assert_eq!(tv.text(TextSize::Base), TextSize::Md);
-        assert_eq!(Metrics::touch().text(TextSize::Base), TextSize::Base);
+        assert!(tv.text(TextRole::Body).size > TextRole::Body.size());
+        assert_eq!(Metrics::touch().text(TextRole::Body), TextRole::Body.spec());
         // Only TV grows controls past the touch minimum.
         assert!(tv.control(ControlSize::Md) > Metrics::touch().control(ControlSize::Md));
     }

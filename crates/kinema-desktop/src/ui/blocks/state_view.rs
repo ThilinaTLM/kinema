@@ -15,7 +15,7 @@ use crate::{
     ui::primitives::IconName,
     ui::primitives::button::Button,
     ui::theme::motion::timing,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{palette, radius, space},
 };
 
@@ -200,7 +200,7 @@ fn centered(icon: IconName, ink: Hsla, title: SharedString, hint: Option<SharedS
         .child(Icon::new(icon).color(ink))
         .child(
             div()
-                .text(TextSize::Lg)
+                .text(TextRole::Title)
                 .weight(Weight::Semibold)
                 .text_center()
                 .child(title),
@@ -208,7 +208,7 @@ fn centered(icon: IconName, ink: Hsla, title: SharedString, hint: Option<SharedS
         .when_some(hint, |el, hint| {
             el.child(
                 div()
-                    .text(TextSize::Sm)
+                    .text(TextRole::BodySm)
                     .text_center()
                     .opacity(opacity::INK_REFRESH)
                     .child(hint),
@@ -227,7 +227,7 @@ fn refresh_bar(cx: &App) -> AnyElement {
         .overflow_hidden();
     if motion::reduced(cx) {
         return track
-            .child(div().size_full().bg(p.subtle_foreground))
+            .child(div().size_full().bg(p.ink_3))
             .into_any_element();
     }
     track
@@ -236,8 +236,8 @@ fn refresh_bar(cx: &App) -> AnyElement {
                 .absolute()
                 .h_full()
                 .w(relative(0.25))
-                .rounded(radius::FULL)
-                .bg(p.primary)
+                .rounded(radius::PILL)
+                .bg(p.accent)
                 .animate_loop("refresh-sweep", timing::SPIN_PERIOD, cx, |el, t| {
                     el.left(relative(t * 1.25 - 0.25))
                 }),
@@ -277,8 +277,8 @@ impl RenderOnce for StateView {
                     .message
                     .unwrap_or_else(|| "Something went wrong.".into());
                 base.child(
-                    centered(IconName::Warning, p.warning, message, self.hint)
-                        .text_color(p.foreground)
+                    centered(IconName::Warning, p.warn, message, self.hint)
+                        .text_color(p.ink_1)
                         .when_some(self.retry, |el, retry| {
                             el.child(
                                 div()
@@ -298,8 +298,8 @@ impl RenderOnce for StateView {
                         title: "Nothing here yet.".into(),
                         hint: None,
                     });
-                    centered(spec.icon, p.muted_foreground, spec.title, spec.hint)
-                        .text_color(p.foreground)
+                    centered(spec.icon, p.ink_2, spec.title, spec.hint)
+                        .text_color(p.ink_1)
                         .into_any_element()
                 } else {
                     div()

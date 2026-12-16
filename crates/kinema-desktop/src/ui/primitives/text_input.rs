@@ -11,7 +11,7 @@
 // (Zed Industries contributors, Apache-2.0).
 use crate::{
     ui::motion::interaction::{focus_ring, focus_visible},
-    ui::theme::typography::{TextSize, TypeExt},
+    ui::theme::typography::{TextRole, TypeExt},
     ui::theme::{ControlSize, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
@@ -457,7 +457,7 @@ impl Element for TextElement {
         let style = window.text_style();
 
         let (display_text, text_color) = if content.is_empty() {
-            (input.placeholder.clone(), palette(cx).subtle_foreground)
+            (input.placeholder.clone(), palette(cx).ink_3)
         } else {
             (input.display_text().into(), style.color)
         };
@@ -518,7 +518,7 @@ impl Element for TextElement {
                         point(bounds.left() - scroll + cursor_pos, bounds.top()),
                         size(size::HAIRLINE, bounds.bottom() - bounds.top()),
                     ),
-                    palette(cx).foreground,
+                    palette(cx).ink_1,
                 )),
             )
         } else {
@@ -534,7 +534,7 @@ impl Element for TextElement {
                             bounds.bottom(),
                         ),
                     ),
-                    palette(cx).selection,
+                    palette(cx).accent_wash,
                 )),
                 None,
             )
@@ -818,23 +818,19 @@ impl Render for TextInput {
             .flex()
             .items_center()
             .when(!chromeless, |el| {
-                el.rounded(radius::MD)
-                    .bg(p.secondary)
+                el.rounded(radius::CONTROL)
+                    .bg(p.surface_3)
                     .border(size::HAIRLINE)
                     .border_color(if self.invalid {
-                        p.destructive
+                        p.err
                     } else if focused {
-                        p.primary
+                        p.accent
                     } else {
-                        p.input
+                        p.ink_4
                     })
             })
-            .text(TextSize::Base)
-            .text_color(if self.disabled {
-                p.subtle_foreground
-            } else {
-                p.foreground
-            })
+            .text(TextRole::Body)
+            .text_color(if self.disabled { p.ink_3 } else { p.ink_1 })
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(|s, _: &Left, _, cx| s.navigate(false, false, false, cx)))
             .on_action(cx.listener(|s, _: &Right, _, cx| s.navigate(true, false, false, cx)))
@@ -932,7 +928,7 @@ impl Render for TextInput {
             // The one focus ring, inside the field edge (never shifts layout).
             .when(
                 !disabled && !chromeless && focus_visible(&focus, window),
-                |el| el.child(focus_ring(&p, &m, radius::MD)),
+                |el| el.child(focus_ring(&p, &m, radius::CONTROL)),
             )
     }
 }

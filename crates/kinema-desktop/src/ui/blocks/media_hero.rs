@@ -20,8 +20,8 @@ use crate::{
     artwork::ArtworkState,
     ui::motion::{self, AnimateExt, transition::CROSSFADE},
     ui::primitives::{Badge, SkeletonText},
-    ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{Mode, elevation, metrics, palette, radius, size, space, theme},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
+    ui::theme::{Mode, lighting, metrics, palette, radius, size, space, theme},
 };
 
 /// Poster height / width (2:3).
@@ -127,7 +127,7 @@ impl MediaHero {
         })
     }
     /// Filled by the caller (usually an `img` with cover fit); the hero
-    /// supplies the 2:3 frame, radius and elevation.
+    /// supplies the 2:3 frame, radius and lighting.
     pub fn poster(mut self, poster: impl IntoElement) -> Self {
         self.poster = Some(poster.into_any_element());
         self
@@ -282,7 +282,7 @@ impl RenderOnce for MediaHero {
         let has_backdrop = backdrop.is_some();
         let mode = theme(cx).mode;
         let over_art = uses_over_art(has_backdrop, mode);
-        let canvas = self.fade_into.unwrap_or(p.background);
+        let canvas = self.fade_into.unwrap_or(p.canvas);
         let ink = p;
         let ramp = |fraction: f32| {
             div()
@@ -303,12 +303,12 @@ impl RenderOnce for MediaHero {
                 .flex_none()
                 .w(self.poster_width)
                 .h(self.poster_width * POSTER_ASPECT)
-                .rounded(radius::LG)
+                .rounded(radius::POSTER)
                 .overflow_hidden()
-                .bg(p.muted)
+                .bg(p.surface_3)
                 .border(size::HAIRLINE)
                 .border_color(p.poster_edge)
-                .shadow(elevation::lg(&p))
+                .shadow(lighting::lift_3(&p))
                 .child(div().size_full().child(poster))
         });
 
@@ -318,8 +318,8 @@ impl RenderOnce for MediaHero {
                 .w_full()
                 .min_w_0()
                 .max_w(self.text_max_width)
-                .text(TextSize::Md)
-                .text_color(ink.muted_foreground)
+                .text(TextRole::BodyLg)
+                .text_color(ink.ink_2)
                 .clamp_lines(OVERVIEW_MAX_LINES)
                 .child(text)
         });
@@ -348,7 +348,7 @@ impl RenderOnce for MediaHero {
             // Even veil keeps the art readable but present; the side scrim
             // protects the title.
             .when(has_backdrop, |el| {
-                el.child(div().absolute().inset_0().bg(p.overlay.opacity(self.veil)))
+                el.child(div().absolute().inset_0().bg(p.backdrop.opacity(self.veil)))
                     .child(div().absolute().inset_0().bg(linear_gradient(
                         90.,
                         linear_color_stop(canvas.opacity(self.side_scrim), 0.),
@@ -387,9 +387,9 @@ impl RenderOnce for MediaHero {
                                         .children(self.eyebrow.map(|eyebrow| {
                                             div()
                                                 .mb(-space::S4)
-                                                .text(TextSize::Xs)
+                                                .text(TextRole::Caption)
                                                 .weight(Weight::Semibold)
-                                                .text_color(ink.subtle_foreground)
+                                                .text_color(ink.ink_3)
                                                 .child(eyebrow.to_uppercase())
                                         }))
                                         .child(
@@ -400,9 +400,9 @@ impl RenderOnce for MediaHero {
                                                 .child(
                                                     div()
                                                         .min_w_0()
-                                                        .text(TextSize::Xxl)
+                                                        .text(TextRole::Display)
                                                         .weight(Weight::Bold)
-                                                        .text_color(ink.foreground)
+                                                        .text_color(ink.ink_1)
                                                         .clamp_lines(2)
                                                         .child(self.title),
                                                 )
@@ -418,8 +418,8 @@ impl RenderOnce for MediaHero {
                                                     .flex_wrap()
                                                     .items_center()
                                                     .gap(space::S8)
-                                                    .text_color(ink.muted_foreground)
-                                                    .text(TextSize::Sm)
+                                                    .text_color(ink.ink_2)
+                                                    .text(TextRole::BodySm)
                                                     .weight(Weight::Medium)
                                                     .children(self.meta.into_iter().map(|item| {
                                                         match item {
@@ -437,9 +437,9 @@ impl RenderOnce for MediaHero {
                                                 .w_full()
                                                 .min_w_0()
                                                 .max_w(self.text_max_width)
-                                                .text(TextSize::Base)
+                                                .text(TextRole::Body)
                                                 .italic()
-                                                .text_color(ink.muted_foreground)
+                                                .text_color(ink.ink_2)
                                                 .child(text)
                                         }))
                                         .children(overview)

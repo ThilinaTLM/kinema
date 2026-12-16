@@ -4,7 +4,7 @@
 use crate::{
     ui::primitives::Cluster,
     ui::primitives::button::{Button, ButtonVariant},
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{palette, size, space},
 };
 use gpui::{prelude::*, *};
@@ -58,9 +58,9 @@ impl RenderOnce for FilterPanel {
                     .justify_between()
                     .child(
                         div()
-                            .text(TextSize::Lg)
+                            .text(TextRole::Title)
                             .weight(Weight::Semibold)
-                            .text_color(p.foreground)
+                            .text_color(p.ink_1)
                             .child(self.title),
                     )
                     .child(
@@ -79,9 +79,9 @@ impl RenderOnce for FilterPanel {
                 div()
                     .pt(space::S12)
                     .border_t(size::HAIRLINE)
-                    .border_color(p.border)
-                    .text(TextSize::Sm)
-                    .text_color(p.subtle_foreground)
+                    .border_color(p.separator)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_3)
                     .child(note)
             }))
     }
@@ -126,17 +126,16 @@ impl RenderOnce for FilterSection {
                     .gap(space::S8)
                     .child(
                         div()
-                            .text(TextSize::Xs)
+                            .text(TextRole::Caption)
                             .weight(Weight::Semibold)
-                            .text_color(p.muted_foreground)
+                            .text_color(p.ink_2)
                             .child(self.label),
                     )
-                    .children(self.hint.map(|hint| {
-                        div()
-                            .text(TextSize::Sm)
-                            .text_color(p.subtle_foreground)
-                            .child(hint)
-                    })),
+                    .children(
+                        self.hint.map(|hint| {
+                            div().text(TextRole::BodySm).text_color(p.ink_3).child(hint)
+                        }),
+                    ),
             )
             .child(Cluster::new(space::S6).children(self.children))
     }

@@ -24,7 +24,7 @@ use crate::{
     ui::primitives::IconName,
     ui::primitives::pressable::{ClickHandler, Pressable, ToggleState},
     ui::theme::motion::timing,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{ControlSize, Palette, metrics, opacity, palette, radius, size, space},
 };
 
@@ -95,13 +95,13 @@ pub struct Button {
 /// Colours of the selected state: `(rest, hover, ink, edge)`.
 pub(crate) fn selected_colors(p: &Palette) -> (Hsla, Hsla, Hsla, Hsla) {
     let hover = p
-        .selection
-        .alpha((p.selection.a * opacity::SELECTION_HOVER_GAIN).min(1.0));
+        .accent_wash
+        .alpha((p.accent_wash.a * opacity::SELECTION_HOVER_GAIN).min(1.0));
     (
-        p.selection,
+        p.accent_wash,
         hover,
-        p.primary_text,
-        p.primary.opacity(opacity::SELECTED_EDGE),
+        p.accent_text,
+        p.accent.opacity(opacity::SELECTED_EDGE),
     )
 }
 
@@ -252,7 +252,7 @@ impl Button {
 fn surface_palette(over_art: bool, themed: Palette) -> Palette {
     if over_art {
         let mut dark = Palette::dark();
-        dark.secondary = dark.chip_on_art;
+        dark.surface_3 = dark.art_chip;
         dark
     } else {
         themed
@@ -262,24 +262,22 @@ fn surface_palette(over_art: bool, themed: Palette) -> Palette {
 /// Disabled styling takes precedence over the variant and selected state.
 fn disabled_colors(variant: ButtonVariant, p: &Palette) -> (Hsla, Hsla, Hsla) {
     let fill = match variant {
-        ButtonVariant::Primary | ButtonVariant::Secondary => p.secondary,
+        ButtonVariant::Primary | ButtonVariant::Secondary => p.surface_3,
         ButtonVariant::Ghost | ButtonVariant::Outline | ButtonVariant::Destructive => {
             transparent_black()
         }
     };
     let border = match variant {
         ButtonVariant::Ghost => transparent_black(),
-        _ => p.border,
+        _ => p.separator,
     };
-    (fill, p.subtle_foreground, border)
+    (fill, p.ink_3, border)
 }
 
 fn busy_bar(ink: Hsla, cx: &App) -> AnyElement {
     let line = div().absolute().h_full();
     let line = if motion::reduced(cx) {
-        line.w_full()
-            .bg(palette(cx).subtle_foreground)
-            .into_any_element()
+        line.w_full().bg(palette(cx).ink_3).into_any_element()
     } else {
         line.w(relative(0.25)).bg(ink).animate_loop(
             "button-busy-sweep",
@@ -305,51 +303,49 @@ impl RenderOnce for Button {
         let m = metrics(cx);
         let square = self.is_square();
         let selected = self.selected && !self.disabled;
+        // "On" glyphs are drawn filled.
+        let on = self.toggled_state().is_some_and(ToggleState::is_on);
         let (rest, hover, pressed, ink, border) = match self.variant {
             ButtonVariant::Primary => (
-                p.primary,
-                p.primary_hover(),
-                p.primary_pressed(),
-                p.primary_foreground,
+                p.accent,
+                p.accent_hi,
+                p.accent_lo,
+                p.accent_ink,
                 transparent_black(),
             ),
             ButtonVariant::Secondary => (
-                p.secondary,
-                p.accent,
-                p.pressed(p.secondary),
+                p.surface_3,
+                p.surface_4,
+                p.pressed(p.surface_3),
                 // Square secondary buttons are quiet utility controls.
-                if square {
-                    p.muted_foreground
-                } else {
-                    p.foreground
-                },
-                p.border,
+                if square { p.ink_2 } else { p.ink_1 },
+                p.separator,
             ),
             ButtonVariant::Ghost => (
                 transparent_black(),
-                p.accent,
-                p.pressed(p.secondary),
-                p.muted_foreground,
+                p.surface_4,
+                p.pressed(p.surface_3),
+                p.ink_2,
                 transparent_black(),
             ),
             ButtonVariant::Outline => (
                 transparent_black(),
-                p.accent,
-                p.pressed(p.secondary),
-                p.foreground,
-                p.input,
+                p.surface_4,
+                p.pressed(p.surface_3),
+                p.ink_1,
+                p.ink_4,
             ),
             ButtonVariant::Destructive => (
                 transparent_black(),
-                p.accent,
-                p.pressed(p.secondary),
-                p.destructive,
-                p.destructive.opacity(opacity::DESTRUCTIVE_EDGE),
+                p.surface_4,
+                p.pressed(p.surface_3),
+                p.err,
+                p.err.opacity(opacity::DESTRUCTIVE_EDGE),
             ),
         };
         let (rest, hover, ink, border) = match (selected, self.variant) {
             // Ghost keeps its hover fill and has no edge when selected.
-            (true, ButtonVariant::Ghost) => (p.selection, hover, p.primary_text, border),
+            (true, ButtonVariant::Ghost) => (p.accent_wash, hover, p.accent_text, border),
             (true, _) => selected_colors(&p),
             (false, _) => (rest, hover, ink, border),
         };
@@ -384,11 +380,11 @@ impl RenderOnce for Button {
             })
             .h(m.control(self.size.control()))
             .px(space::S12)
-            .rounded(radius::MD)
+            .rounded(radius::CONTROL)
             .border(size::HAIRLINE)
             .border_color(border)
             .text_color(ink)
-            .text(TextSize::Base)
+            .text(TextRole::Body)
             .weight(Weight::Semibold)
             .when(square && self.badge.is_none(), |el| {
                 el.w(m.icon_target).px(space::NONE)
@@ -396,27 +392,33 @@ impl RenderOnce for Button {
             .when(square && self.badge.is_some(), |el| {
                 el.min_w(m.icon_target).px(space::S6).gap(space::S4)
             })
-            .when_some(self.icon, |el, icon| el.child(Icon::new(icon).color(ink)))
+            .when_some(self.icon, |el, icon| {
+                el.child(
+                    Icon::new(icon)
+                        .filled(on && icon.fills_when_on())
+                        .color(ink),
+                )
+            })
             .children(self.glyph)
             .when(!square, |el| el.child(self.label.clone()))
             .when_some(self.sub.clone().filter(|_| !square), |el, sub| {
                 el.child(
                     div()
-                        .text(TextSize::Sm)
-                        .text_color(if selected { ink } else { p.subtle_foreground })
+                        .text(TextRole::BodySm)
+                        .text_color(if selected { ink } else { p.ink_3 })
                         .child(sub),
                 )
             })
             .when_some(self.badge, |el, count| {
                 el.child(
                     div()
-                        .text(TextSize::Xs)
+                        .text(TextRole::Caption)
                         .weight(Weight::Semibold)
                         .tabular()
                         .text_color(if self.disabled {
-                            p.subtle_foreground
+                            p.ink_3
                         } else {
-                            p.primary_text
+                            p.accent_text
                         })
                         .child(count.to_string()),
                 )
@@ -439,11 +441,11 @@ mod tests {
     fn over_art_uses_dark_surface_in_any_theme() {
         let dark = Palette::dark();
         let p = surface_palette(true, Palette::light());
-        assert_eq!(p.foreground, dark.foreground);
-        assert_eq!(p.secondary, dark.chip_on_art);
+        assert_eq!(p.ink_1, dark.ink_1);
+        assert_eq!(p.surface_3, dark.art_chip);
         assert_eq!(
-            surface_palette(false, Palette::light()).foreground,
-            Palette::light().foreground
+            surface_palette(false, Palette::light()).ink_1,
+            Palette::light().ink_1
         );
     }
 
@@ -458,11 +460,11 @@ mod tests {
                 ButtonVariant::Destructive,
             ] {
                 let (fill, ink, border) = disabled_colors(variant, &p);
-                assert_eq!(ink, p.subtle_foreground, "{variant:?}");
+                assert_eq!(ink, p.ink_3, "{variant:?}");
                 assert_eq!(
                     fill,
                     if matches!(variant, ButtonVariant::Primary | ButtonVariant::Secondary) {
-                        p.secondary
+                        p.surface_3
                     } else {
                         gpui::transparent_black()
                     },
@@ -473,7 +475,7 @@ mod tests {
                     if variant == ButtonVariant::Ghost {
                         gpui::transparent_black()
                     } else {
-                        p.border
+                        p.separator
                     },
                     "{variant:?}"
                 );
@@ -485,12 +487,12 @@ mod tests {
     fn selected_state_uses_selection_tokens_in_both_themes() {
         for p in [Palette::dark(), Palette::light()] {
             let (rest, hover, ink, edge) = selected_colors(&p);
-            assert_eq!(rest, p.selection);
-            assert_eq!(ink, p.primary_text);
+            assert_eq!(rest, p.accent_wash);
+            assert_eq!(ink, p.accent_text);
             assert!(hover.a > rest.a, "hover must deepen the tint");
             assert_eq!(
                 (edge.h, edge.s, edge.l),
-                (p.primary.h, p.primary.s, p.primary.l)
+                (p.accent.h, p.accent.s, p.accent.l)
             );
         }
     }

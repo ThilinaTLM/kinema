@@ -18,7 +18,7 @@ use crate::{
     ui::primitives::Icon,
     ui::primitives::IconName,
     ui::primitives::pressable::{ClickHandler, Pressable},
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{ControlSize, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
@@ -27,9 +27,9 @@ use std::rc::Rc;
 /// Unselected options brighten on hover; the selected one stays put.
 fn choice_fill(p: &crate::ui::theme::Palette, selected: bool) -> StateFill {
     if selected {
-        StateFill::fixed(p.selection)
+        StateFill::fixed(p.accent_wash)
     } else {
-        StateFill::hover(p.secondary, p.accent)
+        StateFill::hover(p.surface_3, p.surface_4)
     }
 }
 
@@ -85,11 +85,7 @@ impl RenderOnce for ChoiceCard {
             } else {
                 IconName::Circle
             })
-            .color(if selected {
-                p.primary_text
-            } else {
-                p.subtle_foreground
-            }),
+            .color(if selected { p.accent_text } else { p.ink_3 }),
         );
         Pressable::new(self.id, Role::RadioButton)
             .name(label)
@@ -102,9 +98,9 @@ impl RenderOnce for ChoiceCard {
             .flex()
             .items_center()
             .gap(space::S12)
-            .rounded(radius::MD)
+            .rounded(radius::CONTROL)
             .border(size::HAIRLINE)
-            .border_color(if selected { p.primary } else { p.border })
+            .border_color(if selected { p.accent } else { p.separator })
             .child(mark)
             .child(
                 div()
@@ -114,19 +110,15 @@ impl RenderOnce for ChoiceCard {
                     .flex_col()
                     .child(
                         div()
-                            .text(TextSize::Base)
+                            .text(TextRole::Body)
                             .weight(Weight::Semibold)
-                            .text_color(p.foreground)
+                            .text_color(p.ink_1)
                             .child(self.title),
                     )
                     .children(self.subtitle.map(|sub| {
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(if selected {
-                                p.primary_text
-                            } else {
-                                p.subtle_foreground
-                            })
+                            .text(TextRole::BodySm)
+                            .text_color(if selected { p.accent_text } else { p.ink_3 })
                             .truncate()
                             .child(sub)
                     })),
@@ -206,35 +198,27 @@ impl RenderOnce for ChoiceChip {
         .items_center()
         .justify_center()
         .gap(space::S6)
-        .rounded(radius::MD)
+        .rounded(radius::CONTROL)
         .border(size::HAIRLINE)
-        .border_color(if selected { p.primary } else { p.border })
+        .border_color(if selected { p.accent } else { p.separator })
         .when(self.multi && selected, |el| {
             el.pl(space::S8).child(
                 Icon::new(IconName::Check)
                     .size(space::S12)
-                    .color(p.primary_text),
+                    .color(p.accent_text),
             )
         })
         .child(
             div()
-                .text(TextSize::Sm)
+                .text(TextRole::BodySm)
                 .weight(Weight::Medium)
-                .text_color(if selected {
-                    p.primary_text
-                } else {
-                    p.foreground
-                })
+                .text_color(if selected { p.accent_text } else { p.ink_1 })
                 .child(self.label),
         )
         .children(self.count.map(|n| {
             div()
-                .text(TextSize::Sm)
-                .text_color(if selected {
-                    p.primary_text
-                } else {
-                    p.subtle_foreground
-                })
+                .text(TextRole::BodySm)
+                .text_color(if selected { p.accent_text } else { p.ink_3 })
                 .child(n.to_string())
         }))
     }
@@ -301,13 +285,9 @@ impl RenderOnce for ChoiceTile {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(radius::LG)
-            .bg(if selected { p.selection } else { p.accent })
-            .child(Icon::new(self.icon).color(if selected {
-                p.primary_text
-            } else {
-                p.foreground
-            }));
+            .rounded(radius::POSTER)
+            .bg(if selected { p.accent_wash } else { p.surface_4 })
+            .child(Icon::new(self.icon).color(if selected { p.accent_text } else { p.ink_1 }));
         Pressable::new(self.id, Role::RadioButton)
             .name(label)
             .selected(selected)
@@ -318,9 +298,9 @@ impl RenderOnce for ChoiceTile {
             .flex()
             .flex_col()
             .gap(space::S8)
-            .rounded(radius::LG)
+            .rounded(radius::POSTER)
             .border(size::HAIRLINE)
-            .border_color(if selected { p.primary } else { p.border })
+            .border_color(if selected { p.accent } else { p.separator })
             .child(
                 div()
                     .flex()
@@ -328,7 +308,7 @@ impl RenderOnce for ChoiceTile {
                     .justify_between()
                     .child(glyph)
                     .when(selected, |el| {
-                        el.child(Icon::new(IconName::CircleCheck).color(p.primary_text))
+                        el.child(Icon::new(IconName::CircleCheck).color(p.accent_text))
                     }),
             )
             .child(
@@ -338,15 +318,15 @@ impl RenderOnce for ChoiceTile {
                     .gap(space::S2)
                     .child(
                         div()
-                            .text(TextSize::Base)
+                            .text(TextRole::Body)
                             .weight(Weight::Semibold)
-                            .text_color(p.foreground)
+                            .text_color(p.ink_1)
                             .child(self.title),
                     )
                     .child(
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.muted_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_2)
                             .child(self.description),
                     ),
             )
@@ -354,14 +334,10 @@ impl RenderOnce for ChoiceTile {
                 div()
                     .pt(space::S4)
                     .border_t(size::HAIRLINE)
-                    .border_color(p.border)
-                    .text(TextSize::Xs)
+                    .border_color(p.separator)
+                    .text(TextRole::Caption)
                     .weight(Weight::Semibold)
-                    .text_color(if selected {
-                        p.primary_text
-                    } else {
-                        p.subtle_foreground
-                    })
+                    .text_color(if selected { p.accent_text } else { p.ink_3 })
                     .child(meta)
             }))
     }

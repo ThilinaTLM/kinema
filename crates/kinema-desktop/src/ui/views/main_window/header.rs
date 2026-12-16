@@ -64,7 +64,7 @@ impl MainWindow {
             .tooltip(hint)
             .debug_selector(|| "scope-toggle".into())
             .flex_none()
-            .rounded(theme::radius::LG)
+            .rounded(theme::radius::POSTER)
             .on_click(cx.listener(move |this, _, window, cx| this.switch_scope(next, window, cx)))
             .child(
                 ToolbarChip::new(icon, label)

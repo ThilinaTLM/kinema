@@ -128,8 +128,8 @@ impl Presence {
         }
     }
 
-    /// Start the exit; [`Closed`] is emitted when it has played (immediately
-    /// under reduced motion). A later [`Self::open`] cancels it.
+    /// Start the exit; [`Closed`] is emitted when it has played (a short
+    /// crossfade under reduced motion). A later [`Self::open`] cancels it.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         let Some(generation) = self.begin_close() else {
             return;
@@ -171,7 +171,12 @@ impl Presence {
             progress.set(shown);
             return r.effect.apply(el, shown).into_any_element();
         }
-        let from = self.from;
+        // An entry is visible from its first frame (`Transition::from`).
+        let from = if closing {
+            self.from
+        } else {
+            self.from.max(r.from)
+        };
         let id = ElementId::NamedInteger(id.into(), self.generation);
         el.with_animation(id, Animation::new(r.total()), move |el, t| {
             let t = r.progress_at(t);
@@ -280,7 +285,7 @@ mod timer_tests {
             "still exiting"
         );
         cx.executor()
-            .advance_clock(POPUP_OUT.duration + Duration::from_millis(1));
+            .advance_clock(POPUP_OUT.resolved(false).duration + Duration::from_millis(1));
         cx.run_until_parked();
         assert_eq!(cx.read(|cx| presence.read(cx).phase()), Phase::Closed);
         assert_eq!(closed.get(), 1);
@@ -292,16 +297,19 @@ mod timer_tests {
         presence.update(cx, |p, cx| p.close(cx));
         cx.executor().advance_clock(Duration::from_millis(10));
         presence.update(cx, |p, cx| p.open(cx));
-        cx.executor().advance_clock(POPUP_OUT.duration * 3);
+        cx.executor()
+            .advance_clock(POPUP_OUT.resolved(false).duration * 3);
         cx.run_until_parked();
         assert_eq!(cx.read(|cx| presence.read(cx).phase()), Phase::Open);
         assert_eq!(closed.get(), 0);
     }
 
     #[gpui::test]
-    fn reduced_motion_closes_immediately(cx: &mut TestAppContext) {
+    fn reduced_motion_closes_after_a_short_fade(cx: &mut TestAppContext) {
         let (presence, closed) = setup(cx, true);
         presence.update(cx, |p, cx| p.close(cx));
+        cx.executor()
+            .advance_clock(crate::ui::theme::motion::reduced::MAX_FADE + Duration::from_millis(1));
         cx.run_until_parked();
         assert_eq!(cx.read(|cx| presence.read(cx).phase()), Phase::Closed);
         assert_eq!(closed.get(), 1);

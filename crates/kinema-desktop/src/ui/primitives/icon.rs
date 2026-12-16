@@ -1,201 +1,195 @@
-//! Monochrome 16 px line icons (Lucide, ISC). SVGs live in
-//! `crates/kinema-desktop/assets/icons/<name>.svg` and are served by
-//! [`super::assets::Assets`] under `icons/<name>.svg`.
+//! Lamp icons: Kinema's Phosphor-based glyph set (MIT), served by
+//! [`super::assets::Assets`] as `icons/<glyph>.<style>.svg`.
+//!
+//! - **Weight** ([`IconWeight`]) follows the size and density unless set:
+//!   pointer 16 Regular, touch 20 Regular, TV 24 Bold; tiny glyphs go Bold
+//!   and 32 px ones Light (`IconWeight::for_size`).
+//! - **Style** ([`IconStyle`]): `Outline` is the default; `Fill` marks an
+//!   "on" state (saved, watched, the playing tab) and the transport glyphs;
+//!   `Duotone` is for empty states only. For line glyphs (arrows, carets,
+//!   check, close, plus, minus, more, menu, fullscreen) Phosphor's Fill is a
+//!   boxed tile, so never use it as their "on" state.
+//!
+//! GPUI rasterizes each SVG into one alpha mask tinted with `text_color`.
+//! Duotone is therefore two stacked masks: the back shape at
+//! [`opacity::DUOTONE`] under the outline, both in the icon's color.
 
-use gpui::{App, Hsla, IntoElement, Pixels, RenderOnce, Styled, Window, svg};
+use gpui::{
+    AnyElement, App, Hsla, IntoElement, ParentElement, Pixels, RenderOnce, SharedString, Styled,
+    Window, div, svg,
+};
 
-use crate::ui::theme;
+use crate::ui::theme::{self, opacity};
+pub use crate::ui::theme::{IconSize, IconWeight};
 
-/// Every icon used by v3 screens. Add a variant only together with its SVG.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum IconName {
-    ArrowLeft,
-    Bookmark,
-    BookmarkOff,
-    BookmarkFilled,
-    Check,
-    Circle,
-    CircleCheck,
-    CircleDot,
-    ChevronDown,
-    ChevronLeft,
-    ChevronRight,
-    ChevronUp,
-    Close,
-    Copy,
-    Download,
-    ExternalLink,
-    Film,
-    Folder,
-    Info,
-    Key,
-    Menu,
-    MoreHorizontal,
-    Play,
-    Pause,
-    Volume,
-    VolumeMuted,
-    Fullscreen,
-    ExitFullscreen,
-    SeekBack,
-    SeekForward,
-    SkipBack,
-    SkipForward,
-    Minus,
-    Plus,
-    Power,
-    Refresh,
-    Search,
-    Settings,
-    Star,
-    StarFilled,
-    Stop,
-    Transfers,
-    Tv,
-    Warning,
-    Error,
-    Compass,
-    Library,
-    Filters,
-    Layers,
-    Zap,
-    ArrowUp,
-    Sort,
-    Keyboard,
-    Timer,
-    Bell,
+/// How a glyph is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum IconStyle {
+    /// Strokes at the icon's weight.
+    #[default]
+    Outline,
+    /// The solid glyph: "on" states and transport controls.
+    Fill,
+    /// Two layers (a translucent body under the outline): empty states.
+    Duotone,
+}
+
+macro_rules! icon_names {
+    ($($variant:ident => $glyph:literal $(, $style:ident)?;)+) => {
+        /// Every glyph of the Lamp set. Add a variant only together with its
+        /// SVGs (`packaging/generate-lamp-icons.py`).
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum IconName {
+            $($variant,)+
+        }
+
+        impl IconName {
+            pub const ALL: &'static [IconName] = &[$(IconName::$variant,)+];
+
+            /// Glyph name in `assets/icons-lamp`.
+            pub const fn glyph(self) -> &'static str {
+                match self {
+                    $(IconName::$variant => $glyph,)+
+                }
+            }
+
+            /// The style used when the caller sets none.
+            pub const fn default_style(self) -> IconStyle {
+                match self {
+                    $($(IconName::$variant => IconStyle::$style,)?)+
+                    #[allow(unreachable_patterns)]
+                    _ => IconStyle::Outline,
+                }
+            }
+        }
+    };
+}
+
+icon_names! {
+    ArrowLeft => "arrow-left";
+    ArrowUp => "arrow-up";
+    Bell => "bell";
+    Bookmark => "bookmark";
+    ChevronDown => "caret-down";
+    ChevronLeft => "caret-left";
+    ChevronRight => "caret-right";
+    ChevronUp => "caret-up";
+    Check => "check";
+    CircleCheck => "check-circle";
+    Circle => "circle";
+    CircleDot => "circle-dot";
+    Close => "close";
+    CloudDownload => "cloud-download";
+    Compass => "compass";
+    Copy => "copy";
+    Download => "download";
+    Error => "error";
+    ExternalLink => "external-link";
+    Eye => "eye";
+    EyeOff => "eye-off";
+    Film => "film";
+    Filters => "filters";
+    Folder => "folder";
+    Fullscreen => "fullscreen";
+    ExitFullscreen => "fullscreen-exit";
+    Grid => "grid";
+    History => "history";
+    Info => "info";
+    Key => "key";
+    Keyboard => "keyboard";
+    Layers => "layers";
+    Library => "library";
+    Menu => "menu";
+    Minus => "minus";
+    MonitorPlay => "monitor-play";
+    MoreHorizontal => "more";
+    Pause => "pause", Fill;
+    Play => "play", Fill;
+    Plus => "plus";
+    Power => "power";
+    Refresh => "refresh";
+    Search => "search";
+    SeekBack => "seek-back";
+    SeekForward => "seek-forward";
+    Settings => "settings";
+    SkipBack => "skip-back", Fill;
+    SkipForward => "skip-forward", Fill;
+    Sort => "sort";
+    Sparkle => "sparkle";
+    Star => "star";
+    Stop => "stop", Fill;
+    Subtitles => "subtitles";
+    Timer => "timer";
+    Transfers => "transfers";
+    Tv => "tv";
+    User => "user";
+    Volume => "volume";
+    VolumeMuted => "volume-muted";
+    Warning => "warning";
+    Zap => "zap";
 }
 
 impl IconName {
-    /// Asset path, e.g. `icons/search.svg`.
-    pub const fn path(self) -> &'static str {
-        match self {
-            IconName::ArrowLeft => "icons/arrow-left.svg",
-            IconName::Bookmark => "icons/bookmark.svg",
-            IconName::BookmarkOff => "icons/bookmark-off.svg",
-            IconName::BookmarkFilled => "icons/bookmark-filled.svg",
-            IconName::Check => "icons/check.svg",
-            IconName::CircleCheck => "icons/circle-check.svg",
-            IconName::Circle => "icons/circle.svg",
-            IconName::CircleDot => "icons/circle-dot.svg",
-            IconName::ChevronDown => "icons/chevron-down.svg",
-            IconName::ChevronLeft => "icons/chevron-left.svg",
-            IconName::ChevronRight => "icons/chevron-right.svg",
-            IconName::ChevronUp => "icons/chevron-up.svg",
-            IconName::Close => "icons/x.svg",
-            IconName::Copy => "icons/copy.svg",
-            IconName::Download => "icons/download.svg",
-            IconName::ExternalLink => "icons/external-link.svg",
-            IconName::Film => "icons/film.svg",
-            IconName::Folder => "icons/folder-open.svg",
-            IconName::Info => "icons/info.svg",
-            IconName::Key => "icons/key-round.svg",
-            IconName::Menu => "icons/menu.svg",
-            IconName::MoreHorizontal => "icons/ellipsis.svg",
-            IconName::Play => "icons/play.svg",
-            IconName::Pause => "icons/pause.svg",
-            IconName::Volume => "icons/volume-2.svg",
-            IconName::VolumeMuted => "icons/volume-x.svg",
-            IconName::Fullscreen => "icons/maximize.svg",
-            IconName::ExitFullscreen => "icons/minimize.svg",
-            IconName::SeekBack => "icons/rotate-ccw.svg",
-            IconName::SeekForward => "icons/rotate-cw.svg",
-            IconName::SkipBack => "icons/skip-back.svg",
-            IconName::SkipForward => "icons/skip-forward.svg",
-            IconName::Minus => "icons/minus.svg",
-            IconName::Plus => "icons/plus.svg",
-            IconName::Power => "icons/power.svg",
-            IconName::Refresh => "icons/refresh-cw.svg",
-            IconName::Search => "icons/search.svg",
-            IconName::Settings => "icons/settings.svg",
-            IconName::Star => "icons/star.svg",
-            IconName::StarFilled => "icons/star-filled.svg",
-            IconName::Stop => "icons/square.svg",
-            IconName::Transfers => "icons/arrow-down-up.svg",
-            IconName::Tv => "icons/tv.svg",
-            IconName::Warning => "icons/triangle-alert.svg",
-            IconName::Error => "icons/circle-alert.svg",
-            IconName::Compass => "icons/compass.svg",
-            IconName::Library => "icons/library-big.svg",
-            IconName::Filters => "icons/sliders-horizontal.svg",
-            IconName::Layers => "icons/layers-2.svg",
-            IconName::Zap => "icons/zap.svg",
-            IconName::ArrowUp => "icons/arrow-up.svg",
-            IconName::Sort => "icons/arrow-down-wide-narrow.svg",
-            IconName::Keyboard => "icons/keyboard.svg",
-            IconName::Timer => "icons/timer.svg",
-            IconName::Bell => "icons/bell.svg",
-        }
+    /// Asset path of this glyph drawn in `style` at `weight`. Duotone returns
+    /// the outline layer; see [`IconName::duotone_back`].
+    pub fn path(self, style: IconStyle, weight: IconWeight) -> SharedString {
+        let variant = match style {
+            IconStyle::Outline => weight.file(),
+            IconStyle::Fill => "fill",
+            IconStyle::Duotone => "duotone-fg",
+        };
+        format!("icons/{}.{variant}.svg", self.glyph()).into()
     }
 
-    pub const ALL: &'static [IconName] = &[
-        IconName::ArrowLeft,
-        IconName::Bookmark,
-        IconName::BookmarkOff,
-        IconName::BookmarkFilled,
-        IconName::Check,
-        IconName::Circle,
-        IconName::CircleCheck,
-        IconName::CircleDot,
-        IconName::ChevronDown,
-        IconName::ChevronLeft,
-        IconName::ChevronRight,
-        IconName::ChevronUp,
-        IconName::Close,
-        IconName::Copy,
-        IconName::Download,
-        IconName::ExternalLink,
-        IconName::Film,
-        IconName::Folder,
-        IconName::Info,
-        IconName::Key,
-        IconName::Menu,
-        IconName::MoreHorizontal,
-        IconName::Play,
-        IconName::Pause,
-        IconName::Volume,
-        IconName::VolumeMuted,
-        IconName::Fullscreen,
-        IconName::ExitFullscreen,
-        IconName::SeekBack,
-        IconName::SeekForward,
-        IconName::SkipBack,
-        IconName::SkipForward,
-        IconName::Minus,
-        IconName::Plus,
-        IconName::Power,
-        IconName::Refresh,
-        IconName::Search,
-        IconName::Settings,
-        IconName::Star,
-        IconName::StarFilled,
-        IconName::Stop,
-        IconName::Transfers,
-        IconName::Tv,
-        IconName::Warning,
-        IconName::Error,
-        IconName::Compass,
-        IconName::Library,
-        IconName::Filters,
-        IconName::Layers,
-        IconName::Zap,
-        IconName::ArrowUp,
-        IconName::Sort,
-        IconName::Keyboard,
-        IconName::Timer,
-        IconName::Bell,
-    ];
+    /// Whether the Fill style reads as this glyph's "on" state. Line glyphs
+    /// (arrows, carets, check, close, plus, minus, more, menu, fullscreen)
+    /// fill as a boxed tile instead, so they keep their outline when on.
+    pub const fn fills_when_on(self) -> bool {
+        !matches!(
+            self,
+            IconName::ArrowLeft
+                | IconName::ArrowUp
+                | IconName::ChevronDown
+                | IconName::ChevronLeft
+                | IconName::ChevronRight
+                | IconName::ChevronUp
+                | IconName::Check
+                | IconName::Close
+                | IconName::Plus
+                | IconName::Minus
+                | IconName::MoreHorizontal
+                | IconName::Menu
+                | IconName::Fullscreen
+                | IconName::ExitFullscreen
+        )
+    }
+
+    /// The translucent back layer of the duotone style.
+    pub fn duotone_back(self) -> SharedString {
+        format!("icons/{}.duotone-bg.svg", self.glyph()).into()
+    }
+
+    /// Every asset path of this glyph (all weights and styles).
+    pub fn paths(self) -> Vec<SharedString> {
+        let mut paths: Vec<SharedString> = IconWeight::ALL
+            .into_iter()
+            .map(|weight| self.path(IconStyle::Outline, weight))
+            .collect();
+        paths.push(self.path(IconStyle::Fill, IconWeight::Regular));
+        paths.push(self.path(IconStyle::Duotone, IconWeight::Regular));
+        paths.push(self.duotone_back());
+        paths
+    }
 }
 
-/// A tinted monochrome icon element.
-///
-/// GPUI rasterizes SVG fill and stroke into an alpha mask, then paints that mask
-/// with `text_color`; filled variants therefore use the same tint as line icons.
+/// A tinted glyph.
 #[derive(IntoElement)]
 pub struct Icon {
     name: IconName,
     /// `None` is the density's `Metrics::icon`.
     size: Option<Pixels>,
+    weight: Option<IconWeight>,
+    style: Option<IconStyle>,
     color: Option<Hsla>,
 }
 
@@ -204,13 +198,36 @@ impl Icon {
         Self {
             name,
             size: None,
+            weight: None,
+            style: None,
             color: None,
         }
     }
 
-    pub fn size(mut self, size: Pixels) -> Self {
-        self.size = Some(size);
+    /// Square size: an [`IconSize`] bucket or a metric (`Metrics::icon_sm`).
+    pub fn size(mut self, size: impl Into<Pixels>) -> Self {
+        self.size = Some(size.into());
         self
+    }
+
+    /// Override the weight picked for the size and density.
+    pub fn weight(mut self, weight: IconWeight) -> Self {
+        self.weight = Some(weight);
+        self
+    }
+
+    pub fn style(mut self, style: IconStyle) -> Self {
+        self.style = Some(style);
+        self
+    }
+
+    /// Filled when `on` (saved, watched, selected), else the glyph's default.
+    pub fn filled(self, on: bool) -> Self {
+        if on {
+            self.style(IconStyle::Fill)
+        } else {
+            self
+        }
     }
 
     pub fn color(mut self, color: Hsla) -> Self {
@@ -221,14 +238,52 @@ impl Icon {
 
 impl RenderOnce for Icon {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let color = self
-            .color
-            .unwrap_or_else(|| theme::palette(cx).muted_foreground);
-        let size = self.size.unwrap_or_else(|| theme::metrics(cx).icon);
-        svg()
-            .path(self.name.path())
-            .size(size)
-            .flex_none()
-            .text_color(color)
+        let color = self.color.unwrap_or_else(|| theme::palette(cx).ink_2);
+        let metrics = theme::metrics(cx);
+        let size = self.size.unwrap_or(metrics.icon);
+        let weight = self
+            .weight
+            .unwrap_or_else(|| IconWeight::for_size(size, &metrics));
+        let style = self.style.unwrap_or(self.name.default_style());
+        let glyph = |path: SharedString| svg().path(path).size(size).flex_none().text_color(color);
+        let el: AnyElement = match style {
+            IconStyle::Duotone => div()
+                .relative()
+                .size(size)
+                .flex_none()
+                .child(
+                    glyph(self.name.duotone_back())
+                        .absolute()
+                        .text_color(color.opacity(opacity::DUOTONE)),
+                )
+                .child(glyph(self.name.path(style, weight)).absolute())
+                .into_any_element(),
+            _ => glyph(self.name.path(style, weight)).into_any_element(),
+        };
+        el
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_follow_the_asset_naming() {
+        assert_eq!(
+            IconName::Search.path(IconStyle::Outline, IconWeight::Regular),
+            SharedString::from("icons/search.regular.svg")
+        );
+        assert_eq!(
+            IconName::Bookmark.path(IconStyle::Fill, IconWeight::Bold),
+            SharedString::from("icons/bookmark.fill.svg")
+        );
+        assert_eq!(
+            IconName::Library.path(IconStyle::Duotone, IconWeight::Light),
+            SharedString::from("icons/library.duotone-fg.svg")
+        );
+        assert_eq!(IconName::Play.default_style(), IconStyle::Fill);
+        assert_eq!(IconName::Search.default_style(), IconStyle::Outline);
+        assert_eq!(IconName::Bookmark.paths().len(), 6);
     }
 }

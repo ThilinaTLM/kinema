@@ -17,7 +17,7 @@ impl SettingsWindow {
                         else { this.errors.insert("Cleanup", "Application service unavailable or busy. Retry.".into()); }
                         cx.notify();
                     }); }))
-                    .child(text("Only inactive managed media is removed. Original local files and protected sessions are kept.", p.subtle_foreground))
+                    .child(text("Only inactive managed media is removed. Original local files and protected sessions are kept.", p.ink_3))
                     .child(self.location_line(p));
         body
     }
@@ -34,17 +34,14 @@ impl SettingsWindow {
                     )
                 })
                 .unwrap_or_else(|| "Cache usage unavailable (not an empty cache).".into()),
-            p.muted_foreground,
+            p.ink_2,
         )
     }
     pub(super) fn limit_row(&self) -> AnyElement {
         row("Limit (GiB)", self.limit.clone())
     }
     pub(super) fn location_line(&self, p: theme::Palette) -> AnyElement {
-        text(
-            location_label(&self.environment.media_dir),
-            p.subtle_foreground,
-        )
+        text(location_label(&self.environment.media_dir), p.ink_3)
     }
 }
 

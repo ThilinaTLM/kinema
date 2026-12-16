@@ -17,7 +17,7 @@ use crate::{
     ui::primitives::alert::{Alert, AlertTone},
     ui::primitives::button::{Button, ButtonSize, ButtonVariant},
     ui::primitives::progress::Progress,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{self, ControlSize, space as s},
 };
 use gpui::{prelude::*, *};
@@ -107,15 +107,15 @@ impl PlaySession {
     fn step(&self, label: String, state: StepState, cx: &App) -> Div {
         let p = *theme::palette(cx);
         let (icon, ink, text) = match state {
-            StepState::Done => (IconName::CircleCheck, p.success, p.muted_foreground),
-            StepState::Now => (IconName::CircleDot, p.primary_text, p.foreground),
-            StepState::Later => (IconName::Circle, p.subtle_foreground, p.subtle_foreground),
+            StepState::Done => (IconName::CircleCheck, p.ok, p.ink_2),
+            StepState::Now => (IconName::CircleDot, p.accent_text, p.ink_1),
+            StepState::Later => (IconName::Circle, p.ink_3, p.ink_3),
         };
         div()
             .flex()
             .items_center()
             .gap(s::S8)
-            .text(TextSize::Sm)
+            .text(TextRole::BodySm)
             .weight(if state == StepState::Now {
                 Weight::Medium
             } else {

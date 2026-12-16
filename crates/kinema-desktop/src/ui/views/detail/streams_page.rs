@@ -4,7 +4,7 @@ use super::streams::stream_skeleton;
 use super::*;
 use crate::ui::blocks::MediaHero;
 use crate::ui::theme::layout::{detail as layout_detail, thresholds};
-use crate::ui::theme::typography::{TextSize, TypeExt, Weight};
+use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 use crate::{
     app::{AppAction, CredentialState},
     credentials::CredentialStore,
@@ -425,35 +425,35 @@ impl Detail {
             .pb(s::S8)
             .child(
                 div()
-                    .text(TextSize::Lg)
+                    .text(TextRole::Title)
                     .weight(Weight::Semibold)
-                    .text_color(p.foreground)
+                    .text_color(p.ink_1)
                     .child("Streams"),
             )
             .children(ranked_note.map(|note| {
                 div()
-                    .text(TextSize::Sm)
-                    .text_color(p.primary_text)
+                    .text(TextRole::BodySm)
+                    .text_color(p.accent_text)
                     .child(format!("Closest matches first · {note}"))
             }))
             .when(sources.is_some(), |el| {
                 el.child(
                     div()
-                        .text(TextSize::Sm)
-                        .text_color(p.subtle_foreground)
+                        .text(TextRole::BodySm)
+                        .text_color(p.ink_3)
                         .child(format!("{visible} of {total}")),
                 )
             })
             .children(
                 notes
                     .into_iter()
-                    .map(|note| div().text(TextSize::Sm).text_color(p.warning).child(note)),
+                    .map(|note| div().text(TextRole::BodySm).text_color(p.warn).child(note)),
             )
             .child(div().flex_1())
             .child(
                 div()
-                    .text(TextSize::Sm)
-                    .text_color(p.subtle_foreground)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_3)
                     .child(if has_accounts {
                         "Provider, quality, sort and account filter are remembered"
                     } else {
@@ -555,7 +555,7 @@ impl Detail {
             .track_focus(&self.page_focus)
             .size_full()
             .relative()
-            .bg(p.background)
+            .bg(p.canvas)
             .child(
                 div().size_full().flex().flex_col().child(hero).child(
                     div()
@@ -590,7 +590,7 @@ impl Detail {
     ) -> AnyElement {
         let p = self.tinted_palette(cx);
         let (poster_url, backdrop) = self.hero_art(title, cx);
-        let mut poster = div().size_full().bg(p.muted);
+        let mut poster = div().size_full().bg(p.surface_3);
         if let Some(image) = self.image(
             poster_url.as_deref(),
             ArtworkKind::Poster,
@@ -603,7 +603,7 @@ impl Detail {
             .eyebrow("Choose a stream")
             .backdrop(backdrop)
             .poster(poster)
-            .fade_into(p.background)
+            .fade_into(p.canvas)
             .min_height(Pixels::ZERO)
             .top_inset(theme::metrics(cx).toolbar_height())
             .frame(gutter(cx), geometry::PAGE_MAX_WIDTH)
@@ -622,9 +622,9 @@ impl Detail {
             if let Some(name) = episode.name.as_deref().filter(|n| !n.trim().is_empty()) {
                 hero = hero.meta(
                     div()
-                        .text(TextSize::Lg)
+                        .text(TextRole::Title)
                         .weight(Weight::Semibold)
-                        .text_color(p.foreground)
+                        .text_color(p.ink_1)
                         .child(name.to_owned()),
                 );
             }
@@ -694,7 +694,7 @@ impl Detail {
                     .w(size::HAIRLINE)
                     .h(s::S20)
                     .mx(s::S4)
-                    .bg(p.border),
+                    .bg(p.separator),
             )
             .secondary(
                 div()

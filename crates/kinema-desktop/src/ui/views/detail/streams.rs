@@ -12,7 +12,7 @@ use crate::ui::theme::layout::detail as layout_detail;
 use crate::ui::theme::layout::detail::{
     QUALITY_TILE_HEIGHT, QUALITY_TILE_WIDTH, STREAMS_DOCK_CLEARANCE, STREAMS_DOCK_SESSION_WIDTH,
 };
-use crate::ui::theme::typography::{TextSize, TypeExt, Weight};
+use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 use crate::{
     ui::blocks::HEALTHY_SEEDERS, ui::blocks::StreamRow, ui::blocks::ViewState,
     ui::blocks::quality_tile::QualityTile, ui::blocks::stat_tile::StatTile,
@@ -140,8 +140,8 @@ impl Detail {
                 div()
                     .px(s::S12)
                     .pt(s::S8)
-                    .text(TextSize::Sm)
-                    .text_color(p.subtle_foreground)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_3)
                     .child(format!(
                         "{} more streams hidden by the provider’s limit",
                         sources.omitted
@@ -350,9 +350,9 @@ impl Detail {
             .unwrap_or_else(|| self.saved_service(cx));
         if self.stream_page.accounts.len() < 2 {
             return div()
-                .text(TextSize::Sm)
+                .text(TextRole::BodySm)
                 .weight(Weight::Medium)
-                .text_color(p.muted_foreground)
+                .text_color(p.ink_2)
                 .child(service_name(current))
                 .into_any_element();
         }
@@ -412,9 +412,9 @@ impl Detail {
         if let (Some(point), None) = (saved, resume) {
             actions = actions.child(
                 div()
-                    .text(TextSize::Xs)
+                    .text(TextRole::Caption)
                     .weight(Weight::Semibold)
-                    .text_color(p.subtle_foreground)
+                    .text_color(p.ink_3)
                     .child(format!(
                         "Saved at {}. External players start from the beginning.",
                         point.timestamp()
@@ -437,14 +437,14 @@ impl Detail {
                 .pl(s::S12)
                 .pr(s::S4)
                 .py(s::S4)
-                .rounded(radius::LG)
-                .bg(p.card)
+                .rounded(radius::POSTER)
+                .bg(p.surface_2)
                 .flex()
                 .items_center()
                 .gap(s::S8)
-                .text(TextSize::Sm)
-                .text_color(p.muted_foreground)
-                .child(Icon::new(IconName::Info).color(p.subtle_foreground))
+                .text(TextRole::BodySm)
+                .text_color(p.ink_2)
+                .child(Icon::new(IconName::Info).color(p.ink_3))
                 .child(div().flex_1().child("Preparing another stream"))
                 .child(
                     Button::new("streams-other-cancel", "Cancel")
@@ -481,9 +481,9 @@ impl Detail {
                 .gap(s::S12)
                 .child(
                     div()
-                        .text(TextSize::Xs)
+                        .text(TextRole::Caption)
                         .weight(Weight::Semibold)
-                        .text_color(p.subtle_foreground)
+                        .text_color(p.ink_3)
                         .child("Play with"),
                 )
                 .child(self.service_choice(cx)),
@@ -492,9 +492,9 @@ impl Detail {
         if let Some(player) = player_label(self.coordinator.read(cx).settings.as_ref()) {
             footer = footer.child(
                 div()
-                    .text(TextSize::Xs)
+                    .text(TextRole::Caption)
                     .weight(Weight::Semibold)
-                    .text_color(p.subtle_foreground)
+                    .text_color(p.ink_3)
                     .child(format!("Opens in {player}")),
             );
         }
@@ -516,9 +516,9 @@ impl Detail {
         let badges = stream_badges(candidate);
         let section = |title: &'static str| {
             div()
-                .text(TextSize::Xs)
+                .text(TextRole::Caption)
                 .weight(Weight::Semibold)
-                .text_color(p.subtle_foreground)
+                .text_color(p.ink_3)
                 .child(title)
         };
 
@@ -549,16 +549,16 @@ impl Detail {
             .child(chips)
             .child(
                 div()
-                    .text(TextSize::Lg)
+                    .text(TextRole::Title)
                     .weight(Weight::Semibold)
-                    .text_color(p.foreground)
+                    .text_color(p.ink_1)
                     .clamp_lines(3)
                     .child(tags.release_name),
             )
             .child(
                 div()
-                    .text(TextSize::Sm)
-                    .text_color(p.subtle_foreground)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_3)
                     .child(origin.join(" \u{b7} ")),
             );
 
@@ -566,7 +566,7 @@ impl Detail {
         let healthy = candidate.seeders.is_some_and(|n| n >= HEALTHY_SEEDERS);
         let mut seeders = StatTile::new("Seeders", seeders);
         if healthy {
-            seeders = seeders.ink(p.success);
+            seeders = seeders.ink(p.ok);
         }
         let stats = div()
             .w_full()
@@ -608,8 +608,8 @@ impl Detail {
                         .items_center()
                         .justify_between()
                         .gap(s::S8)
-                        .text(TextSize::Base)
-                        .text_color(p.foreground)
+                        .text(TextRole::Body)
+                        .text_color(p.ink_1)
                         .child(service_name(*kind))
                         .child(mark),
                 );
@@ -617,9 +617,9 @@ impl Detail {
             details = details.child(
                 accounts.child(
                     div()
-                        .text(TextSize::Xs)
+                        .text(TextRole::Caption)
                         .weight(Weight::Semibold)
-                        .text_color(p.subtle_foreground)
+                        .text_color(p.ink_3)
                         .child("Account presence only. This is not a cache or readiness check."),
                 ),
             );
@@ -659,10 +659,10 @@ impl Detail {
                     div()
                         .px(s::S12 - s::S2)
                         .py(s::S8)
-                        .rounded(radius::MD)
-                        .bg(p.card)
-                        .text(TextSize::Sm)
-                        .text_color(p.muted_foreground)
+                        .rounded(radius::CONTROL)
+                        .bg(p.surface_2)
+                        .text(TextRole::BodySm)
+                        .text_color(p.ink_2)
                         .child(file.clone()),
                 );
             }
@@ -675,11 +675,11 @@ impl Detail {
             .flex_none()
             .flex()
             .flex_col()
-            .rounded(radius::XL)
-            .bg(p.surface)
+            .rounded(radius::POPOVER)
+            .bg(p.surface_1)
             .border(size::HAIRLINE)
-            .border_color(p.border)
-            .shadow(theme::elevation::sm(&p))
+            .border_color(p.separator)
+            .shadow(theme::lighting::lift_1(&p))
             .overflow_hidden()
             .child(details)
             .child(
@@ -689,7 +689,7 @@ impl Detail {
                     .pt(s::S16)
                     .pb(s::S20)
                     .border_t(size::HAIRLINE)
-                    .border_color(p.border)
+                    .border_color(p.separator)
                     .child(self.play_footer(cx)),
             )
     }
@@ -712,8 +712,8 @@ impl Detail {
             .child(
                 div()
                     .clamp_lines(1)
-                    .text(TextSize::Sm)
-                    .text_color(p.subtle_foreground)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_3)
                     .child(stream_summary(candidate, provider)),
             )
             .children(self.account_marks(&candidate.torrent.hash));
@@ -776,11 +776,11 @@ impl Detail {
             .flex()
             .items_center()
             .gap(s::S12 + s::S2)
-            .rounded(radius::XL)
-            .bg(p.popover)
+            .rounded(radius::POPOVER)
+            .bg(p.surface_3)
             .border(size::HAIRLINE)
-            .border_color(p.border)
-            .shadow(theme::elevation::xl(&p))
+            .border_color(p.separator)
+            .shadow(theme::lighting::lift_3(&p))
             .child(quality_tile(candidate))
             .child(
                 div()
@@ -795,9 +795,9 @@ impl Detail {
                         div()
                             .w_full()
                             .min_w_0()
-                            .text(TextSize::Base)
+                            .text(TextRole::Body)
                             .weight(Weight::Semibold)
-                            .text_color(p.foreground)
+                            .text_color(p.ink_1)
                             .clamp_lines(1)
                             .child(release),
                     )

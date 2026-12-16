@@ -10,7 +10,7 @@ use crate::{
     },
     ui::primitives::badge::{self, Badge},
     ui::primitives::menu::{ContextMenuExt, MenuItem},
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{self, Palette, radius, space as s},
 };
 use gpui::{prelude::*, *};
@@ -115,8 +115,7 @@ impl Render for PosterCard {
         let target = self.hovered || focused;
         let now = self.origin.elapsed().as_secs_f32() * 1000.;
         let reduced = cx.reduce_motion() || motion::reduced(cx);
-        self.hover
-            .set_target(now, target, focused && !self.hovered, reduced);
+        self.hover.set_target(now, target, reduced);
         let hover = self.hover.values(now);
         if !self.hover.settled(now) {
             // Frame-driven so a reversal mid-flight continues from the current value.
@@ -130,29 +129,25 @@ impl Render for PosterCard {
             .justify_center()
             .items_center()
             .p(s::S12)
-            .rounded(radius::LG)
-            .bg(p.muted)
+            .rounded(radius::POSTER)
+            .bg(p.surface_3)
             .when(self.image.is_none(), |el| {
                 el.child(
                     div()
-                        .text(TextSize::Lg)
+                        .text(TextRole::Title)
                         .weight(Weight::Semibold)
                         .text_center()
                         .clamp_lines(3)
                         .child(self.title.clone()),
                 )
                 .when(!self.year.is_empty(), |el| {
-                    el.child(
-                        div()
-                            .text_color(p.subtle_foreground)
-                            .child(self.year.clone()),
-                    )
+                    el.child(div().text_color(p.ink_3).child(self.year.clone()))
                 })
             });
         let artwork = self.image.as_ref().map(|image| {
             let image = img(image.clone())
                 .object_fit(ObjectFit::Cover)
-                .rounded(radius::LG)
+                .rounded(radius::POSTER)
                 .size_full();
             // `img` measures to its natural size even when absolutely positioned,
             // so pin it with a fixed-bounds wrapper instead of insets on the image.
@@ -207,14 +202,14 @@ impl Render for PosterCard {
             .px(s::S12)
             .pb(s::S12)
             .pt(s::S32)
-            .rounded_b(radius::LG)
-            .text_color(dark.foreground)
+            .rounded_b(radius::POSTER)
+            .text_color(dark.ink_1)
             .child(
                 // Scrim fades on its own so the text rows can rise independently.
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded_b(radius::LG)
+                    .rounded_b(radius::POSTER)
                     .opacity(hover.scrim)
                     .bg(linear_gradient(
                         180.,
@@ -224,7 +219,7 @@ impl Render for PosterCard {
             )
             .child(row(
                 div()
-                    .text(TextSize::Lg)
+                    .text(TextRole::Title)
                     .weight(Weight::Semibold)
                     .clamp_lines(2)
                     .child(self.title.clone()),
@@ -233,8 +228,8 @@ impl Render for PosterCard {
             .when(!meta.is_empty(), |el| {
                 el.child(row(
                     div()
-                        .text(TextSize::Sm)
-                        .text_color(dark.muted_foreground)
+                        .text(TextRole::BodySm)
+                        .text_color(dark.ink_2)
                         .child(meta),
                     r_meta,
                 ))
@@ -242,8 +237,8 @@ impl Render for PosterCard {
             .when(!self.genres.is_empty(), |el| {
                 el.child(row(
                     div()
-                        .text(TextSize::Sm)
-                        .text_color(dark.muted_foreground)
+                        .text(TextRole::BodySm)
+                        .text_color(dark.ink_2)
                         .child(self.genres.clone()),
                     r_genres,
                 ))
@@ -251,27 +246,27 @@ impl Render for PosterCard {
             .when(w >= 172. && !self.synopsis.is_empty(), |el| {
                 el.child(row(
                     div()
-                        .text(TextSize::Base)
+                        .text(TextRole::Body)
                         .clamp_lines(2)
                         .overflow_hidden()
                         .child(self.synopsis.clone()),
                     r_synopsis,
                 ))
             });
-        let shadow = theme::elevation::md(&p);
+        let shadow = theme::lighting::lift_2(&p);
         let panel_visible = hover.scrim > 0. || hover.rows.iter().any(|v| *v > 0.);
+        // Posters never move on hover: the light (shadow) rises instead.
         let style_lift = |el: Div, value: f32| {
-            el.top(-hv::LIFT * value)
-                .shadow(crate::ui::blocks::media_card::lift_shadow(
-                    shadow.clone(),
-                    value,
-                ))
+            el.shadow(crate::ui::blocks::media_card::lift_shadow(
+                shadow.clone(),
+                value,
+            ))
         };
         let this = cx.entity();
         let lift = div()
             .size_full()
             .relative()
-            .rounded(radius::LG)
+            .rounded(radius::POSTER)
             .child(placeholder)
             .children(artwork)
             .when(panel_visible, |el| el.child(panel))
@@ -322,14 +317,14 @@ impl Render for PosterCard {
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(radius::LG)
+                    .rounded(radius::POSTER)
                     .border(theme::size::HAIRLINE)
                     .border_color(p.poster_edge),
             )
             .when(focus_visible(&self.focus, window), |el| {
-                el.child(focus_ring(&p, &theme::metrics(cx), radius::LG))
+                el.child(focus_ring(&p, &theme::metrics(cx), radius::POSTER))
             });
-        let lift = style_lift(lift, hover.lift);
+        let lift = style_lift(lift, hover.light);
         let card = div()
             .id(("poster", self.index))
             .track_focus(&focus)

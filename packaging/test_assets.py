@@ -210,9 +210,12 @@ class LampAssetTests(unittest.TestCase):
         self.assertIn("MIT License", (icons / "LICENSE-phosphor.txt").read_text())
         # Every IconName has a Lamp glyph and style.
         source = (ROOT / "crates/kinema-desktop/src/ui/primitives/icon.rs").read_text()
-        listed = re.search(r"const ALL: &'static \[IconName\] = &\[(.*?)\];", source, re.S)
-        variants = set(re.findall(r"IconName::(\w+)", listed.group(1)))
-        self.assertEqual(variants, set(generator.ICON_NAMES))
+        listed = re.search(r"icon_names! \{(.*?)\n\}", source, re.S)
+        entries = re.findall(r"(\w+) => \"([\w-]+)\"(?:, (\w+))?;", listed.group(1))
+        self.assertEqual({v for v, _, _ in entries}, set(generator.ICON_NAMES))
+        for variant, glyph, style in entries:
+            expected = (glyph, "fill" if style == "Fill" else "regular")
+            self.assertEqual(generator.ICON_NAMES[variant], expected, variant)
         for glyph, style in generator.ICON_NAMES.values():
             self.assertTrue((icons / f"{glyph}.{style}.svg").is_file())
 

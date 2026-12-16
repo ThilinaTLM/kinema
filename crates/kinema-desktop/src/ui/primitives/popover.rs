@@ -5,7 +5,7 @@
 //! move focus into it; Esc or an outside press closes it and returns focus to
 //! the trigger. The panel is a `Dialog` carrying the same name. It is
 //! nonmodal, so Tab may leave it. The trigger is a [`Pressable`]: its focus
-//! ring sits inside the trigger edge (`radius::LG`, the header chip radius),
+//! ring sits inside the trigger edge (`radius::POSTER`, the header chip radius),
 //! over the face, and never shifts layout. Faces draw their own hover fill.
 //!
 //! Presentation: anchored below the trigger, or a bottom sheet (with a Tab
@@ -216,7 +216,7 @@ impl RenderOnce for Popover {
                 .focus_handle(state.read(cx).trigger.clone())
                 .expanded(open)
                 .when_some(self.label, |el, label| el.name(label))
-                .rounded(radius::LG)
+                .rounded(radius::POSTER)
                 .on_click(move |_, window, cx| {
                     click_state.update(cx, |this, cx| {
                         if this.is_open(cx) {
@@ -250,7 +250,7 @@ impl RenderOnce for Popover {
                 .when(anchored, |el| {
                     el.max_w(max.width).max_h(max.height.max(m.row))
                 })
-                .text_color(p.foreground)
+                .text_color(p.ink_1)
                 .overflow_y_scroll()
                 .p(space::S12)
                 .on_mouse_down_out(move |_, window, cx| {

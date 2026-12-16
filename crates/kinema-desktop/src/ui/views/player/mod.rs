@@ -88,7 +88,7 @@ use crate::{
     ui::primitives::button::{Button, ButtonVariant},
     ui::primitives::icon::{Icon, IconName},
     ui::primitives::menu::{Menu, MenuItem},
-    ui::theme::typography::{self, TextSize, TypeExt, Weight},
+    ui::theme::typography::{self, TextRole, TypeExt, Weight},
     ui::theme::{Palette, metrics, radius, size, space as s},
 };
 use controls::{

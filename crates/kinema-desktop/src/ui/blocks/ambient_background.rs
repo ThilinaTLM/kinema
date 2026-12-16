@@ -29,8 +29,8 @@ impl ParentElement for AmbientBackground {
 }
 fn wash_colors(palette: Option<ArtworkPalette>, mode: Mode) -> [Rgba; 2] {
     let (base, opacity) = match mode {
-        Mode::Dark => (Palette::dark().background, opacity::AMBIENT_DARK),
-        Mode::Light => (Palette::light().background, opacity::AMBIENT_LIGHT),
+        Mode::Dark => (Palette::dark().canvas, opacity::AMBIENT_DARK),
+        Mode::Light => (Palette::light().canvas, opacity::AMBIENT_LIGHT),
     };
     let base: Rgba = base.into();
     let Some(palette) = palette else {

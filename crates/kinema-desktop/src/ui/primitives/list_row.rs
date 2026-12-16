@@ -13,7 +13,7 @@ use gpui::{prelude::*, *};
 use crate::{
     ui::motion::interaction::StateFill,
     ui::primitives::pressable::{ClickHandler, Pressable},
-    ui::theme::typography::{TextSize, TypeExt},
+    ui::theme::typography::{TextRole, TypeExt},
     ui::theme::{metrics, palette, radius, space},
 };
 
@@ -100,8 +100,8 @@ impl RenderOnce for ListRow {
                     .top(space::S8)
                     .bottom(space::S8)
                     .w(space::S2)
-                    .rounded(radius::FULL)
-                    .bg(p.primary)
+                    .rounded(radius::PILL)
+                    .bg(p.accent)
                     .into_any_element(),
             );
         }
@@ -116,16 +116,16 @@ impl RenderOnce for ListRow {
                 .flex_col()
                 .child(
                     div()
-                        .text(TextSize::Base)
-                        .text_color(p.foreground)
+                        .text(TextRole::Body)
+                        .text_color(p.ink_1)
                         .truncate()
                         .child(self.title.clone()),
                 )
                 .when_some(self.subtitle, |el, subtitle| {
                     el.child(
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.muted_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_2)
                             .when(lines <= 1, |el| el.truncate())
                             .when(lines > 1, |el| el.clamp_lines(lines))
                             .child(subtitle),
@@ -169,5 +169,5 @@ fn row_style<E: Styled>(el: E, min_height: Pixels) -> E {
         .items_center()
         .gap(space::S12)
         .px(space::S8)
-        .rounded(radius::MD)
+        .rounded(radius::CONTROL)
 }

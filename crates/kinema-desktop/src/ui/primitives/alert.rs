@@ -9,7 +9,7 @@ use crate::{
     ui::primitives::Icon,
     ui::primitives::IconName,
     ui::primitives::button::Button,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{opacity, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
@@ -62,7 +62,7 @@ fn tint(kind: AlertTone, ink: Hsla, surface: Hsla, subtle: Hsla) -> (Hsla, Hsla)
     match kind {
         AlertTone::Info | AlertTone::Empty => (surface, subtle),
         _ => (
-            surface.blend(ink.opacity(opacity::BADGE_WASH)),
+            surface.blend(ink.opacity(opacity::STATUS_WASH)),
             ink.opacity(opacity::ALERT_EDGE),
         ),
     }
@@ -72,13 +72,13 @@ impl RenderOnce for Alert {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
         let (icon, ink) = match self.kind {
-            AlertTone::Info => (IconName::Info, p.muted_foreground),
-            AlertTone::Success => (IconName::Check, p.success),
-            AlertTone::Warning => (IconName::Warning, p.warning),
-            AlertTone::Error => (IconName::Error, p.destructive),
-            AlertTone::Empty => (IconName::Search, p.subtle_foreground),
+            AlertTone::Info => (IconName::Info, p.ink_2),
+            AlertTone::Success => (IconName::Check, p.ok),
+            AlertTone::Warning => (IconName::Warning, p.warn),
+            AlertTone::Error => (IconName::Error, p.err),
+            AlertTone::Empty => (IconName::Search, p.ink_3),
         };
-        let (fill, edge) = tint(self.kind, ink, p.surface, p.border);
+        let (fill, edge) = tint(self.kind, ink, p.surface_1, p.separator);
         let name: SharedString = match &self.body {
             Some(body) => format!("{}. {body}", self.title).into(),
             None => self.title.clone(),
@@ -95,7 +95,7 @@ impl RenderOnce for Alert {
             .aria_label(name)
             .flex()
             .items_center()
-            .rounded(radius::MD)
+            .rounded(radius::CONTROL)
             .gap(space::S12)
             .px(space::S12)
             .py(space::S12)
@@ -112,18 +112,13 @@ impl RenderOnce for Alert {
                     .flex_col()
                     .child(
                         div()
-                            .text(TextSize::Base)
+                            .text(TextRole::Body)
                             .weight(Weight::Semibold)
-                            .text_color(p.foreground)
+                            .text_color(p.ink_1)
                             .child(self.title),
                     )
                     .when_some(self.body, |el, body| {
-                        el.child(
-                            div()
-                                .text(TextSize::Sm)
-                                .text_color(p.muted_foreground)
-                                .child(body),
-                        )
+                        el.child(div().text(TextRole::BodySm).text_color(p.ink_2).child(body))
                     }),
             )
             .when_some(self.action, |el, action| el.child(action))
@@ -140,13 +135,13 @@ mod tests {
         let p = Palette::dark();
         for kind in [AlertTone::Info, AlertTone::Empty] {
             assert_eq!(
-                tint(kind, p.success, p.surface, p.border),
-                (p.surface, p.border)
+                tint(kind, p.ok, p.surface_1, p.separator),
+                (p.surface_1, p.separator)
             );
         }
         for kind in [AlertTone::Success, AlertTone::Warning, AlertTone::Error] {
-            let (fill, edge) = tint(kind, p.destructive, p.surface, p.border);
-            assert_ne!(fill, p.surface);
+            let (fill, edge) = tint(kind, p.err, p.surface_1, p.separator);
+            assert_ne!(fill, p.surface_1);
             assert!(edge.a < 0.5);
         }
     }

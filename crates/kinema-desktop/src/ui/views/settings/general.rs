@@ -10,7 +10,7 @@ impl SettingsWindow {
         weak: WeakEntity<Self>,
         cx: &Context<Self>,
     ) -> Div {
-        body = body.child(text("Startup collection: Movies · provider order", p.foreground)).child(text("Search stays within the selected kind (Movies or Series). Provider collections are not configurable in this scaffold.", p.muted_foreground));
+        body = body.child(text("Startup collection: Movies · provider order", p.ink_1)).child(text("Search stays within the selected kind (Movies or Series). Provider collections are not configurable in this scaffold.", p.ink_2));
         let coordinator = self.coordinator.downgrade();
         body = body.child(
             div()
@@ -18,7 +18,7 @@ impl SettingsWindow {
                 .flex_col()
                 .gap(s::S8)
                 .border_t(size::HAIRLINE)
-                .border_color(p.border)
+                .border_color(p.separator)
                 .pt(s::S16)
                 .child(
                     div().child(
@@ -31,7 +31,7 @@ impl SettingsWindow {
                 )
                 .child(text(
                     "Shows the welcome steps for metadata, debrid, playback and storage in the main window.",
-                    p.subtle_foreground,
+                    p.ink_3,
                 )),
         );
         body.child(self.library_data_block(p, weak, cx))
@@ -51,18 +51,18 @@ impl SettingsWindow {
             .flex_col()
             .gap(s::S8)
             .border_t(size::HAIRLINE)
-            .border_color(p.border)
+            .border_color(p.separator)
             .pt(s::S16)
             .child(
                 div()
-                    .text(TextSize::Sm)
+                    .text(TextRole::BodySm)
                     .weight(Weight::Medium)
-                    .text_color(p.muted_foreground)
+                    .text_color(p.ink_2)
                     .child("Library data"),
             )
             .child(text(
                 "Save your Library, watched state and resume points to a JSON file. Titles are identified by IMDb or TMDB IDs; credentials, links and file locations are never included.",
-                p.subtle_foreground,
+                p.ink_3,
             ))
             .child(
                 div().child(
@@ -76,9 +76,9 @@ impl SettingsWindow {
                 ),
             );
         block = match status {
-            Some(ExportStatus::Running) => block.child(text("Exporting…", p.muted_foreground)),
-            Some(ExportStatus::Done(message)) => block.child(text(message, p.muted_foreground)),
-            Some(ExportStatus::Failed(message)) => block.child(text(message, p.destructive)),
+            Some(ExportStatus::Running) => block.child(text("Exporting…", p.ink_2)),
+            Some(ExportStatus::Done(message)) => block.child(text(message, p.ink_2)),
+            Some(ExportStatus::Failed(message)) => block.child(text(message, p.err)),
             None => block,
         };
         block

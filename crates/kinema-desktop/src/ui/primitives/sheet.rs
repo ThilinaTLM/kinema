@@ -8,8 +8,8 @@
 //! not told the background is inert. Focus rings come from the controls inside.
 use crate::{
     ui::motion::{AnimateExt, Presence, transition::SHEET},
-    ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{elevation, palette, radius, size, space},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
+    ui::theme::{lighting, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 use std::rc::Rc;
@@ -97,26 +97,26 @@ impl RenderOnce for Sheet {
             .relative()
             .w(size::SHEET_WIDTH)
             .max_w_full()
-            .bg(p.popover)
-            .rounded(radius::XL)
+            .bg(p.surface_3)
+            .rounded(radius::SHEET)
             .border(size::HAIRLINE)
-            .border_color(p.border)
-            .shadow(elevation::xl(&p))
+            .border_color(p.separator)
+            .shadow(lighting::lift_3(&p))
             .p(space::S24)
             .flex()
             .flex_col()
             .gap(space::S16)
             .child(
                 div()
-                    .text(TextSize::Xl)
+                    .text(TextRole::Headline)
                     .weight(Weight::Semibold)
-                    .text_color(p.foreground)
+                    .text_color(p.ink_1)
                     .child(self.title.clone()),
             )
             .child(
                 div()
-                    .text(TextSize::Base)
-                    .text_color(p.foreground)
+                    .text(TextRole::Body)
+                    .text_color(p.ink_1)
                     .flex()
                     .flex_col()
                     .gap(space::S12)
@@ -137,7 +137,7 @@ impl RenderOnce for Sheet {
                     .size(Pixels::ZERO),
             );
         let presence = state.read(cx).presence.clone();
-        let scrim = div().absolute().inset_0().bg(p.overlay);
+        let scrim = div().absolute().inset_0().bg(p.backdrop);
         // The owner removes the sheet to dismiss it, so only the enter plays.
         let (panel, scrim) = (
             presence.read(cx).animate(panel, "sheet-open", cx),

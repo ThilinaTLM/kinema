@@ -19,7 +19,7 @@ use crate::{
     ui::primitives::menu::MenuItem,
     ui::primitives::toast::ToastSpec,
     ui::primitives::{GridSpec, grid_columns},
-    ui::theme::typography::{TextSize, TypeExt},
+    ui::theme::typography::{TextRole, TypeExt},
     ui::theme::{self, Mode, opacity, theme},
 };
 use gpui::{prelude::*, *};
@@ -275,8 +275,8 @@ impl Browse {
             .absolute()
             .inset_0()
             .overflow_hidden()
-            .bg(p.background)
-            .child(glow(135., p.primary, amber, 0.62))
+            .bg(p.canvas)
+            .child(glow(135., p.accent, amber, 0.62))
             .child(glow(315., p.brand_wash, violet, 0.62))
     }
     #[cfg(all(test, feature = "ui-probe-test"))]
@@ -980,8 +980,8 @@ impl Browse {
                             .into_any_element()
                     } else {
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.muted_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_2)
                             .child(format!("No {noun} match “{query}”."))
                             .into_any_element()
                     }
@@ -1411,9 +1411,9 @@ impl Render for Browse {
             .relative()
             .flex()
             .flex_col()
-            .bg(p.background)
-            .text_color(p.foreground)
-            .text(TextSize::Base)
+            .bg(p.canvas)
+            .text_color(p.ink_1)
+            .text(TextRole::Body)
             .child(self.brand_wash(cx))
             .child(self.wheel.probe(&self.scroll.0.borrow().base_handle))
             .child(self.search_wheel.probe(&self.search_scroll))

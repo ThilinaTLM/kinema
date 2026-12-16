@@ -54,7 +54,7 @@ pub fn face(status: ToggleStatus, subject: &str) -> LibraryFace {
         ToggleStatus::Known { on, pending } => LibraryFace {
             label: if on { "In Library" } else { "Add to Library" },
             icon: if on {
-                IconName::BookmarkFilled
+                IconName::Bookmark
             } else {
                 IconName::Plus
             },
@@ -181,7 +181,7 @@ mod tests {
         );
         assert_eq!(
             (on.label, on.icon, on.on),
-            ("In Library", IconName::BookmarkFilled, true)
+            ("In Library", IconName::Bookmark, true)
         );
         assert_eq!(on.tooltip, "Remove from Library");
         assert_eq!(on.toggled, Some(true));

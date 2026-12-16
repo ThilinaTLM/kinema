@@ -403,21 +403,16 @@ impl PlayerWindow {
                         .items_center()
                         .justify_center()
                         .gap(s::S8)
-                        .rounded(radius::LG)
+                        .rounded(radius::POSTER)
                         .border(metrics(cx).focus_ring)
-                        .border_color(if subtitles { p.primary } else { p.warning })
+                        .border_color(if subtitles { p.accent } else { p.warn })
                         .child(
                             div()
-                                .text(TextSize::Xl)
+                                .text(TextRole::Headline)
                                 .weight(Weight::Semibold)
                                 .child(title),
                         )
-                        .child(
-                            div()
-                                .text(TextSize::Base)
-                                .text_color(p.muted_foreground)
-                                .child(detail),
-                        ),
+                        .child(div().text(TextRole::Body).text_color(p.ink_2).child(detail)),
                 )
                 .into_any_element(),
         )

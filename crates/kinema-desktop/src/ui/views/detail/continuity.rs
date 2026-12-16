@@ -11,7 +11,7 @@ use super::progress::intent_for;
 use super::*;
 use crate::controllers::coordinator::{CoordinatorEvent, DirectPlay, PickerSpec};
 use crate::ui::primitives::progress::Progress;
-use crate::ui::theme::typography::{TextSize, TypeExt, Weight};
+use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 use kinema_core::episode_continuity::{Similarity, preselected_count, rank_order};
 
 /// A request to play an episode directly, from asking until its play session
@@ -467,15 +467,15 @@ impl Detail {
             .flex()
             .items_center()
             .gap(s::S8)
-            .child(Icon::new(IconName::Play).color(p.primary_text))
+            .child(Icon::new(IconName::Play).color(p.accent_text))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text(TextSize::Base)
+                    .text(TextRole::Body)
                     .weight(Weight::Semibold)
-                    .text_color(p.foreground)
+                    .text_color(p.ink_1)
                     .child(format!("{verb} {heading}")),
             )
             .child(choose);
@@ -495,8 +495,8 @@ impl Detail {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text(TextSize::Sm)
-                                .text_color(p.muted_foreground)
+                                .text(TextRole::BodySm)
+                                .text_color(p.ink_2)
                                 .child(
                                     "Finding a stream \u{2014} using the release you watched last.",
                                 ),
@@ -520,11 +520,11 @@ impl Detail {
                 .flex()
                 .flex_col()
                 .gap(s::S12)
-                .rounded(radius::LG)
-                .bg(p.card)
+                .rounded(radius::POSTER)
+                .bg(p.surface_2)
                 .border(size::HAIRLINE)
-                .border_color(p.border)
-                .shadow(theme::elevation::sm(&p))
+                .border_color(p.separator)
+                .shadow(theme::lighting::lift_1(&p))
                 .child(header)
                 .child(body)
                 .into_any_element(),

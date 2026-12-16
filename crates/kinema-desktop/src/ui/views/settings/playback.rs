@@ -122,18 +122,15 @@ impl SettingsWindow {
     ) -> Div {
         body = body.child(self.player_row(weak.clone())).child(text(
             "Player changes apply to new sessions; replay keeps its original player.",
-            p.subtle_foreground,
+            p.ink_3,
         ));
         if matches!(self.settings.player, PlayerChoice::Custom(_)) {
             body = body.child(text(
                 "Using the custom player path below. Select a player above to replace it.",
-                p.muted_foreground,
+                p.ink_2,
             ));
         }
-        body = body.child(text(
-            player_preview(&self.settings.player),
-            p.muted_foreground,
-        ));
+        body = body.child(text(player_preview(&self.settings.player), p.ink_2));
         if self.settings.player == PlayerChoice::Embedded {
             body = body.child(self.libmpv_status(p, weak.clone()));
         }
@@ -172,21 +169,12 @@ impl SettingsWindow {
             );
             let mut detail = div().flex().flex_col().gap(s::S2).child(
                 div()
-                    .text(TextSize::Sm)
-                    .text_color(if found.is_some() {
-                        p.foreground
-                    } else {
-                        p.muted_foreground
-                    })
+                    .text(TextRole::BodySm)
+                    .text_color(if found.is_some() { p.ink_1 } else { p.ink_2 })
                     .child(discovery_line(&self.players, player)),
             );
             if let Some(note) = discovery_note(&self.settings.player, player, found.as_ref()) {
-                detail = detail.child(
-                    div()
-                        .text(TextSize::Sm)
-                        .text_color(p.subtle_foreground)
-                        .child(note),
-                );
+                detail = detail.child(div().text(TextRole::BodySm).text_color(p.ink_3).child(note));
             }
             let weak = weak.clone();
             let path = found.as_ref().map(|found| found.path.clone());
@@ -215,7 +203,7 @@ impl SettingsWindow {
                  the Windows App Paths registry, then standard install locations). Use this \
                  path pins the found executable as the custom player. Custom paths must be \
                  absolute; nothing is run until playback starts.",
-                p.subtle_foreground,
+                p.ink_3,
             ))
             .into_any_element()
     }
@@ -239,9 +227,9 @@ impl SettingsWindow {
     /// Whether libmpv loads, and what is missing when it does not, with **Check again**.
     pub(super) fn libmpv_status(&self, p: theme::Palette, weak: WeakEntity<Self>) -> AnyElement {
         let (message, ink) = match &self.environment.libmpv {
-            Check::Checking => (libmpv_label(None), p.muted_foreground),
-            Check::Done(Ok(())) => (libmpv_label(Some(Ok(()))), p.success),
-            Check::Done(Err(failure)) => (libmpv_label(Some(Err(*failure))), p.destructive),
+            Check::Checking => (libmpv_label(None), p.ink_2),
+            Check::Done(Ok(())) => (libmpv_label(Some(Ok(()))), p.ok),
+            Check::Done(Err(failure)) => (libmpv_label(Some(Err(*failure))), p.err),
         };
         div()
             .flex()

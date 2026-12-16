@@ -17,8 +17,8 @@ use crate::{
     ui::primitives::Icon,
     ui::primitives::IconName,
     ui::primitives::Pressable,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{ControlSize, elevation, metrics, opacity, palette, radius, size, space},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
+    ui::theme::{ControlSize, lighting, metrics, opacity, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 use std::rc::Rc;
@@ -111,20 +111,26 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
         let keyboard_handler = self.on_change.clone();
         let icons = self.icons;
         let counts = self.counts;
-        let muted = p.subtle_foreground;
+        let muted = p.ink_3;
         let in_toolbar = self.toolbar;
         let group_label = self.label.clone();
         let count = self.options.len();
         let (track, track_edge, height, outer, inner) = if in_toolbar {
             let (fill, _, edge) = p.glass();
-            (fill, edge, m.toolbar_control(), radius::LG, radius::MD)
+            (
+                fill,
+                edge,
+                m.toolbar_control(),
+                radius::POSTER,
+                radius::CONTROL,
+            )
         } else {
             (
-                p.secondary,
-                p.border,
+                p.surface_3,
+                p.separator,
                 m.control(ControlSize::Sm),
-                radius::MD,
-                radius::SM,
+                radius::CONTROL,
+                radius::CHIP,
             )
         };
         let content = move |index: usize, label: SharedString, ink: Hsla| {
@@ -140,7 +146,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                 .child(label)
                 .children(counts.get(index).copied().flatten().map(|count| {
                     // Counts read as secondary: muted at rest, softened accent when active.
-                    let ink = if ink == p.primary_text {
+                    let ink = if ink == p.accent_text {
                         ink.opacity(opacity::INK_SOFT)
                     } else {
                         muted
@@ -180,9 +186,9 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                     .map(|(index, (value, label))| {
                         let active = value == self.selected;
                         let handler = self.on_change.clone();
-                        let inactive_ink = p.muted_foreground;
-                        let active_ink = p.primary_text;
-                        let pill = p.card;
+                        let inactive_ink = p.ink_2;
+                        let active_ink = p.accent_text;
+                        let pill = p.surface_2;
                         let face = div()
                             .absolute()
                             .size_full()
@@ -191,17 +197,13 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                             .items_center()
                             .justify_center()
                             .rounded(inner)
-                            .text(TextSize::Sm)
+                            .text(TextRole::BodySm)
                             .weight(Weight::Medium)
-                            .when(active, |el| el.shadow(elevation::sm(&p)))
+                            .when(active, |el| el.shadow(lighting::lift_1(&p)))
                             .child(content(
                                 index,
                                 label.clone(),
-                                if active {
-                                    p.primary_text
-                                } else {
-                                    p.muted_foreground
-                                },
+                                if active { p.accent_text } else { p.ink_2 },
                             ));
                         // Selected state is a raised pill that cross-fades, not an underline.
                         let face = state_spring(
@@ -222,7 +224,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                             .fill(if active {
                                 StateFill::fixed(transparent_black())
                             } else {
-                                StateFill::hover(transparent_black(), p.accent)
+                                StateFill::hover(transparent_black(), p.surface_4)
                             })
                             .h_full()
                             .min_w(space::S32)
@@ -232,15 +234,11 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                             .items_center()
                             .justify_center()
                             .rounded(inner)
-                            .text(TextSize::Sm)
+                            .text(TextRole::BodySm)
                             .weight(Weight::Medium)
                             .aria_position_in_set(index + 1)
                             .aria_size_of_set(count)
-                            .child(div().invisible().child(content(
-                                index,
-                                label,
-                                p.muted_foreground,
-                            )))
+                            .child(div().invisible().child(content(index, label, p.ink_2)))
                             .child(face)
                             .on_click(move |_, window, cx| {
                                 if let Some(handler) = &handler {

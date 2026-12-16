@@ -48,11 +48,7 @@ impl PlayerWindow {
         let fraction = volume_fraction(volume);
         let unity = volume_fraction(100.);
         let amplified = volume > 100.5 && !self.state.muted;
-        let fill = if self.state.muted {
-            p.subtle_foreground
-        } else {
-            p.primary
-        };
+        let fill = if self.state.muted { p.ink_3 } else { p.accent };
         let slider = div()
             .id("player-volume").occlude()
             .aria_label(format!(
@@ -67,29 +63,29 @@ impl PlayerWindow {
             .h(rail)
             .flex()
             .justify_center()
-            .rounded(radius::MD)
+            .rounded(radius::CONTROL)
             .cursor(if enabled {
                 CursorStyle::PointingHand
             } else {
                 CursorStyle::Arrow
             })
             .when(interaction::focus_visible(&self.controls[VOLUME], window), |el| {
-                el.child(interaction::focus_ring(&p, &m, radius::MD))
+                el.child(interaction::focus_ring(&p, &m, radius::CONTROL))
             })
             .child(
                 div()
                     .relative()
                     .h_full()
                     .w(VOLUME_TRACK)
-                    .rounded(radius::FULL)
-                    .bg(p.input.opacity(opacity::TRACK))
+                    .rounded(radius::PILL)
+                    .bg(p.ink_4.opacity(opacity::TRACK))
                     .child(
                         div()
                             .absolute()
                             .bottom_0()
                             .w_full()
                             .h(relative(fraction))
-                            .rounded(radius::FULL)
+                            .rounded(radius::PILL)
                             .bg(fill),
                     )
                     // 100% detent: above it mpv amplifies (softvol).
@@ -101,8 +97,8 @@ impl PlayerWindow {
                             .w(VOLUME_TRACK + s::S8)
                             .h(s::S2)
                             .mt(-s::S2 / 2.)
-                            .rounded(radius::FULL)
-                            .bg(p.foreground.opacity(opacity::INK_THUMB)),
+                            .rounded(radius::PILL)
+                            .bg(p.ink_1.opacity(opacity::INK_THUMB)),
                     )
                     .child(
                         div()
@@ -111,8 +107,8 @@ impl PlayerWindow {
                             .mt(-VOLUME_THUMB / 2.)
                             .ml((VOLUME_TRACK - VOLUME_THUMB) / 2.)
                             .size(VOLUME_THUMB)
-                            .rounded(radius::FULL)
-                            .bg(p.foreground)
+                            .rounded(radius::PILL)
+                            .bg(p.ink_1)
                             .shadow_sm(),
                     ),
             )
@@ -151,10 +147,10 @@ impl PlayerWindow {
             .px(s::S6)
             .pt(s::S12)
             .pb(s::S6)
-            .rounded(radius::XL)
+            .rounded(radius::POPOVER)
             .bg(p.scrim)
             .border_1()
-            .border_color(p.border)
+            .border_color(p.separator)
             .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
                 view.dock_hover = *hovered;
                 view.activity(cx);
@@ -164,14 +160,10 @@ impl PlayerWindow {
                     .min_w(s::S32)
                     .whitespace_nowrap()
                     .text_center()
-                    .text(TextSize::Sm)
+                    .text(TextRole::BodySm)
                     .weight(Weight::Medium)
                     .font_features(FontFeatures(vec![("tnum".into(), 1)].into()))
-                    .text_color(if amplified {
-                        p.primary_text
-                    } else {
-                        p.muted_foreground
-                    })
+                    .text_color(if amplified { p.accent_text } else { p.ink_2 })
                     .child(format!("{volume:.0}%")),
             )
             .child(slider)

@@ -6,7 +6,7 @@
 //! accent remains scarce.
 use crate::ui::theme::layout::detail::{QUALITY_TILE_HEIGHT, QUALITY_TILE_WIDTH};
 use crate::{
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{palette, radius},
 };
 use gpui::{prelude::*, *};
@@ -43,9 +43,9 @@ impl RenderOnce for QualityTile {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
         let (fill, ink) = if self.emphasized {
-            (p.selection, p.primary_text)
+            (p.accent_wash, p.accent_text)
         } else {
-            (p.secondary, p.foreground)
+            (p.surface_3, p.ink_1)
         };
         div()
             .w(QUALITY_TILE_WIDTH)
@@ -55,11 +55,11 @@ impl RenderOnce for QualityTile {
             .flex_col()
             .items_center()
             .justify_center()
-            .rounded(radius::MD)
+            .rounded(radius::CONTROL)
             .bg(fill)
             .child(
                 div()
-                    .text(TextSize::Sm)
+                    .text(TextRole::BodySm)
                     .weight(Weight::Medium)
                     .weight(Weight::Bold)
                     .text_color(ink)
@@ -67,9 +67,9 @@ impl RenderOnce for QualityTile {
             )
             .children(self.dynamic_range.map(|range| {
                 div()
-                    .text(TextSize::Xs)
+                    .text(TextRole::Caption)
                     .weight(Weight::Semibold)
-                    .text_color(p.muted_foreground)
+                    .text_color(p.ink_2)
                     .child(range.to_uppercase())
             }))
     }

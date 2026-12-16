@@ -14,8 +14,8 @@ use gpui::{prelude::*, *};
 
 use crate::{
     ui::primitives::Icon,
-    ui::primitives::IconName,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::primitives::{IconName, IconStyle},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{Palette, metrics, opacity, palette, radius, space},
 };
 
@@ -41,18 +41,18 @@ pub fn format_rating(score: Option<f32>) -> Option<String> {
 /// `(fill, ink)` over artwork: the tone's dark-palette ink on the dark chip.
 fn over_art_colors(tone: BadgeTone, strong: bool) -> (Hsla, Hsla) {
     let dark = Palette::dark();
-    (dark.chip_on_art, colors(tone, strong, &dark).1)
+    (dark.art_chip, colors(tone, strong, &dark).1)
 }
 
 /// `(fill, ink)` for a tone. Fills are translucent so they sit on any surface.
 fn colors(tone: BadgeTone, strong: bool, p: &Palette) -> (Hsla, Hsla) {
     match tone {
-        BadgeTone::Neutral | BadgeTone::OnArt if strong => (p.accent, p.foreground),
-        BadgeTone::Neutral | BadgeTone::OnArt => (p.secondary, p.muted_foreground),
-        BadgeTone::Primary => (p.selection, p.primary_text),
-        BadgeTone::Success => (p.success.opacity(opacity::BADGE_WASH), p.success),
-        BadgeTone::Warning => (p.warning.opacity(opacity::BADGE_WASH), p.warning),
-        BadgeTone::Destructive => (p.destructive.opacity(opacity::BADGE_WASH), p.destructive),
+        BadgeTone::Neutral | BadgeTone::OnArt if strong => (p.surface_4, p.ink_1),
+        BadgeTone::Neutral | BadgeTone::OnArt => (p.surface_3, p.ink_2),
+        BadgeTone::Primary => (p.accent_wash, p.accent_text),
+        BadgeTone::Success => (p.ok.opacity(opacity::STATUS_WASH), p.ok),
+        BadgeTone::Warning => (p.warn.opacity(opacity::STATUS_WASH), p.warn),
+        BadgeTone::Destructive => (p.err.opacity(opacity::STATUS_WASH), p.err),
     }
 }
 
@@ -141,11 +141,7 @@ impl RenderOnce for Badge {
             Content::Text => (self.label, false),
             Content::Rating(None) => return Empty.into_any_element(),
             Content::Rating(Some(score)) => {
-                ink = if self.over_art {
-                    art.foreground
-                } else {
-                    p.foreground
-                };
+                ink = if self.over_art { art.ink_1 } else { p.ink_1 };
                 (score.into(), true)
             }
         };
@@ -156,15 +152,16 @@ impl RenderOnce for Badge {
             .items_center()
             .gap(space::S4)
             .px(space::S6)
-            .rounded(radius::SM)
+            .rounded(radius::CHIP)
             .bg(fill)
             .text_color(ink)
-            .text(TextSize::Xs)
+            .text(TextRole::Caption)
             .weight(Weight::Semibold)
             .when(rating, |el| el.tabular())
             .when(rating, |el| {
                 el.child(
-                    Icon::new(IconName::StarFilled)
+                    Icon::new(IconName::Star)
+                        .style(IconStyle::Fill)
                         .size(space::S12)
                         .color(if self.over_art {
                             p.rating_on_art
@@ -215,7 +212,7 @@ mod tests {
     #[test]
     fn every_tone_is_legible_on_surfaces_in_both_themes() {
         for p in [Palette::dark(), Palette::light()] {
-            for surface in [p.background, p.surface, p.card] {
+            for surface in [p.canvas, p.surface_1, p.surface_2] {
                 for tone in TONES {
                     for strong in [false, true] {
                         let (fill, ink) = colors(tone, strong, &p);
@@ -229,7 +226,7 @@ mod tests {
 
     #[test]
     fn over_art_badges_are_legible_on_dark_art_in_any_theme() {
-        let canvas = Palette::dark().background;
+        let canvas = Palette::dark().canvas;
         for tone in TONES {
             for strong in [false, true] {
                 let (fill, ink) = over_art_colors(tone, strong);

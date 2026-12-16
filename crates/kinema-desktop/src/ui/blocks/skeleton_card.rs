@@ -22,7 +22,11 @@ impl SkeletonCard {
 impl RenderOnce for SkeletonCard {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = theme::palette(cx);
-        let sheen = div().absolute().inset_0().rounded(radius::LG).bg(p.accent);
+        let sheen = div()
+            .absolute()
+            .inset_0()
+            .rounded(radius::POSTER)
+            .bg(p.surface_4);
         let sheen = if motion::reduced(cx) {
             sheen.opacity(opacity::SKELETON_SHEEN).into_any_element()
         } else {
@@ -40,14 +44,14 @@ impl RenderOnce for SkeletonCard {
             .h(px(self.width * 1.5))
             .flex_none()
             .relative()
-            .rounded(radius::LG)
-            .bg(p.muted)
+            .rounded(radius::POSTER)
+            .bg(p.surface_3)
             .child(sheen)
             .child(
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(radius::LG)
+                    .rounded(radius::POSTER)
                     .border(theme::size::HAIRLINE)
                     .border_color(p.poster_edge),
             )

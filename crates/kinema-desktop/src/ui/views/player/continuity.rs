@@ -471,38 +471,33 @@ impl PlayerWindow {
             .gap(s::S8)
             .p(s::S12)
             .occlude()
-            .rounded(radius::LG)
+            .rounded(radius::POSTER)
             .bg(p.scrim)
             .border_1()
-            .border_color(p.border)
+            .border_color(p.separator)
             .aria_label(label)
             // A press inside the card is a choice, not "other input".
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .text(TextSize::Sm)
+                    .text(TextRole::BodySm)
                     .weight(Weight::Semibold)
-                    .text_color(p.foreground)
+                    .text_color(p.ink_1)
                     .child("Up next"),
             )
-            .child(
-                div()
-                    .text(TextSize::Sm)
-                    .text_color(p.muted_foreground)
-                    .child(line),
-            )
+            .child(div().text(TextRole::BodySm).text_color(p.ink_2).child(line))
             .child(
                 div()
                     .w_full()
                     .h(s::S4)
-                    .rounded(radius::FULL)
-                    .bg(p.input.opacity(opacity::TRACK))
+                    .rounded(radius::PILL)
+                    .bg(p.ink_4.opacity(opacity::TRACK))
                     .child(
                         div()
                             .h_full()
                             .w(relative(fill))
-                            .rounded(radius::FULL)
-                            .bg(p.primary),
+                            .rounded(radius::PILL)
+                            .bg(p.accent),
                     ),
             )
             .child(

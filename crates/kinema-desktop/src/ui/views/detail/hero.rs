@@ -4,7 +4,7 @@ use super::layout;
 use super::*;
 use crate::ui::blocks::{MediaHero, MetaItem, uses_over_art};
 use crate::ui::primitives::button::{Button, ButtonSize, ButtonVariant};
-use crate::ui::theme::typography::{TextSize, TypeExt, Weight};
+use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 
 /// Wraps a page section in the shared frame: the same side gutters and
 /// maximum width as the hero content, centred only beyond that width.
@@ -33,7 +33,7 @@ impl Detail {
             .size_full()
             .relative()
             .overflow_hidden()
-            .bg(p.muted)
+            .bg(p.surface_3)
             .child(
                 div()
                     .size_full()
@@ -43,10 +43,10 @@ impl Detail {
                     .justify_center()
                     .px(s::S12)
                     .gap(s::S8)
-                    .text_color(p.foreground)
+                    .text_color(p.ink_1)
                     .child(
                         div()
-                            .text(TextSize::Lg)
+                            .text(TextRole::Title)
                             .weight(Weight::Semibold)
                             .text_center()
                             .child(title.name().to_owned()),
@@ -54,8 +54,8 @@ impl Detail {
                     .when_some(title.year(), |el, year| {
                         el.child(
                             div()
-                                .text(TextSize::Sm)
-                                .text_color(p.subtle_foreground)
+                                .text(TextRole::BodySm)
+                                .text_color(p.ink_3)
                                 .child(year.to_string()),
                         )
                     }),
@@ -158,14 +158,14 @@ impl Detail {
         let mut banner = MediaHero::new("detail-hero", title.name().to_owned())
             .backdrop(backdrop)
             .poster(poster)
-            .fade_into(p.background)
+            .fade_into(p.canvas)
             .min_height(Pixels::ZERO)
             .top_inset(theme::metrics(cx).toolbar_height())
             .frame(gutter(cx), geometry::PAGE_MAX_WIDTH)
             .sizing(hero_layout.poster, hero_layout.overview_max)
             .overview_loading(status.busy && !status.loaded)
             .primary(self.primary_button(cx));
-        for item in Self::meta_items(view.meta.clone(), p.subtle_foreground) {
+        for item in Self::meta_items(view.meta.clone(), p.ink_3) {
             banner = banner.meta_item(item);
         }
         if let Some(tagline) = view.tagline.clone() {
@@ -207,7 +207,7 @@ impl Detail {
                 .w(size::HAIRLINE)
                 .h(s::S20)
                 .mx(s::S4)
-                .bg(p.border),
+                .bg(p.separator),
         );
         banner = banner.secondary(
             Button::new("detail-refresh", "Refresh")
@@ -280,7 +280,7 @@ impl Detail {
         }
         div()
             .size_full()
-            .bg(p.background)
+            .bg(p.canvas)
             .child(
                 scroll
                     .child(body_shell(similar, gutter))

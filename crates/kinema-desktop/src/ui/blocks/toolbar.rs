@@ -14,7 +14,7 @@
 //!   optional count and chevron — that collapses to icon-only when narrow.
 //! - [`NotificationBell`]: the bell trigger face with an unread-count badge.
 //!
-//! Every control is [`Metrics::toolbar_control`] tall with [`radius::LG`] corners.
+//! Every control is [`Metrics::toolbar_control`] tall with [`radius::POSTER`] corners.
 use crate::ui::theme::layout::{
     browse::{SEARCH_MIN_WIDTH, SEARCH_WIDTH},
     controls,
@@ -26,7 +26,7 @@ use crate::{
     },
     ui::primitives::Icon,
     ui::primitives::IconName,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{Metrics, Palette, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
@@ -35,7 +35,7 @@ use gpui::{prelude::*, *};
 pub fn glass_surface<E: Styled>(el: E, p: &Palette, m: &Metrics) -> E {
     let (fill, _, edge) = p.glass();
     el.h(m.toolbar_control())
-        .rounded(radius::LG)
+        .rounded(radius::POSTER)
         .bg(fill)
         .border(size::HAIRLINE)
         .border_color(edge)
@@ -216,7 +216,7 @@ impl RenderOnce for ToolbarDivider {
             .w(size::HAIRLINE)
             .h(space::S16)
             .mx(space::S2)
-            .bg(palette(cx).border)
+            .bg(palette(cx).separator)
     }
 }
 
@@ -266,7 +266,7 @@ impl RenderOnce for ToolbarChip {
         let p = *palette(cx);
         let (rest, hover, _) = p.glass();
         let active = self.count > 0;
-        let ink = if active { p.primary_text } else { p.foreground };
+        let ink = if active { p.accent_text } else { p.ink_1 };
         let m = metrics(cx);
         let (hovered, on_hover) = hover_state("toolbar-chip", window, cx);
         // Open keeps the shared glass edge: only the fill changes, so an open
@@ -291,14 +291,14 @@ impl RenderOnce for ToolbarChip {
                     .pr(if self.chevron { space::S6 } else { space::S12 })
             })
             .cursor_pointer()
-            .when(active && !self.open, |el| el.border_color(p.selection))
+            .when(active && !self.open, |el| el.border_color(p.accent_wash))
             .child(Icon::new(self.icon).color(ink))
             .when(!self.compact, |el| {
                 el.child(
                     div()
-                        .text(TextSize::Sm)
+                        .text(TextRole::BodySm)
                         .weight(Weight::Medium)
-                        .text_color(p.foreground)
+                        .text_color(p.ink_1)
                         .whitespace_nowrap()
                         .child(self.label),
                 )
@@ -313,11 +313,11 @@ impl RenderOnce for ToolbarChip {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(radius::XL)
-                        .bg(p.primary)
-                        .text(TextSize::Xs)
+                        .rounded(radius::POPOVER)
+                        .bg(p.accent)
+                        .text(TextRole::Caption)
                         .weight(Weight::Semibold)
-                        .text_color(p.primary_foreground)
+                        .text_color(p.accent_ink)
                         .child(self.count.to_string()),
                 )
             })
@@ -329,7 +329,7 @@ impl RenderOnce for ToolbarChip {
                         IconName::ChevronDown
                     })
                     .size(space::S12)
-                    .color(p.muted_foreground),
+                    .color(p.ink_2),
                 )
             });
         fill.apply(face, "toolbar-chip-fill", hovered, true, FEEDBACK, cx)
@@ -384,14 +384,10 @@ impl RenderOnce for NotificationBell {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(radius::MD)
+            .rounded(radius::CONTROL)
             .cursor_pointer()
             .tooltip(crate::ui::primitives::tooltip::tooltip(description))
-            .child(Icon::new(IconName::Bell).color(if self.unread > 0 {
-                p.foreground
-            } else {
-                p.muted_foreground
-            }))
+            .child(Icon::new(IconName::Bell).color(if self.unread > 0 { p.ink_1 } else { p.ink_2 }))
             .when_some(Self::badge_text(self.unread), |el, text| {
                 el.child(
                     div()
@@ -404,12 +400,12 @@ impl RenderOnce for NotificationBell {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(radius::FULL)
-                        .bg(p.primary)
-                        .text(TextSize::Xs)
+                        .rounded(radius::PILL)
+                        .bg(p.accent)
+                        .text(TextRole::Caption)
                         .weight(Weight::Semibold)
                         .tabular()
-                        .text_color(p.primary_foreground)
+                        .text_color(p.accent_ink)
                         .child(text),
                 )
             });
@@ -517,14 +513,14 @@ impl RenderOnce for TransferStatus {
             .gap(space::S8)
             .pl(space::S8)
             .pr(space::S12)
-            .rounded(radius::MD)
+            .rounded(radius::CONTROL)
             .cursor_pointer()
-            .text_color(p.muted_foreground)
-            .text(TextSize::Sm)
+            .text_color(p.ink_2)
+            .text(TextRole::BodySm)
             .whitespace_nowrap()
             .aria_label(SharedString::from(description.clone()))
             .tooltip(crate::ui::primitives::tooltip::tooltip(description))
-            .child(Icon::new(IconName::Transfers).color(p.muted_foreground));
+            .child(Icon::new(IconName::Transfers).color(p.ink_2));
         match self.summary {
             S::Idle => face = face.child("No transfers"),
             S::Serving { count } => face = face.child(format!("{count} serving")),
@@ -535,10 +531,10 @@ impl RenderOnce for TransferStatus {
             } => {
                 face = face.child(
                     div()
-                        .text(TextSize::Sm)
+                        .text(TextRole::BodySm)
                         .mono()
                         .weight(Weight::Semibold)
-                        .text_color(p.foreground)
+                        .text_color(p.ink_1)
                         .child(format_rate(self.bytes_per_second)),
                 );
                 if !self.compact {
@@ -556,9 +552,9 @@ impl RenderOnce for TransferStatus {
                         .bottom(controls::INDICATOR_INSET)
                         .h(controls::INDICATOR_THICKNESS)
                         .rounded(size::HAIRLINE)
-                        .bg(p.border)
+                        .bg(p.separator)
                         .overflow_hidden()
-                        .child(div().h_full().w(relative(fraction)).bg(p.primary)),
+                        .child(div().h_full().w(relative(fraction)).bg(p.accent)),
                 );
             }
         }

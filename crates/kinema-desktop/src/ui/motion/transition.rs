@@ -1,16 +1,20 @@
 //! Named transition presets and the [`AnimateExt`] element helpers.
 //!
-//! A preset is `{ duration, ease, delay, effect }` built from
-//! [`crate::ui::theme::motion`] values. Callers never touch GPUI animation types:
-//! they pick a preset and apply it with [`AnimateExt`]. Reduced motion resolves
-//! every preset to zero duration, which renders the final state unwrapped.
+//! A preset is `{ spring, delay, effect, from, reduced }` built from
+//! [`crate::ui::theme::motion`] values. Callers never touch GPUI animation
+//! types: they pick a preset and apply it with [`AnimateExt`], or read its
+//! [`Resolved`] progress for frame-driven geometry. No preset is linear.
+//!
+//! Reduced motion keeps a short crossfade ([`Reduced::Fade`]: the effect's
+//! movement is dropped and the spring becomes `SNAP`, under
+//! [`reduced::MAX_FADE`]) or becomes instant ([`Reduced::Instant`]).
 
 use std::time::Duration;
 
 use gpui::{prelude::*, *};
 
 use super::resolve;
-use crate::ui::theme::motion::{Ease, delay, distance, duration};
+use crate::ui::theme::motion::{Spring, delay, distance, entry, reduced, tolerance};
 
 /// Axis of a [`Effect::Slide`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,123 +34,147 @@ pub enum Effect {
     Rise(Pixels),
     /// Travel along an axis into place (no fade).
     Slide(Axis, Pixels),
-    /// Raise by the given distance (hover lift).
-    Lift(Pixels),
 }
 
 impl Effect {
     /// Apply the effect at `shown` (0 = hidden/rest, 1 = fully shown/active).
+    /// Opacity is clamped; travel follows a spring's overshoot.
     pub fn apply<E: Styled>(self, el: E, shown: f32) -> E {
-        let shown = shown.clamp(0.0, 1.0);
+        let opacity = shown.clamp(0.0, 1.0);
         match self {
             Effect::None => el,
-            Effect::Fade => el.opacity(shown),
-            Effect::Rise(d) => el.opacity(shown).top(d * (1.0 - shown)),
+            Effect::Fade => el.opacity(opacity),
+            Effect::Rise(d) => el.opacity(opacity).top(d * (1.0 - shown)),
             Effect::Slide(Axis::X, d) => el.left(d * (1.0 - shown)),
             Effect::Slide(Axis::Y, d) => el.top(d * (1.0 - shown)),
-            Effect::Lift(d) => el.top(-(d * shown)),
         }
     }
 
     /// Travel distance of the effect (zero for `None`/`Fade`).
     pub fn distance(self) -> Pixels {
         match self {
-            Effect::Rise(d) | Effect::Slide(_, d) | Effect::Lift(d) => d,
+            Effect::Rise(d) | Effect::Slide(_, d) => d,
             Effect::None | Effect::Fade => Pixels::ZERO,
         }
     }
+
+    /// The effect without movement (reduced motion).
+    pub fn still(self) -> Effect {
+        match self {
+            Effect::Rise(_) => Effect::Fade,
+            Effect::Slide(..) => Effect::None,
+            other => other,
+        }
+    }
+}
+
+/// What a preset becomes under reduced motion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reduced {
+    /// A short crossfade without movement.
+    Fade,
+    /// The final state at once (geometry, travel).
+    Instant,
 }
 
 /// A named motion preset.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transition {
-    pub duration: Duration,
-    pub ease: Ease,
+    pub spring: Spring,
     pub delay: Duration,
     pub effect: Effect,
+    /// Effect progress an entry starts from (0 for crossfades and timing).
+    pub from: f32,
+    pub reduced: Reduced,
 }
 
-const fn preset(duration: Duration, ease: Ease, delay: Duration, effect: Effect) -> Transition {
+const fn preset(
+    spring: Spring,
+    delay: Duration,
+    effect: Effect,
+    from: f32,
+    reduced: Reduced,
+) -> Transition {
     Transition {
-        duration,
-        ease,
+        spring,
         delay,
         effect,
+        from,
+        reduced,
     }
 }
 
-/// Hover/pressed fills and toggles: fast, linear, no travel.
-pub const FEEDBACK: Transition = preset(duration::FAST, Ease::Linear, Duration::ZERO, Effect::None);
-/// Hover state layer and card lift.
-pub const HOVER: Transition = preset(
-    duration::NORMAL,
-    Ease::Out,
-    Duration::ZERO,
-    Effect::Lift(distance::SM),
-);
-/// Disclosure panels, artwork zoom/fade-in.
-pub const DISCLOSE: Transition = preset(duration::NORMAL, Ease::Out, Duration::ZERO, Effect::Fade);
-/// Popover, menu and tooltip entering.
+const NOW: Duration = Duration::ZERO;
+
+/// Hover/pressed fills and press feedback.
+pub const FEEDBACK: Transition = preset(Spring::SNAP, NOW, Effect::None, 0.0, Reduced::Fade);
+/// Hover light: card edges, sheens and lifts. Nothing moves.
+pub const HOVER: Transition = preset(Spring::QUICK, NOW, Effect::None, 0.0, Reduced::Fade);
+/// Disclosure panels, artwork fade-in.
+pub const DISCLOSE: Transition = preset(Spring::SMOOTH, NOW, Effect::Fade, 0.0, Reduced::Fade);
+/// Popover, menu and tooltip entering: visible from the first frame.
 pub const POPUP_IN: Transition = preset(
-    duration::NORMAL,
-    Ease::Out,
-    Duration::ZERO,
-    Effect::Rise(distance::SM),
+    Spring::QUICK,
+    NOW,
+    Effect::Rise(distance::ENTRY),
+    entry::FROM,
+    Reduced::Fade,
 );
-/// Popover, menu and tooltip leaving.
+/// Popover, menu and tooltip leaving (about 80 ms).
 pub const POPUP_OUT: Transition = preset(
-    duration::FAST,
-    Ease::Out,
-    Duration::ZERO,
+    Spring::SNAP,
+    NOW,
     Effect::Rise(distance::SM),
+    0.0,
+    Reduced::Fade,
 );
 /// Detail content landing after navigation.
 pub const CONTENT: Transition = preset(
-    duration::NORMAL,
-    Ease::Out,
+    Spring::SMOOTH,
     delay::STAGGER,
     Effect::Rise(distance::MD),
+    entry::FROM,
+    Reduced::Fade,
 );
 /// Action column / page slide (episodes ↔ streams, carousel paging).
 pub const COLUMN: Transition = preset(
-    duration::NORMAL,
-    Ease::Out,
-    Duration::ZERO,
+    Spring::SMOOTH,
+    NOW,
     Effect::Slide(Axis::X, distance::LG),
+    0.0,
+    Reduced::Instant,
 );
 /// Backdrop changes and placeholder-to-content transitions.
-pub const CROSSFADE: Transition = preset(duration::SLOW, Ease::Out, Duration::ZERO, Effect::Fade);
+pub const CROSSFADE: Transition = preset(Spring::SMOOTH, NOW, Effect::Fade, 0.0, Reduced::Fade);
 /// Modal sheet and its scrim.
 pub const SHEET: Transition = preset(
-    duration::SLOW,
-    Ease::Out,
-    Duration::ZERO,
+    Spring::SMOOTH,
+    NOW,
     Effect::Rise(distance::LG),
+    entry::FROM,
+    Reduced::Fade,
 );
 /// Shared poster flight (both directions); geometry is caller-driven.
-pub const FLIGHT: Transition = preset(duration::SLOW, Ease::InOut, Duration::ZERO, Effect::None);
-/// Poster-card hover scrim and text rows entering: starts after hover intent;
-/// rows add [`delay::STAGGER`] each.
+pub const FLIGHT: Transition = preset(Spring::SMOOTH, NOW, Effect::None, 0.0, Reduced::Instant);
+/// Poster-card facts and scrim entering: at once, in place; rows stagger in
+/// at most two groups ([`delay::STAGGER`]).
 pub const CARD_OVERLAY: Transition = preset(
-    duration::SLOW,
-    Ease::Out,
-    delay::INTENT,
-    Effect::Rise(distance::MD),
+    Spring::QUICK,
+    NOW,
+    Effect::Rise(distance::SM),
+    entry::FROM,
+    Reduced::Fade,
 );
-/// Poster-card hover scrim and text rows leaving: together, no delay.
-pub const CARD_OVERLAY_OUT: Transition = preset(
-    duration::NORMAL,
-    Ease::Out,
-    Duration::ZERO,
-    Effect::Rise(distance::MD),
-);
+/// Poster-card facts and scrim leaving: together, no delay.
+pub const CARD_OVERLAY_OUT: Transition =
+    preset(Spring::SNAP, NOW, Effect::Fade, 0.0, Reduced::Fade);
+/// Segmented thumb and switch knob travelling; geometry is caller-driven.
+pub const TOGGLE: Transition = preset(Spring::LIVELY, NOW, Effect::None, 0.0, Reduced::Instant);
+/// Mouse-wheel glides; geometry is caller-driven and keeps velocity.
+pub const WHEEL: Transition = preset(Spring::SMOOTH, NOW, Effect::None, 0.0, Reduced::Instant);
 
-/// One mouse-wheel notch gliding to its destination; geometry is caller-driven.
-pub const WHEEL: Transition = preset(duration::NORMAL, Ease::Out, Duration::ZERO, Effect::None);
-
-/// Every preset by name, for enumeration in tests.
-#[cfg(test)]
-pub(crate) const ALL: [(&str, Transition); 13] = [
+/// Every preset by name, for enumeration in tests and the lab.
+pub const ALL: [(&str, Transition); 14] = [
     ("FEEDBACK", FEEDBACK),
     ("HOVER", HOVER),
     ("DISCLOSE", DISCLOSE),
@@ -159,31 +187,61 @@ pub(crate) const ALL: [(&str, Transition); 13] = [
     ("FLIGHT", FLIGHT),
     ("CARD_OVERLAY", CARD_OVERLAY),
     ("CARD_OVERLAY_OUT", CARD_OVERLAY_OUT),
+    ("TOGGLE", TOGGLE),
     ("WHEEL", WHEEL),
 ];
+
+/// The GPUI spring of a token (unit mass).
+pub fn spring_config(spring: Spring) -> SpringConfig {
+    SpringConfig::new(spring.stiffness(), spring.damping(), 1.0)
+}
+
+/// Time a spring from rest at 0 takes to settle on 1 within the effect
+/// tolerance.
+pub fn settle_time(spring: Spring) -> Duration {
+    spring_config(spring).settle_time(SpringState::default(), 1.0, tolerance::EFFECT)
+}
+
+/// Position of a spring released at 0 toward 1 after `elapsed`.
+pub fn spring_progress(spring: Spring, elapsed: Duration) -> f32 {
+    spring_config(spring)
+        .step(SpringState::default(), 1.0, elapsed.as_secs_f32())
+        .position
+}
 
 /// A preset with the reduced-motion preference applied.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Resolved {
+    /// Settle time of the spring; zero when instant.
     pub duration: Duration,
     pub delay: Duration,
-    pub ease: Ease,
+    pub spring: Spring,
     pub effect: Effect,
+    pub from: f32,
 }
 
 impl Transition {
-    /// Apply the reduced-motion preference: reduced → zero duration and delay.
+    /// Apply the reduced-motion preference.
     pub fn resolved(self, reduced: bool) -> Resolved {
-        let (duration, delay) = if reduced {
-            (Duration::ZERO, Duration::ZERO)
-        } else {
-            (self.duration, self.delay)
+        if !reduced {
+            return Resolved {
+                duration: settle_time(self.spring),
+                delay: self.delay,
+                spring: self.spring,
+                effect: self.effect,
+                from: self.from,
+            };
+        }
+        let duration = match self.reduced {
+            Reduced::Fade => settle_time(Spring::SNAP).min(reduced::MAX_FADE),
+            Reduced::Instant => Duration::ZERO,
         };
         Resolved {
             duration,
-            delay,
-            ease: self.ease,
-            effect: self.effect,
+            delay: Duration::ZERO,
+            spring: Spring::SNAP,
+            effect: self.effect.still(),
+            from: 0.0,
         }
     }
 }
@@ -199,19 +257,20 @@ impl Resolved {
         self.delay + self.duration
     }
 
-    /// Eased progress (0..=1) for linear progress `t` over [`Self::total`],
-    /// holding at 0 during the delay.
+    /// Spring progress (0 → 1, may overshoot) for linear progress `t` over
+    /// [`Self::total`], holding at 0 during the delay and exactly 1 at the end.
     pub fn progress_at(&self, t: f32) -> f32 {
-        if self.is_instant() {
+        if self.is_instant() || t >= 1.0 {
             return 1.0;
         }
-        let total = self.total().as_secs_f32();
-        let elapsed = t.clamp(0.0, 1.0) * total;
-        self.ease
-            .apply((elapsed - self.delay.as_secs_f32()) / self.duration.as_secs_f32())
+        let elapsed = t.max(0.0) * self.total().as_secs_f32() - self.delay.as_secs_f32();
+        if elapsed <= 0.0 {
+            return 0.0;
+        }
+        spring_progress(self.spring, Duration::from_secs_f32(elapsed))
     }
 
-    /// Eased progress for a wall-clock `elapsed` since the start (frame-driven
+    /// Progress for a wall-clock `elapsed` since the start (frame-driven
     /// animations that do not use GPUI's animation wrapper).
     pub fn progress(&self, elapsed: Duration) -> f32 {
         if self.is_instant() {
@@ -220,17 +279,29 @@ impl Resolved {
             self.progress_at(elapsed.as_secs_f32() / self.total().as_secs_f32())
         }
     }
+
+    /// Effect progress of an entry: starts at [`Transition::from`].
+    pub fn entering(&self, t: f32) -> f32 {
+        self.from + (1.0 - self.from) * self.progress_at(t)
+    }
 }
 
 /// Preset-driven animation for elements. The returned element can no longer be
 /// styled. A zero (reduced-motion) duration renders the final state directly.
 pub trait AnimateExt: IntoElement + Sized + 'static {
-    /// Run the preset's effect from hidden to shown.
+    /// Run the preset's effect from its entry point to shown.
     fn animate_enter(self, id: impl Into<ElementId>, preset: Transition, cx: &App) -> AnyElement
     where
         Self: Styled,
     {
-        self.animate_with(id, preset, cx, move |el, t| preset.effect.apply(el, t))
+        let r = resolve(preset, cx);
+        if r.is_instant() {
+            return r.effect.apply(self, 1.0).into_any_element();
+        }
+        self.with_animation(id, Animation::new(r.total()), move |el, t| {
+            r.effect.apply(el, r.entering(t))
+        })
+        .into_any_element()
     }
 
     /// Run the preset's effect from shown to hidden. Under reduced motion the
@@ -239,12 +310,18 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
     where
         Self: Styled,
     {
-        self.animate_with(id, preset, cx, move |el, t| {
-            preset.effect.apply(el, 1.0 - t)
+        let r = resolve(preset, cx);
+        if r.is_instant() {
+            return r.effect.apply(self, 0.0).into_any_element();
+        }
+        self.with_animation(id, Animation::new(r.total()), move |el, t| {
+            r.effect.apply(el, 1.0 - r.progress_at(t))
         })
+        .into_any_element()
     }
 
-    /// Custom properties: `f` receives eased progress 0 → 1.
+    /// Custom properties: `f` receives spring progress 0 → 1 (it may
+    /// overshoot slightly for `LIVELY`).
     fn animate_with(
         self,
         id: impl Into<ElementId>,
@@ -263,8 +340,8 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
     }
 
     /// Like [`Self::animate_with`], but always wrapped so the subtree keeps its
-    /// element identity across states. When `run` is false, or motion is
-    /// reduced, the animation lasts 1 ms: an instant switch.
+    /// element identity across states. When `run` is false, or the preset is
+    /// instant, the animation lasts 1 ms: an instant switch.
     fn animate_stable(
         self,
         id: impl Into<ElementId>,
@@ -285,8 +362,9 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
         .into_any_element()
     }
 
-    /// Endless loop over `period` (pulses, sweeps); `f` receives linear phase
-    /// 0 → 1. Static (phase 0) under reduced motion; callers whose static
+    /// Endless loop over `period` (sheens, sweeps); `f` receives linear phase
+    /// 0 → 1, phase-locked to the app clock so every loop on screen moves
+    /// together. Static (phase 0) under reduced motion; callers whose static
     /// look differs from phase 0 branch on [`super::reduced`] first.
     fn animate_loop(
         self,
@@ -298,7 +376,7 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
         if super::reduced(cx) {
             return f(self, 0.0).into_any_element();
         }
-        self.with_animation(id, Animation::new(period).repeat(), f)
+        self.with_animation(id, Animation::new(period).repeat_synced(), f)
             .into_any_element()
     }
 }
@@ -311,48 +389,86 @@ mod tests {
     use ::core::prelude::v1::test;
 
     #[test]
-    fn every_preset_resolves_to_zero_under_reduced_motion() {
+    fn reduced_motion_keeps_short_fades_and_drops_movement() {
         for (name, preset) in ALL {
             let r = preset.resolved(true);
-            assert_eq!(r.duration, Duration::ZERO, "{name} duration");
             assert_eq!(r.delay, Duration::ZERO, "{name} delay");
-            assert!(r.is_instant(), "{name}");
-            assert_eq!(r.progress(Duration::ZERO), 1.0, "{name} snaps to final");
+            assert_eq!(r.effect.distance(), Pixels::ZERO, "{name} moves");
+            assert_eq!(r.from, 0.0, "{name}");
+            match preset.reduced {
+                Reduced::Instant => {
+                    assert!(r.is_instant(), "{name}");
+                    assert_eq!(r.progress(Duration::ZERO), 1.0, "{name} snaps");
+                }
+                Reduced::Fade => {
+                    assert!(!r.is_instant(), "{name}");
+                    assert!(r.duration <= reduced::MAX_FADE, "{name} {:?}", r.duration);
+                }
+            }
             assert!(!preset.resolved(false).is_instant(), "{name} animates");
         }
     }
 
     #[test]
-    fn presets_use_only_token_durations() {
+    fn presets_use_spring_tokens_and_settle_quickly() {
         for (name, preset) in ALL {
             assert!(
-                [duration::FAST, duration::NORMAL, duration::SLOW].contains(&preset.duration),
+                Spring::ALL.iter().any(|(_, s)| *s == preset.spring),
                 "{name}"
             );
+            let settle = preset.resolved(false).duration;
+            assert!(settle <= Duration::from_millis(400), "{name} {settle:?}");
         }
+        // Exits are about 80–90 ms; popovers settle well inside 200 ms.
+        let out = POPUP_OUT.resolved(false).duration.as_millis();
+        assert!((70..=100).contains(&out), "{out}");
+        assert!(POPUP_IN.resolved(false).duration < Duration::from_millis(200));
     }
 
     #[test]
-    fn preset_values_match_the_plan() {
-        assert_eq!(FEEDBACK.duration, Duration::from_millis(90));
-        assert_eq!(HOVER.effect, Effect::Lift(px(4.0)));
-        assert_eq!(POPUP_IN.duration, Duration::from_millis(180));
-        assert_eq!(POPUP_OUT.duration, Duration::from_millis(90));
-        assert_eq!(CONTENT.delay, Duration::from_millis(30));
-        assert_eq!(SHEET.effect, Effect::Rise(px(12.0)));
-        assert_eq!(FLIGHT.ease, Ease::InOut);
-        assert_eq!(CARD_OVERLAY.delay, Duration::from_millis(60));
-        assert_eq!(CARD_OVERLAY_OUT.duration, Duration::from_millis(180));
+    fn entries_are_visible_from_the_first_frame() {
+        for preset in [POPUP_IN, SHEET, CONTENT, CARD_OVERLAY] {
+            let r = preset.resolved(false);
+            assert_eq!(r.entering(0.0), entry::FROM);
+            assert_eq!(r.entering(1.0), 1.0);
+        }
+        // A popup starts about 4 px low.
+        let start = POPUP_IN.effect.distance() * (1.0 - entry::FROM);
+        assert!((f32::from(start) - 4.0).abs() < 0.5);
+        assert_eq!(CROSSFADE.from, 0.0, "crossfades start hidden");
+    }
+
+    #[test]
+    fn nothing_lifts_on_hover() {
+        assert_eq!(HOVER.effect, Effect::None);
+        assert_eq!(CARD_OVERLAY.delay, Duration::ZERO, "no hover intent delay");
+        assert_eq!(delay::STAGGER, Duration::from_millis(20));
     }
 
     #[test]
     fn progress_holds_during_delay_then_reaches_one() {
         let r = CONTENT.resolved(false);
         assert_eq!(r.progress(Duration::from_millis(10)), 0.0);
-        assert_eq!(r.progress(Duration::from_millis(30)), 0.0);
+        assert_eq!(r.progress(Duration::from_millis(20)), 0.0);
         let mid = r.progress(Duration::from_millis(120));
         assert!(mid > 0.0 && mid < 1.0);
         assert_eq!(r.progress(r.total()), 1.0);
         assert_eq!(r.progress(r.total() * 3), 1.0);
+    }
+
+    #[test]
+    fn springs_respond_in_the_first_frame() {
+        // One 60 Hz frame in, a QUICK spring has visibly moved.
+        let first = spring_progress(Spring::QUICK, Duration::from_millis(16));
+        assert!(first > 0.05, "{first}");
+        // LIVELY overshoots a little; critically damped presets do not.
+        let peak = (1..60)
+            .map(|ms| spring_progress(Spring::LIVELY, Duration::from_millis(ms * 5)))
+            .fold(0.0_f32, f32::max);
+        assert!(peak > 1.0 && peak < 1.1, "{peak}");
+        let smooth = (1..60)
+            .map(|ms| spring_progress(Spring::SMOOTH, Duration::from_millis(ms * 5)))
+            .fold(0.0_f32, f32::max);
+        assert!(smooth <= 1.0 + 1e-4, "{smooth}");
     }
 }

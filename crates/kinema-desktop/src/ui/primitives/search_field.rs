@@ -15,7 +15,7 @@ use crate::{
     ui::primitives::Pressable,
     ui::primitives::icon::{Icon, IconName},
     ui::primitives::text_input::{TextInput, TextInputEvent},
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{ControlSize, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
@@ -130,13 +130,17 @@ impl Render for SearchField {
         let (fill, hover, edge) = if self.toolbar {
             p.glass()
         } else {
-            (p.secondary, p.secondary, p.input)
+            (p.surface_3, p.surface_3, p.ink_4)
         };
         let nonempty = !self.text(cx).is_empty();
         let focus = self.input.read(cx).focus_handle(cx);
         let focused = focus.is_focused(window);
         let ring = focused && window.last_input_was_keyboard();
-        let corner = if self.toolbar { radius::LG } else { radius::MD };
+        let corner = if self.toolbar {
+            radius::POSTER
+        } else {
+            radius::CONTROL
+        };
         let (hovered, on_hover) = hover_state("kinema-search-field", window, cx);
         let field = div()
             .id("kinema-search-field")
@@ -155,8 +159,8 @@ impl Render for SearchField {
             .rounded(corner)
             .on_hover(on_hover)
             .border(size::HAIRLINE)
-            .border_color(if focused { p.primary } else { edge })
-            .child(Icon::new(IconName::Search).color(p.muted_foreground))
+            .border_color(if focused { p.accent } else { edge })
+            .child(Icon::new(IconName::Search).color(p.ink_2))
             .child(div().flex_1().min_w(Pixels::ZERO).child(self.input.clone()))
             .when_some(
                 self.shortcut_hint.clone().filter(|_| !nonempty),
@@ -169,11 +173,11 @@ impl Render for SearchField {
                             .h(m.chip)
                             .flex()
                             .items_center()
-                            .rounded(radius::SM)
-                            .bg(p.accent)
-                            .text(TextSize::Xs)
+                            .rounded(radius::CHIP)
+                            .bg(p.surface_4)
+                            .text(TextRole::Caption)
                             .weight(Weight::Semibold)
-                            .text_color(p.subtle_foreground)
+                            .text_color(p.ink_3)
                             .child(hint),
                     )
                 },
@@ -183,8 +187,8 @@ impl Render for SearchField {
                     Pressable::new("clear-search", Role::Button)
                         .name("Clear search")
                         .focus_handle(self.clear_focus.clone())
-                        .fill(StateFill::hover(transparent_black(), p.accent))
-                        .rounded(radius::SM)
+                        .fill(StateFill::hover(transparent_black(), p.surface_4))
+                        .rounded(radius::CHIP)
                         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                             if event.keystroke.key == "enter" || event.keystroke.key == "space" {
                                 this.input.update(cx, |input, cx| input.set_text("", cx));
@@ -196,7 +200,7 @@ impl Render for SearchField {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(Icon::new(IconName::Close).color(p.muted_foreground))
+                        .child(Icon::new(IconName::Close).color(p.ink_2))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.input.update(cx, |input, cx| input.set_text("", cx));
                             this.focus(window, cx);

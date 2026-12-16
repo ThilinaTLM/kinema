@@ -1,15 +1,11 @@
-//! Named alpha / mix levels (0..=1). Gathered from the `.opacity(n)` literals and
-//! module-local alpha constants that used to live in `ui/`; values are unchanged.
+//! Named alpha / mix levels (0..=1). Color roles with a fixed alpha (washes,
+//! rims, scrims) live in `Palette`; these are the levels components apply.
 
 // --- State mixes (see `Palette::hover` & co) -----------------------------------
-/// Neutral fill mixed toward `foreground` on hover.
-pub const HOVER_MIX: f32 = 0.05;
-/// Neutral fill mixed toward `foreground` while pressed.
-pub const PRESSED_MIX: f32 = 0.10;
-/// `primary` mixed toward `foreground` on hover.
-pub const PRIMARY_HOVER_MIX: f32 = 0.15;
-/// `primary` mixed toward black while pressed.
-pub const PRIMARY_PRESSED_MIX: f32 = 0.20;
+/// Neutral fill mixed toward `ink_1` on hover: one tone step.
+pub const HOVER_MIX: f32 = 0.045;
+/// Neutral fill mixed toward `ink_1` while pressed: two tone steps.
+pub const PRESSED_MIX: f32 = 0.09;
 
 // --- Surfaces -------------------------------------------------------------------
 /// Header glass fill: legible over bright art yet floating (was `GLASS_ALPHA`).
@@ -20,8 +16,10 @@ pub const OVERLAY_HOVER: f32 = 0.95;
 pub const CARD_TRANSLUCENT: f32 = 0.86;
 /// Soft list-row selected hover blend of `accent` (`list_row.rs` 0.5).
 pub const SELECTED_HOVER: f32 = 0.5;
-/// Status badge / alert wash over a surface (`badge.rs`, `alert.rs` 0.10).
-pub const BADGE_WASH: f32 = 0.10;
+/// Status washes (`Palette::ok_wash` & co): badges, alerts, toast icons.
+pub const STATUS_WASH: f32 = 0.10;
+/// The back layer of a duotone icon.
+pub const DUOTONE: f32 = 0.20;
 
 // --- Edges ----------------------------------------------------------------------
 /// Alert edge ink (`alert.rs` 0.28).
@@ -101,13 +99,12 @@ mod tests {
         for v in [
             HOVER_MIX,
             PRESSED_MIX,
-            PRIMARY_HOVER_MIX,
-            PRIMARY_PRESSED_MIX,
             GLASS,
             OVERLAY_HOVER,
             CARD_TRANSLUCENT,
             SELECTED_HOVER,
-            BADGE_WASH,
+            STATUS_WASH,
+            DUOTONE,
             ALERT_EDGE,
             SELECTED_EDGE,
             SELECTED_EDGE_STRONG,
@@ -141,7 +138,7 @@ mod tests {
             assert!((0.0..=1.0).contains(&v));
         }
         const {
-            assert!(HOVER_MIX < PRESSED_MIX && PRIMARY_HOVER_MIX < PRIMARY_PRESSED_MIX);
+            assert!(HOVER_MIX < PRESSED_MIX);
             assert!(SKELETON_PULSE_MIN + SKELETON_PULSE_SPAN <= 1.0);
         }
     }

@@ -83,9 +83,9 @@ impl PlayerWindow {
             .relative()
             .w_full()
             .h(player::TIMELINE_TRACK)
-            .rounded(radius::FULL)
+            .rounded(radius::PILL)
             .overflow_hidden()
-            .bg(p.input.opacity(opacity::TRACK));
+            .bg(p.ink_4.opacity(opacity::TRACK));
         if seekable {
             for (start, end) in buffered_fractions(self.state.buffered_ranges.as_deref(), duration)
             {
@@ -95,7 +95,7 @@ impl PlayerWindow {
                         .h_full()
                         .left(relative(start))
                         .w(relative(end - start))
-                        .bg(p.muted_foreground.opacity(opacity::INK_THUMB)),
+                        .bg(p.ink_2.opacity(opacity::INK_THUMB)),
                 );
             }
         }
@@ -104,8 +104,8 @@ impl PlayerWindow {
                 .absolute()
                 .h_full()
                 .w(relative(fraction))
-                .rounded(radius::FULL)
-                .bg(p.primary),
+                .rounded(radius::PILL)
+                .bg(p.accent),
         );
         for tick in chapter_ticks(&self.state.chapters, duration) {
             track = track.child(
@@ -138,7 +138,7 @@ impl PlayerWindow {
             .h(s::S32)
             .flex()
             .items_center()
-            .rounded(radius::MD)
+            .rounded(radius::CONTROL)
             .cursor(if seekable {
                 CursorStyle::PointingHand
             } else {
@@ -146,7 +146,7 @@ impl PlayerWindow {
             })
             .when(
                 interaction::focus_visible(&self.controls[TIMELINE], window),
-                |el| el.child(interaction::focus_ring(&p, &m, radius::MD)),
+                |el| el.child(interaction::focus_ring(&p, &m, radius::CONTROL)),
             )
             .child(track)
             .when(seekable, |el| {
@@ -161,10 +161,10 @@ impl PlayerWindow {
                         .left(relative(fraction))
                         .ml(-size / 2.)
                         .size(size)
-                        .rounded(radius::FULL)
-                        .bg(p.foreground)
+                        .rounded(radius::PILL)
+                        .bg(p.ink_1)
                         .border(s::S2)
-                        .border_color(p.primary),
+                        .border_color(p.accent),
                 )
             })
             .when_some(preview.filter(|_| duration > 0.), |el, ratio| {
@@ -185,15 +185,15 @@ impl PlayerWindow {
                         .flex()
                         .flex_col()
                         .items_center()
-                        .rounded(radius::MD)
+                        .rounded(radius::CONTROL)
                         .bg(p.scrim)
                         .border_1()
-                        .border_color(p.border)
+                        .border_color(p.separator)
                         .child(
                             div()
-                                .text(TextSize::Sm)
+                                .text(TextRole::BodySm)
                                 .mono()
-                                .text_color(p.foreground)
+                                .text_color(p.ink_1)
                                 .child(format_clock(time)),
                         )
                         .when_some(chapter, |bubble, chapter| {
@@ -202,9 +202,9 @@ impl PlayerWindow {
                                     .max_w_full()
                                     .px(s::S6)
                                     .truncate()
-                                    .text(TextSize::Xs)
+                                    .text(TextRole::Caption)
                                     .weight(Weight::Semibold)
-                                    .text_color(p.muted_foreground)
+                                    .text_color(p.ink_2)
                                     .child(chapter),
                             )
                         }),

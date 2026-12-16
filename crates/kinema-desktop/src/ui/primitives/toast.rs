@@ -23,7 +23,7 @@
 //!   toast is gone. An entry is unread until the user closes its toast, uses its
 //!   action or opens the log ([`ToastHost::open_log`]). Expiry is not reading.
 //!
-//! Look: a `popover` card (radius `XL`, `lg` elevation) like the header panels,
+//! Look: a `popover` card (radius `XL`, `lg` lighting) like the header panels,
 //! with the tone icon on a soft status wash, a semibold label and a muted
 //! description.
 //!
@@ -50,8 +50,8 @@ use crate::{
     ui::primitives::button::Button,
     ui::primitives::{Icon, IconName},
     ui::theme::layout::controls::{TOAST_LOG_LIMIT, TOAST_MAX_VISIBLE, TOAST_WIDTH},
-    ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{elevation, metrics, opacity, palette, radius, size, space},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
+    ui::theme::{lighting, metrics, opacity, palette, radius, size, space},
 };
 
 type Run = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -563,19 +563,19 @@ fn tone_mark(icon: IconName, ink: Hsla, size: Pixels) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(radius::FULL)
-        .bg(ink.opacity(opacity::BADGE_WASH))
+        .rounded(radius::PILL)
+        .bg(ink.opacity(opacity::STATUS_WASH))
         .child(Icon::new(icon).color(ink))
 }
 
 /// Icon and ink for a tone; neutral tones use muted ink.
 fn tone_style(tone: AlertTone, p: &crate::ui::theme::Palette) -> (IconName, Hsla) {
     match tone {
-        AlertTone::Info => (IconName::Info, p.muted_foreground),
-        AlertTone::Success => (IconName::Check, p.success),
-        AlertTone::Warning => (IconName::Warning, p.warning),
-        AlertTone::Error => (IconName::Error, p.destructive),
-        AlertTone::Empty => (IconName::Search, p.subtle_foreground),
+        AlertTone::Info => (IconName::Info, p.ink_2),
+        AlertTone::Success => (IconName::Check, p.ok),
+        AlertTone::Warning => (IconName::Warning, p.warn),
+        AlertTone::Error => (IconName::Error, p.err),
+        AlertTone::Empty => (IconName::Search, p.ink_3),
     }
 }
 
@@ -604,11 +604,11 @@ impl RenderOnce for Toast {
             .items_start()
             .gap(space::S12)
             .p(space::S12)
-            .rounded(radius::XL)
-            .bg(p.popover)
+            .rounded(radius::POPOVER)
+            .bg(p.surface_3)
             .border(size::HAIRLINE)
-            .border_color(p.border)
-            .shadow(elevation::lg(&p))
+            .border_color(p.separator)
+            .shadow(lighting::lift_3(&p))
             .child(tone_mark(icon, ink, metrics(cx).icon_target))
             .child(
                 div()
@@ -620,16 +620,16 @@ impl RenderOnce for Toast {
                     .pt(space::S4)
                     .child(
                         div()
-                            .text(TextSize::Base)
+                            .text(TextRole::Body)
                             .weight(Weight::Semibold)
-                            .text_color(p.foreground)
+                            .text_color(p.ink_1)
                             .child(self.title),
                     )
                     .when_some(self.body, |el, body| {
                         el.child(
                             div()
-                                .text(TextSize::Sm)
-                                .text_color(p.muted_foreground)
+                                .text(TextRole::BodySm)
+                                .text_color(p.ink_2)
                                 .clamp_lines(DESCRIPTION_LINES)
                                 .child(body),
                         )

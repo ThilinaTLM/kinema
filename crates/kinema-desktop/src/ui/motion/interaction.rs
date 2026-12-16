@@ -4,8 +4,8 @@
 //!
 //! - **Hover** is a keyed `bool` ([`hover_state`]) driving a spring
 //!   ([`state_spring`]) with the caller's preset (`FEEDBACK` for fills), so it
-//!   animates in and out and a reversal keeps its progress. Reduced motion
-//!   snaps.
+//!   animates in and out and a reversal keeps its progress and velocity.
+//!   Reduced motion crossfades with `SNAP` or snaps (instant presets).
 //! - **Pressed** is GPUI's `.active` style over the spring: immediate on press,
 //!   released on mouse up.
 //! - **Focus** is [`focus_ring`], an inset ring layer painted over the host's
@@ -14,25 +14,17 @@
 //!
 //! `primitives::Pressable` applies all three; a non-interactive face inside
 //! an interactive owner (a popover trigger face) uses [`StateFill::apply`].
-use std::time::Duration;
-
 use gpui::{prelude::*, *};
 
-use super::{resolve, transition::Transition};
-use crate::ui::theme::{Metrics, Palette, opacity, size};
-
-/// Critically damped spring used by hover/press fills (same curve as `Button`).
-pub(crate) fn spring(duration: Duration) -> SpringConfig {
-    SpringConfig::new(
-        (6.0 / duration.as_secs_f32()).powi(2),
-        12.0 / duration.as_secs_f32(),
-        1.0,
-    )
-}
+use super::{
+    resolve,
+    transition::{Transition, spring_config},
+};
+use crate::ui::theme::{Metrics, Palette, motion::tolerance, opacity, size};
 
 /// Drive `apply(el, t)` with a keyed spring toward `active` (1) or rest (0), so
-/// reversing mid-flight keeps its progress. The spring settles in about the
-/// preset's duration; zero duration (reduced motion) snaps to the target.
+/// reversing mid-flight keeps its progress and velocity. An instant preset
+/// (reduced motion) snaps to the target.
 pub(crate) fn state_spring<E: IntoElement + 'static>(
     el: E,
     key: impl Into<ElementId>,
@@ -42,13 +34,15 @@ pub(crate) fn state_spring<E: IntoElement + 'static>(
     apply: impl FnOnce(E, f32) -> E + 'static,
 ) -> AnyElement {
     let target = if active { 1.0_f32 } else { 0.0 };
-    let duration = resolve(preset, cx).duration;
-    if duration.is_zero() {
+    let resolved = resolve(preset, cx);
+    if resolved.is_instant() {
         apply(el, target).into_any_element()
     } else {
         el.with_spring(
             key,
-            SpringAnimation::new(spring(duration)).to(target),
+            SpringAnimation::new(spring_config(resolved.spring))
+                .with_epsilon(tolerance::EFFECT)
+                .to(target),
             move |el, t| apply(el, t.clamp(0.0, 1.0)),
         )
         .into_any_element()
@@ -105,9 +99,10 @@ pub fn focus_visible(focus: &FocusHandle, window: &Window) -> bool {
     window.last_input_was_keyboard() && focus.is_focused(window)
 }
 
-/// The one focus ring: a `Metrics::focus_ring` wide `ring` band at the host's
-/// edge with a hairline `background` gap inside it, so it reads on any fill
-/// (including `primary`, which shares the ring hue). Add it as the **last**
+/// The one focus ring: a `Metrics::focus_ring` wide `accent_text` band at the
+/// host's edge with a hairline `canvas` gap inside it, so it reads on any fill
+/// (including `accent`, which shares the ring hue). Opaque hosts may use the
+/// outer `lighting::halo` instead. Add it as the **last**
 /// child of a `relative` host while [`focus_visible`] holds: it is absolute,
 /// paints over the content, takes no input and never shifts layout. `radius`
 /// is the host's corner radius.
@@ -118,14 +113,14 @@ pub fn focus_ring(palette: &Palette, metrics: &Metrics, radius: Pixels) -> Div {
         .inset_0()
         .rounded(radius)
         .border(width)
-        .border_color(palette.ring)
+        .border_color(palette.accent_text)
         .child(
             div()
                 .absolute()
                 .inset_0()
                 .rounded((radius - width).max(Pixels::ZERO))
                 .border(size::HAIRLINE)
-                .border_color(palette.background),
+                .border_color(palette.canvas),
         )
 }
 
@@ -153,8 +148,8 @@ pub fn hover_state(
 }
 
 /// Rest, hover and pressed fills of an interactive surface. Derive them from
-/// the palette (`Palette::hover`/`pressed`/`primary_*`, `accent`, `selection`),
-/// never by hand.
+/// the palette (tone steps, `Palette::hover`/`pressed`, `accent_hi`/`accent_lo`,
+/// `accent_wash`), never by hand.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StateFill {
     pub rest: Hsla,
@@ -181,16 +176,17 @@ impl StateFill {
         Self::new(fill, fill, fill)
     }
 
-    /// List and tab rows: transparent with an `accent` hover, or the
-    /// `selection` tint deepened by `SELECTED_HOVER` when selected.
+    /// List and tab rows: transparent with a `surface_4` hover, or the
+    /// `accent_wash` tint deepened by `SELECTED_HOVER` when selected.
     pub fn row(p: &Palette, selected: bool) -> Self {
         if selected {
             Self::hover(
-                p.selection,
-                p.selection.blend(p.accent.opacity(opacity::SELECTED_HOVER)),
+                p.accent_wash,
+                p.accent_wash
+                    .blend(p.surface_4.opacity(opacity::SELECTED_HOVER)),
             )
         } else {
-            Self::hover(transparent_black(), p.accent)
+            Self::hover(transparent_black(), p.surface_4)
         }
     }
 
@@ -223,13 +219,13 @@ impl StateFill {
 #[cfg(test)]
 mod tests {
     use super::{StateFill, lerp_shadows, mix};
-    use crate::ui::theme::{Palette, elevation};
+    use crate::ui::theme::{Palette, lighting};
     use gpui::transparent_black;
 
     #[test]
     fn shadow_lerp_hits_both_ends() {
         let p = Palette::dark();
-        let (a, b) = (elevation::sm(&p), elevation::md(&p));
+        let (a, b) = (lighting::lift_1(&p), lighting::lift_2(&p));
         let start = lerp_shadows(&a, &b, 0.0);
         let end = lerp_shadows(&a, &b, 1.0);
         assert_eq!(start[0].offset, a[0].offset);
@@ -241,19 +237,19 @@ mod tests {
     #[test]
     fn mix_is_exact_at_the_ends_and_fades_alpha_from_transparent() {
         let p = Palette::dark();
-        let fill = StateFill::hover(transparent_black(), p.accent);
+        let fill = StateFill::hover(transparent_black(), p.surface_4);
         assert_eq!(fill.at(0.0), transparent_black(), "rest is exact");
-        assert_eq!(fill.at(1.0), p.accent, "hover is exact");
+        assert_eq!(fill.at(1.0), p.surface_4, "hover is exact");
         let mid = fill.at(0.5);
-        assert!((mid.a - p.accent.a * 0.5).abs() < 1e-3, "alpha fades in");
+        assert!((mid.a - p.surface_4.a * 0.5).abs() < 1e-3, "alpha fades in");
         // A transparent start keeps the target hue instead of passing through black.
         assert!(
-            (mid.l - p.accent.l).abs() < 1e-3,
+            (mid.l - p.surface_4.l).abs() < 1e-3,
             "{mid:?} vs {:?}",
-            p.accent
+            p.surface_4
         );
-        let opaque = mix(p.secondary, p.accent, 0.5);
-        assert!(opaque.l > p.secondary.l && opaque.l < p.accent.l);
+        let opaque = mix(p.surface_3, p.surface_4, 0.5);
+        assert!(opaque.l > p.surface_3.l && opaque.l < p.surface_4.l);
         assert_eq!(opaque.a, 1.0);
     }
 }

@@ -4,8 +4,8 @@ use crate::{
         Presence,
         transition::{POPUP_IN, POPUP_OUT},
     },
-    ui::theme::typography::{TextSize, TypeExt},
-    ui::theme::{elevation, palette, radius, size, space},
+    ui::theme::typography::{TextRole, TypeExt},
+    ui::theme::{lighting, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 
@@ -18,15 +18,15 @@ impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let tip = div()
-            .bg(p.popover)
-            .rounded(radius::MD)
+            .bg(p.surface_3)
+            .rounded(radius::CONTROL)
             .border(size::HAIRLINE)
-            .border_color(p.border)
-            .shadow(elevation::sm(p))
+            .border_color(p.separator)
+            .shadow(lighting::lift_1(p))
             .px(space::S8)
             .py(space::S4)
-            .text(TextSize::Sm)
-            .text_color(p.foreground)
+            .text(TextRole::BodySm)
+            .text_color(p.ink_1)
             .child(self.text.clone());
         self.presence.read(cx).animate(tip, "tooltip", cx)
     }

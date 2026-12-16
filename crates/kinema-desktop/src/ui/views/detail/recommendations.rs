@@ -1,14 +1,14 @@
 //! Provider-scoped recommendations as a wrapping grid, two rows at a time;
 //! never consult TMDB for Cinemeta.
 use super::*;
-use crate::ui::theme::typography::{TextSize, TypeExt};
+use crate::ui::theme::typography::{TextRole, TypeExt};
 use crate::{
     tmdb::{TmdbPage, TmdbTitle},
     ui::blocks::POSTER_ASPECT,
     ui::blocks::ViewState,
     ui::motion::transition::HOVER,
     ui::primitives::Pressable,
-    ui::theme::elevation,
+    ui::theme::lighting,
 };
 
 /// Rows shown before "Show more", and rows added by each click.
@@ -137,7 +137,7 @@ impl Detail {
                 Skeleton::block()
                     .w(fit.item)
                     .h(fit.item * POSTER_ASPECT)
-                    .rounded(radius::LG)
+                    .rounded(radius::POSTER)
             })))
             .message(if series {
                 "Couldn’t load similar series"
@@ -190,16 +190,16 @@ impl Detail {
             .name(title.name.clone())
             .tooltip(title.name.clone())
             .transition(HOVER)
-            .hover_shadow(elevation::sm(&p), elevation::md(&p))
-            .hover_border(p.poster_edge, p.input)
+            .hover_shadow(lighting::lift_1(&p), lighting::lift_2(&p))
+            .hover_border(p.poster_edge, p.ink_4)
             .debug_selector(move || format!("similar-title-{id}"))
             .w(tile_width)
             .h(tile_width * POSTER_ASPECT)
             .flex_none()
             .relative()
             .overflow_hidden()
-            .rounded(radius::LG)
-            .bg(p.muted)
+            .rounded(radius::POSTER)
+            .bg(p.surface_3)
             .border(size::HAIRLINE);
         if let Some(image) = self.image(
             title.poster_url(),
@@ -212,8 +212,8 @@ impl Detail {
             tile = tile.child(
                 div()
                     .p(s::S8)
-                    .text(TextSize::Sm)
-                    .text_color(p.muted_foreground)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_2)
                     .child(title.name.clone()),
             );
         }
@@ -253,8 +253,8 @@ impl Detail {
         if let Some(error) = error {
             grid = grid.child(
                 div()
-                    .text(TextSize::Sm)
-                    .text_color(p.subtle_foreground)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_3)
                     .child(format!("Couldn’t load more: {error}")),
             );
         }

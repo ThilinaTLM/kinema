@@ -29,7 +29,7 @@ use crate::{
     ui::primitives::icon::{Icon, IconName},
     ui::primitives::overlay::{self, Presentation},
     ui::primitives::tooltip::tooltip,
-    ui::theme::typography::{TextSize, TypeExt},
+    ui::theme::typography::{TextRole, TypeExt},
     ui::theme::{ControlSize, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
@@ -412,8 +412,8 @@ impl Menu {
             .role(Role::Menu)
             .aria_label(self.label.clone())
             .p(space::S4)
-            .text(TextSize::Base)
-            .text_color(p.foreground);
+            .text(TextRole::Body)
+            .text_color(p.ink_1);
         for (i, item) in items.iter().enumerate() {
             if matches!(item, MenuItem::Separator) {
                 panel = panel.child(
@@ -421,7 +421,7 @@ impl Menu {
                         .h(size::HAIRLINE)
                         .mx(space::S8)
                         .my(space::S4)
-                        .bg(p.border),
+                        .bg(p.separator),
                 );
                 continue;
             }
@@ -453,12 +453,8 @@ impl Menu {
                 .items_center()
                 .gap(space::S8)
                 .px(space::S8)
-                .rounded(radius::MD)
-                .text_color(if enabled {
-                    p.foreground
-                } else {
-                    p.subtle_foreground
-                })
+                .rounded(radius::CONTROL)
+                .text_color(if enabled { p.ink_1 } else { p.ink_3 })
                 .when(enabled, |row| {
                     row.on_mouse_move(cx.listener(move |this, _, _, cx| {
                         if !child && this.submenu.is_some_and(|open| open != i) {
@@ -503,9 +499,9 @@ impl Menu {
                                     icon.unwrap_or(IconName::Check)
                                 })
                                 .color(if enabled {
-                                    p.muted_foreground
+                                    p.ink_2
                                 } else {
-                                    p.subtle_foreground
+                                    p.ink_3
                                 }),
                             )
                         }))
@@ -513,8 +509,8 @@ impl Menu {
                     if let Some(shortcut) = shortcut {
                         row = row.child(
                             div()
-                                .text(TextSize::Sm)
-                                .text_color(p.subtle_foreground)
+                                .text(TextRole::BodySm)
+                                .text_color(p.ink_3)
                                 .child(shortcut.clone()),
                         );
                     }
@@ -532,7 +528,7 @@ impl Menu {
                 }
                 MenuItem::Separator => unreachable!(),
             }
-            let row = row.bg(if selected { p.accent } else { p.popover });
+            let row = row.bg(if selected { p.surface_4 } else { p.surface_3 });
             panel = panel.child(row);
         }
         panel
@@ -807,6 +803,10 @@ mod interaction_tests {
             menu.dismiss(window, cx);
         });
         assert!(updated.is_ok(), "window update failed: {updated:?}");
+        // Reduced motion still plays a short crossfade before the dismissal.
+        cx.executor().advance_clock(
+            crate::ui::theme::motion::reduced::MAX_FADE + std::time::Duration::from_millis(1),
+        );
         cx.run_until_parked();
         assert_eq!(dismissed.get(), 1);
         drop(subscription);

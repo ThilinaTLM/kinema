@@ -1,4 +1,4 @@
-//! Surface container: radius LG, soft edge, optional elevation and hover lift.
+//! Surface container: radius LG, soft edge, optional lighting and hover lift.
 //!
 //! [`Card::new`] is static content. [`Card::interactive`] is a [`Pressable`]
 //! button (named, focusable, Enter/Space activate) whose hover brightens the
@@ -8,7 +8,7 @@ use gpui::{prelude::*, *};
 use crate::{
     ui::motion::{interaction::StateFill, transition::HOVER},
     ui::primitives::pressable::{ClickHandler, Pressable},
-    ui::theme::{elevation, palette, radius, size, transparent},
+    ui::theme::{lighting, palette, radius, size, transparent},
 };
 
 #[derive(IntoElement)]
@@ -81,9 +81,13 @@ impl Styled for Card {
 impl RenderOnce for Card {
     fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
-        let rest_fill = if self.raised { p.card } else { p.surface };
+        let rest_fill = if self.raised {
+            p.surface_2
+        } else {
+            p.surface_1
+        };
         let rest_shadow = if self.raised {
-            elevation::sm(&p)
+            lighting::lift_1(&p)
         } else {
             Vec::new()
         };
@@ -92,8 +96,8 @@ impl RenderOnce for Card {
                 .base
                 .bg(rest_fill)
                 .border(size::HAIRLINE)
-                .border_color(p.border)
-                .rounded(radius::LG)
+                .border_color(p.separator)
+                .rounded(radius::POSTER)
                 .shadow(rest_shadow)
                 .children(self.children)
                 .into_any_element();
@@ -104,22 +108,22 @@ impl RenderOnce for Card {
             .transition(HOVER)
             .fill(StateFill::hover(
                 rest_fill,
-                if self.lift { p.popover } else { rest_fill },
+                if self.lift { p.surface_3 } else { rest_fill },
             ));
         *card.style() = self.base.style().clone();
         let card = card
             .border(size::HAIRLINE)
-            .border_color(p.border)
-            .rounded(radius::LG);
+            .border_color(p.separator)
+            .rounded(radius::POSTER);
         let card = if self.lift {
             // Resting shadow for a flat card is the lifted one at zero alpha.
-            let mut from = elevation::sm(&p);
+            let mut from = lighting::lift_1(&p);
             if !self.raised {
                 for shadow in &mut from {
                     shadow.color = transparent(shadow.color);
                 }
             }
-            card.hover_shadow(from, elevation::md(&p))
+            card.hover_shadow(from, lighting::lift_2(&p))
         } else {
             card.shadow(rest_shadow)
         };

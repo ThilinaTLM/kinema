@@ -26,7 +26,7 @@ use crate::{
     ui::primitives::segmented::Segmented,
     ui::primitives::text_input::TextInputEvent,
     ui::primitives::toast::{ToastHost, ToastSpec},
-    ui::theme::typography::{TextSize, TypeExt},
+    ui::theme::typography::{TextRole, TypeExt},
     ui::theme::{self, size, space as s},
 };
 mod header;
@@ -289,7 +289,7 @@ impl Render for MainWindow {
                         .tooltip(back_name)
                         .debug_selector(|| "detail-back".into())
                         .flex_none()
-                        .rounded(theme::radius::LG)
+                        .rounded(theme::radius::POSTER)
                         .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
                         .child(ToolbarChip::new(IconName::ArrowLeft, back_label).chevron(false))
                 })
@@ -395,11 +395,11 @@ impl Render for MainWindow {
             .relative()
             .flex()
             .flex_col()
-            .bg(p.background)
-            .text_color(p.foreground)
-            .text(TextSize::Base)
+            .bg(p.canvas)
+            .text_color(p.ink_1)
+            .text(TextRole::Body)
             .child(div().flex_1().min_h_0().child(body))
-            .child(scroll_scrim(scrolled, p.background, m.toolbar_height()))
+            .child(scroll_scrim(scrolled, p.canvas, m.toolbar_height()))
             .child(toolbar)
             .child({
                 // One toast region per window: top-right, just below the header

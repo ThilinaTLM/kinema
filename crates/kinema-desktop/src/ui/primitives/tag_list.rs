@@ -2,7 +2,7 @@
 //! by an optional lighter origin label. No boxes: rows stay calm and tags
 //! never compete with badges or selection.
 use crate::{
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{palette, space},
 };
 use gpui::{prelude::*, *};
@@ -36,9 +36,9 @@ impl RenderOnce for TagList {
             .items_center()
             .gap_x(space::S12 - space::S2)
             .gap_y(space::S2)
-            .text(TextSize::Xs)
+            .text(TextRole::Caption)
             .weight(Weight::Semibold)
-            .text_color(p.subtle_foreground)
+            .text_color(p.ink_3)
             .children(self.tags.into_iter().map(|tag| div().child(tag)))
             .children(
                 self.origin
