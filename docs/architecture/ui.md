@@ -380,6 +380,15 @@ over it), aligned with the header's right edge, newest on top.
   conservative, because a stale UI is worse than an extra render.
 - Virtualize long collections. Do not trade away keyboard focus or tab stops for
   virtualization.
+- **Cached views** (`Entity::cached(style)`) skip render, layout, prepaint and
+  paint while nothing they read changed. Vendored patch 0015 makes them safe
+  for accessibility: a reused view keeps its nodes, focus and actions. Rules:
+  the style must give the view a definite size (it is laid out without its
+  content); notify the cached entity itself when its content changes, never
+  only its parent; and keep `.id(..)`/`.role(..)` on its controls as usual.
+  Cover each newly cached view with a `ui-probe-test` that reads
+  `VisualTestContext::a11y_tree()` across a reused frame (see
+  `ui/cached_view_a11y_tests.rs`).
 - Target budgets (p95 frame ≤ 16.7 ms, input ≤ 100 ms) are goals. They have not
   been measured. See [performance budgets](../proposals/performance-budgets.md).
 

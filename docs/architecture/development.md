@@ -13,7 +13,11 @@ set up that way.
 - **`unsafe_code = "forbid"`** applies to every crate except `kinema-mpv`, which
   denies `unsafe_op_in_unsafe_fn` instead and keeps its FFI in one place.
 - In the dev profile, dependencies and `kinema-mpv` build at `opt-level = 2`, so
-  codec and pixel loops stay usable in debug builds.
+  codec and pixel loops stay usable in debug builds. `kinema-desktop` and
+  `kinema-core` build at `opt-level = 1`, so layout, paint and animation in a
+  debug run are close to release. A one-line edit still rebuilds the app and
+  lab in about 5 s (measured 4.6–4.8 s at opt-level 0, 4.7–5.0 s at 1); a clean
+  rebuild of the two crates takes 35 s instead of 19 s.
 
 ### Features (`kinema-desktop`)
 
@@ -92,6 +96,7 @@ cargo test -p kinema-core --locked
 | --- | --- |
 | `RUST_LOG` | Overrides the log filter. For example, `RUST_LOG=kinema_desktop=debug`. It is the only log setting |
 | `MPV_LIBRARY_PATH` | Full path to the libmpv shared library |
+| `WGPU_VALIDATION=1` | Turns on WGPU/Vulkan API validation and debug labels (wgpu's `InstanceFlags::debugging()`). Off by default in every build profile, debug included, because it costs every frame (vendored patch 0014). Use it when you touch GPU code, and for native player probes, whose GPU-error guard only sees validation errors when it is on. The other `WGPU_*` flag variables (`WGPU_GPU_BASED_VALIDATION`, …) still apply |
 | `KINEMA_PLAYER_DIAGNOSTICS=1` | Opt-in acquisition and render cadence summaries (target `kinema_desktop::media_performance`). Off by default because it costs extra timers and log volume. Diagnostic counters for "accepted image" FPS count UI-accepted frames, not displayed frames |
 
 Logs go to stderr and to `cache/logs/kinema.YYYY-MM-DD`, keeping 7 files
@@ -143,14 +148,22 @@ Linux only.
 - `agent-desktop` can reach the window over the same bus, but its `snapshot` and
   `screenshot` refuse AccessKit windows (unproven window identity), so the
   driver reads AT-SPI itself.
+- **The lab window is focused.** There is no window manager in the private
+  Xvfb, and GPUI caps inactive windows at 30 fps, so the driver sets X input
+  focus on the window it starts and on every window it switches to. Lab
+  recordings then show up to 60 distinct frames per second
+  (`frames VIDEO --rate`). On a large window the Xvfb present path can still
+  limit the rate (about 30 fps at 1440×900 on the reference laptop), so judge
+  smoothness at 1024×640 or smaller.
 - Audits and captures are review evidence, not baselines or proof that a
   platform is supported. `test_uidriver.py` tests the driver's pure logic in CI.
 
 ## Vendored patches
 
 GPUI 0.3.9 cannot present externally produced GPU textures, cannot hide
-individual windows, does not expose key repeat and cannot hide the pointer on
-request. Kinema therefore owns **reproducible patches** for `gpui-pre`, `gpui-pre-wgpu`, `gpui-pre-apple`,
+individual windows, does not expose key repeat, cannot hide the pointer on
+request, turns on Vulkan validation in every debug build and drops the
+accessibility nodes of reused cached views. Kinema therefore owns **reproducible patches** for `gpui-pre`, `gpui-pre-wgpu`, `gpui-pre-apple`,
 `gpui-pre-windows` and `wgpu-hal`. They are applied through root
 `[patch.crates-io]` to sources in `vendor/`.
 
@@ -160,6 +173,8 @@ request. Kinema therefore owns **reproducible patches** for `gpui-pre`, `gpui-pr
 | 0010–0011 | `Window::{hide_window, show_window}` for close-to-background |
 | 0012 | `KeystrokeEvent::is_held` (native key-repeat state) |
 | 0013 | `App::hide_cursor_until_mouse_moves` (pointer hiding over idle video) |
+| 0014 | Opt-in WGPU validation (`WGPU_VALIDATION=1`) instead of on in every debug build |
+| 0015 | Reused cached views keep their accessibility nodes, focus and actions; test windows can activate accessibility (`VisualTestContext::{simulate_a11y_activation, a11y_tree, simulate_a11y_action}`) |
 
 `vendor/souvlaki` is a separate media-controls fork, documented in
 `vendor/souvlaki/KINEMA-PATCH.md`.

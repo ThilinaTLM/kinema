@@ -435,7 +435,7 @@ class Session:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         home = Path(tempfile.mkdtemp(prefix=f"kinema-uidriver-{name}-"))
         home.chmod(0o700)
-        env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TERM", "RUST_LOG", "RUST_BACKTRACE")}
+        env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TERM", "RUST_LOG", "RUST_BACKTRACE", "WGPU_VALIDATION")}
         env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / "config"), XDG_CACHE_HOME=str(home / "cache"),
                    XDG_DATA_HOME=str(home / "data"), XDG_RUNTIME_DIR=str(home), XDG_SESSION_TYPE="x11",
                    # Software Vulkan keeps Xvfb rendering independent of the host GPU when present.
@@ -469,6 +469,9 @@ class Session:
         self.info["density"] = density
         self.info["window"] = self.info["main_window"] = _wait(lambda: self._find_window(), 20, "the lab window")
         self.path(self.name).write_text(json.dumps(self.info, indent=2))
+        # There is no window manager, so nothing focuses the window. GPUI caps
+        # an inactive window at 30 fps, which halves animation frame rates.
+        self.focus_window()
         try:
             _wait(lambda: self._atspi_app() is not None, 15, "the accessibility tree")
         except DriverError as error:
@@ -598,6 +601,7 @@ class Session:
             raise DriverError(f"{selector!r} matched {len(matches)} window(s). Windows: {listing}")
         self.info["window"] = matches[0][0]
         self._x("windowraise", matches[0][0], check=False)
+        self.focus_window()
         self._save()
         return matches[0]
 
@@ -610,6 +614,7 @@ class Session:
         if main not in ids:
             raise DriverError("no lab window is open any more; run `stop` then `start`")
         self.info["window"] = main
+        self.focus_window()
         self._save()
         return f"the active window closed; now on the main window {self.title()!r}"
 
@@ -1004,6 +1009,48 @@ def filmstrip(video: Path, out: Path, fps: float = 4, columns: int = 4, width: i
     raise DriverError(f"ffmpeg could not make a filmstrip: {result.stderr.strip()[-600:]}")
 
 
+def distinct_times(diffs: list[tuple[float, float]], threshold: float = 12) -> list[float]:
+    """Timestamps of frames whose largest pixel change from the previous frame
+    exceeds `threshold` (0-255); x264 noise on a still frame stays below it."""
+    return [t for t, diff in diffs if diff > threshold]
+
+
+def motion_bursts(times: list[float], gap: float = 0.1) -> list[dict]:
+    """Group changed-frame timestamps into bursts split by more than `gap`
+    seconds of stillness; `rate` is distinct frames per second within a burst."""
+    bursts: list[list[float]] = []
+    for t in times:
+        if bursts and t - bursts[-1][-1] <= gap:
+            bursts[-1].append(t)
+        else:
+            bursts.append([t])
+    out = []
+    for b in bursts:
+        span = b[-1] - b[0]
+        out.append({"start": round(b[0], 3), "frames": len(b), "ms": round(span * 1000),
+                    "rate": round((len(b) - 1) / span, 1) if span > 0 else None})
+    return out
+
+
+def frame_rate(video: Path, crop: tuple[int, int, int, int] | None = None, threshold: float = 12) -> dict:
+    """Distinct frames per second in each burst of motion of a recording."""
+    _require("ffmpeg")
+    vf = (f"crop={crop[2]}:{crop[3]}:{crop[0]}:{crop[1]}," if crop else "") + \
+        "format=gray,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=-"
+    result = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(video), "-vf", vf,
+                             "-f", "null", "-"], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise DriverError(f"ffmpeg could not read {video}: {result.stderr.strip()[-600:]}")
+    diffs, t = [], None
+    for line in result.stdout.splitlines():
+        if m := re.search(r"pts_time:([0-9.]+)", line):
+            t = float(m.group(1))
+        elif (m := re.match(r"lavfi\.signalstats\.YMAX=([0-9.]+)", line)) and t is not None:
+            diffs.append((t, float(m.group(1))))
+    bursts = motion_bursts(distinct_times(diffs, threshold))
+    return {"frames": len(diffs) + 1, "bursts": bursts}
+
+
 def image_diff(before: Path, after: Path, out: Path | None = None, threshold: int = 0) -> dict:
     """Compare two screenshots: changed pixels, their bounding box, and
     optionally an image with the changed area marked in red."""
@@ -1148,6 +1195,8 @@ def main(argv=None) -> int:
     p.add_argument("out", nargs="?", type=Path)
     p.add_argument("--fps", type=float, default=4, help="frames sampled per second (max 48 kept)")
     p.add_argument("--crop", help="X,Y,W,H region in window pixels, enlarged in the strip")
+    p.add_argument("--rate", action="store_true",
+                   help="instead of a strip, print distinct frames/s in each burst of motion")
     p = sub.add_parser("diff", help="compare two PNGs (works without a session)")
     p.add_argument("before", type=Path)
     p.add_argument("after", type=Path)
@@ -1185,6 +1234,13 @@ def main(argv=None) -> int:
                 if not m:
                     raise DriverError("--crop is X,Y,W,H")
                 crop = tuple(int(v) for v in m.groups())
+            if args.rate:
+                result = frame_rate(args.video, crop)
+                _emit(args, result, "\n".join(
+                    [f"{result['frames']} frames, {len(result['bursts'])} burst(s) of motion"]
+                    + [f"  {b['start']:.2f}s: {b['frames']} distinct in {b['ms']} ms"
+                       + (f" = {b['rate']}/s" if b["rate"] else "") for b in result["bursts"]]))
+                return 0
             print(filmstrip(args.video, out, args.fps, crop=crop))
             return 0
         if args.cmd == "diff":

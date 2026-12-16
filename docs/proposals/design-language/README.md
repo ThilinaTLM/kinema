@@ -254,9 +254,9 @@ plus the lab. Its results, in order of impact:
      (2–3.5 ms in release, 4–6 ms in debug).
    - Looping skeletons keep the window redrawing at the display rate.
    - A spike with `.cached()` poster cards cut a hover frame to 6 views and
-     174 nodes. But cached views currently **drop out of the accessibility
-     tree**, so caching needs a vendored GPUI patch that replays a11y nodes
-     on reuse.
+     174 nodes. Cached views used to **drop out of the accessibility
+     tree**; vendored patch 0015 now replays their nodes, focus and actions
+     on reuse (phase 0, see `vendor/patches/README.md`).
 2. **Debug builds are slow twice over.** `kinema-desktop` builds at
    opt-level 0, and debug turns on Vulkan validation (+0.8 ms per present).
 
@@ -268,9 +268,13 @@ plus the lab. Its results, in order of impact:
 
    At 165 Hz the debug build drops every other frame; release holds the
    frame budget.
-3. **The lab under-represents motion.** Unfocused Xvfb windows are capped at
-   30 fps, which gives about 20 distinct frames per second in recordings. Lab
-   captures must not be used to judge smoothness.
+3. **The lab under-represented motion.** Unfocused Xvfb windows are capped at
+   30 fps, which gave about 20 distinct frames per second in recordings.
+   Fixed in phase 0: the UI driver focuses the lab window. A 280 ms crossfade
+   at 1024×640 went from 20–22 to 53–60 distinct frames/s, and a menu opening
+   from 17 to 48–60 (`frames VIDEO --rate`). At 1440×900 the Xvfb present path
+   on the reference laptop still limits it to about 30 (it was 20), so judge
+   smoothness at 1024×640 or smaller.
 4. **The presets feel slow.**
    - Poster facts are readable only after 430 ms.
    - Popups start at opacity 0, so their first frame is invisible.
@@ -312,10 +316,11 @@ plus the lab. Its results, in order of impact:
   - **Comet bar:** two quads.
   - **Determinate ring:** a canvas path. It adds a 4× MSAA pass, so use it
     sparingly.
-- **Dev profile:** opt-level 1 for `kinema-desktop` and `kinema-core`. An
-  incremental rebuild then takes about 8 s instead of 4 s.
-- **Vulkan validation** becomes opt-in (`WGPU_VALIDATION=1`) through a
-  vendored patch.
+- **Dev profile (done, phase 0):** opt-level 1 for `kinema-desktop` and
+  `kinema-core`. A one-line edit rebuilds the app and lab in 4.7–5.0 s
+  (4.6–4.8 s before); a clean rebuild of the two crates takes 35 s (19 s).
+- **Vulkan validation (done, phase 0)** is opt-in (`WGPU_VALIDATION=1`),
+  vendored patch 0014.
 - **Platform (unconfirmed):**
   - On X11, the refresh timer uses the first monitor's rate, not the
     window's monitor's.

@@ -45,7 +45,7 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
 | Wait | `wait SELECTOR [--gone] [--timeout 10]`, `settle` (`settled`, `animating` or `unsettled`) |
 | Screenshot | `shot out.png [--annotate]`; `--annotate` draws each ref and box |
 | Recording | `record start out.mp4 [--fps 30]` … actions … `record stop --strip` |
-| Look at a video | `frames video.mp4 [out.png] [--fps 4] [--crop X,Y,W,H]`: grid of timestamped frames (max 48); `--crop` enlarges one region |
+| Look at a video | `frames video.mp4 [out.png] [--fps 4] [--crop X,Y,W,H]`: grid of timestamped frames (max 48); `--crop` enlarges one region. `--rate` prints distinct frames/s per burst of motion instead |
 | Compare images | `diff before.png after.png [--out marked.png] [--threshold N]`; exit 1 when they differ |
 | Layout audit | `audit --profile phone` for the current size |
 | Every size at once | `sweep [--profiles phone,tv] [--out DIR] [--density auto\|NAME]` |
@@ -54,7 +54,7 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
 
 **Windows:** every command works on the *active* window: `tree`, input, `shot`, `record`, `audit` and `sweep`, with coordinates relative to that window. A session starts on the main window. A window that opens (Settings is a separate window) stays inactive until you run `window`. If the active window closes, the driver falls back to the main window and says so.
 
-**Recordings** are for motion (transitions, hover feedback, spinners); a screenshot is cheaper for a static state. You cannot watch an MP4, so read the PNG from `record stop --strip` or `frames`; raise `--fps` and add `--crop` for a short transition on one element. A recording keeps the window and size it had at `record start`, so resize and switch windows first.
+**Recordings** are for motion (transitions, hover feedback, spinners); a screenshot is cheaper for a static state. You cannot watch an MP4, so read the PNG from `record stop --strip` or `frames`; raise `--fps` and add `--crop` for a short transition on one element. A recording keeps the window and size it had at `record start`, so resize and switch windows first. The active window is X-focused, so it renders at up to 60 fps (GPUI caps unfocused windows at 30): check smoothness with `record start --fps 60` and `frames --rate --crop` on the animating element, at 1024×640 or smaller, since larger windows can be limited by Xvfb presentation (about 30 fps at 1440×900).
 
 **Comparing:** `diff` only lossless screenshots from `shot`. Frames taken from an MP4 carry compression noise and differ in a large share of pixels even when nothing moved.
 

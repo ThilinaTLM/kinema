@@ -93,3 +93,11 @@ opt-level = 2
 # per-pixel packing/alpha loops optimized for representative dev playback.
 [profile.dev.package.kinema-mpv]
 opt-level = 2
+
+# Light optimization keeps UI layout/paint and catalog policies representative
+# in dev runs and lab recordings; opt-level 1 keeps incremental rebuilds short.
+[profile.dev.package.kinema-desktop]
+opt-level = 1
+
+[profile.dev.package.kinema-core]
+opt-level = 1

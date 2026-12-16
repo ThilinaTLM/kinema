@@ -506,7 +506,7 @@ impl WgpuContext {
                 feature = "gpu-video-experiment"
             )))]
             backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
-            flags: wgpu::InstanceFlags::default(),
+            flags: instance_flags(std::env::var("WGPU_VALIDATION").ok().as_deref()).with_env(),
             backend_options: wgpu::BackendOptions::default(),
             memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
             display,
@@ -798,9 +798,38 @@ fn parse_pci_id(id: &str) -> anyhow::Result<u32> {
     u32::from_str_radix(id, 16).context("parsing PCI ID as hex")
 }
 
+/// Kinema: API validation and debug labels are opt-in, whatever the build
+/// profile. wgpu's default enables them whenever `debug_assertions` is on,
+/// which makes every debug frame pay for the Vulkan validation layer.
+/// `WGPU_VALIDATION` set to anything but `0` restores wgpu's debugging flags;
+/// the other `WGPU_*` flag variables still apply through `with_env`.
+#[cfg(not(target_family = "wasm"))]
+fn instance_flags(validation: Option<&str>) -> wgpu::InstanceFlags {
+    match validation {
+        Some(value) if value != "0" => wgpu::InstanceFlags::debugging(),
+        _ => wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{DeviceErrorState, parse_pci_id};
+
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn validation_is_opt_in_regardless_of_build_profile() {
+        use super::instance_flags;
+        use wgpu::InstanceFlags;
+        for off in [None, Some("0")] {
+            let flags = instance_flags(off);
+            assert!(!flags.contains(InstanceFlags::VALIDATION), "{off:?}");
+            assert!(!flags.contains(InstanceFlags::DEBUG), "{off:?}");
+            assert!(flags.contains(InstanceFlags::VALIDATION_INDIRECT_CALL));
+        }
+        for on in [Some("1"), Some("true")] {
+            assert_eq!(instance_flags(on), InstanceFlags::debugging(), "{on:?}");
+        }
+    }
 
     #[test]
     fn device_errors_are_observed_independently() {

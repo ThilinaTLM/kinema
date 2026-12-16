@@ -462,6 +462,12 @@ impl TestAppContext {
         self.test_window(window_handle).simulate_resize(size);
     }
 
+    /// Simulates assistive technology connecting to the window, so it builds
+    /// an accessibility tree every frame. Run until parked to draw it.
+    pub fn simulate_window_a11y_activation(&self, window_handle: AnyWindowHandle) {
+        self.test_window(window_handle).simulate_a11y_activation();
+    }
+
     /// Simulates a change in whether the platform is presenting the window.
     pub fn simulate_window_visibility_change(
         &self,
@@ -1001,6 +1007,25 @@ impl VisualTestContext {
     /// Simulates the user resizing the window to the new size.
     pub fn simulate_resize(&self, size: Size<Pixels>) {
         self.simulate_window_resize(self.window, size)
+    }
+
+    /// Simulates assistive technology connecting to this window.
+    pub fn simulate_a11y_activation(&self) {
+        self.simulate_window_a11y_activation(self.window);
+        self.background_executor.run_until_parked();
+    }
+
+    /// Sends an accessibility action request to this window and runs until
+    /// it has been handled.
+    pub fn simulate_a11y_action(&self, request: accesskit::ActionRequest) {
+        self.test_window(self.window).simulate_a11y_action(request);
+        self.background_executor.run_until_parked();
+    }
+
+    /// The last full accessibility tree this window sent to the adapter;
+    /// `None` until accessibility is active and a frame was drawn.
+    pub fn a11y_tree(&self) -> Option<accesskit::TreeUpdate> {
+        self.test_window(self.window).a11y_tree()
     }
 
     /// Simulates a change in whether the platform is presenting this window.
