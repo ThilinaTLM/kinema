@@ -139,14 +139,17 @@ pub fn hover_state(
 ) -> (bool, impl Fn(&bool, &mut Window, &mut App) + 'static) {
     let state = window.use_keyed_state(key, cx, |_, _| false);
     let hovered = *state.read(cx);
-    (hovered, move |value: &bool, _: &mut Window, cx: &mut App| {
-        state.update(cx, |state, cx| {
-            if *state != *value {
-                *state = *value;
-                cx.notify();
-            }
-        })
-    })
+    (
+        hovered,
+        move |value: &bool, _: &mut Window, cx: &mut App| {
+            state.update(cx, |state, cx| {
+                if *state != *value {
+                    *state = *value;
+                    cx.notify();
+                }
+            })
+        },
+    )
 }
 
 /// Rest, hover and pressed fills of an interactive surface. Derive them from
@@ -244,7 +247,11 @@ mod tests {
         let mid = fill.at(0.5);
         assert!((mid.a - p.accent.a * 0.5).abs() < 1e-3, "alpha fades in");
         // A transparent start keeps the target hue instead of passing through black.
-        assert!((mid.l - p.accent.l).abs() < 1e-3, "{mid:?} vs {:?}", p.accent);
+        assert!(
+            (mid.l - p.accent.l).abs() < 1e-3,
+            "{mid:?} vs {:?}",
+            p.accent
+        );
         let opaque = mix(p.secondary, p.accent, 0.5);
         assert!(opaque.l > p.secondary.l && opaque.l < p.accent.l);
         assert_eq!(opaque.a, 1.0);

@@ -43,7 +43,7 @@ pub use layout::{
     grid_columns,
 };
 pub use list_row::ListRow;
-pub use pressable::{ClickHandler, Pressable, ToggleState};
 pub use menu::{menu_item, menu_item_icon};
+pub use pressable::{ClickHandler, Pressable, ToggleState};
 pub use section::Section;
 pub use skeleton::{Skeleton, SkeletonShape, SkeletonText};

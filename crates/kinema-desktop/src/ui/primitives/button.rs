@@ -20,9 +20,9 @@ use gpui::{prelude::*, *};
 
 use crate::{
     ui::motion::{self, AnimateExt, interaction::StateFill},
-    ui::primitives::pressable::{ClickHandler, Pressable, ToggleState},
     ui::primitives::Icon,
     ui::primitives::IconName,
+    ui::primitives::pressable::{ClickHandler, Pressable, ToggleState},
     ui::theme::motion::timing,
     ui::theme::typography::{TextSize, TypeExt, Weight},
     ui::theme::{ControlSize, Palette, metrics, opacity, palette, radius, size, space},

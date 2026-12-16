@@ -12,11 +12,11 @@
 //! trap) where `overlay::presentation_for` asks for one; see
 //! [`Popover::presentation`].
 use crate::{
-    ui::primitives::Pressable,
     ui::motion::{
         Presence,
         transition::{POPUP_IN, POPUP_OUT, SHEET},
     },
+    ui::primitives::Pressable,
     ui::primitives::overlay::{self, Anchored, Layer, Placement, Presentation},
     ui::theme::{metrics, palette, radius, space},
 };

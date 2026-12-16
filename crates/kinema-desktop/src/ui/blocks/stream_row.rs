@@ -13,8 +13,8 @@ use gpui::{prelude::*, *};
 use crate::{
     ui::motion::interaction::StateFill,
     ui::primitives::Icon,
-    ui::primitives::Pressable,
     ui::primitives::IconName,
+    ui::primitives::Pressable,
     ui::theme::typography::{TextSize, TypeExt, Weight},
     ui::theme::{metrics, palette, radius, space},
 };

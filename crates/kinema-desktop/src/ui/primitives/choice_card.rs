@@ -16,8 +16,8 @@ use crate::ui::theme::layout::controls::CHOICE_TILE_WIDTH;
 use crate::{
     ui::motion::interaction::StateFill,
     ui::primitives::Icon,
-    ui::primitives::pressable::{ClickHandler, Pressable},
     ui::primitives::IconName,
+    ui::primitives::pressable::{ClickHandler, Pressable},
     ui::theme::typography::{TextSize, TypeExt, Weight},
     ui::theme::{ControlSize, metrics, palette, radius, size, space},
 };
@@ -200,43 +200,43 @@ impl RenderOnce for ChoiceChip {
         .selected(selected)
         .fill(choice_fill(&p, selected))
         .on_click_rc(handler)
-            .h(m.control(ControlSize::Sm))
-            .px(space::S12)
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap(space::S6)
-            .rounded(radius::MD)
-            .border(size::HAIRLINE)
-            .border_color(if selected { p.primary } else { p.border })
-            .when(self.multi && selected, |el| {
-                el.pl(space::S8).child(
-                    Icon::new(IconName::Check)
-                        .size(space::S12)
-                        .color(p.primary_text),
-                )
-            })
-            .child(
-                div()
-                    .text(TextSize::Sm)
-                    .weight(Weight::Medium)
-                    .text_color(if selected {
-                        p.primary_text
-                    } else {
-                        p.foreground
-                    })
-                    .child(self.label),
+        .h(m.control(ControlSize::Sm))
+        .px(space::S12)
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(space::S6)
+        .rounded(radius::MD)
+        .border(size::HAIRLINE)
+        .border_color(if selected { p.primary } else { p.border })
+        .when(self.multi && selected, |el| {
+            el.pl(space::S8).child(
+                Icon::new(IconName::Check)
+                    .size(space::S12)
+                    .color(p.primary_text),
             )
-            .children(self.count.map(|n| {
-                div()
-                    .text(TextSize::Sm)
-                    .text_color(if selected {
-                        p.primary_text
-                    } else {
-                        p.subtle_foreground
-                    })
-                    .child(n.to_string())
-            }))
+        })
+        .child(
+            div()
+                .text(TextSize::Sm)
+                .weight(Weight::Medium)
+                .text_color(if selected {
+                    p.primary_text
+                } else {
+                    p.foreground
+                })
+                .child(self.label),
+        )
+        .children(self.count.map(|n| {
+            div()
+                .text(TextSize::Sm)
+                .text_color(if selected {
+                    p.primary_text
+                } else {
+                    p.subtle_foreground
+                })
+                .child(n.to_string())
+        }))
     }
 }
 

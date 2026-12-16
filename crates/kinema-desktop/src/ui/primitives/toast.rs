@@ -38,8 +38,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{prelude::*, *};
 use crate::ui::primitives::pressable::ClickHandler;
+use gpui::{prelude::*, *};
 
 use crate::{
     ui::motion::{

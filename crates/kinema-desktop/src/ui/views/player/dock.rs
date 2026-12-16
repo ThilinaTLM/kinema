@@ -144,9 +144,10 @@ impl PlayerWindow {
             } else {
                 CursorStyle::Arrow
             })
-            .when(interaction::focus_visible(&self.controls[TIMELINE], window), |el| {
-                el.child(interaction::focus_ring(&p, &m, radius::MD))
-            })
+            .when(
+                interaction::focus_visible(&self.controls[TIMELINE], window),
+                |el| el.child(interaction::focus_ring(&p, &m, radius::MD)),
+            )
             .child(track)
             .when(seekable, |el| {
                 let size = if active {

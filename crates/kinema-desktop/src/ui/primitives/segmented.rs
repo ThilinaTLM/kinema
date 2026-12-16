@@ -15,8 +15,8 @@ use crate::{
         transition::FEEDBACK,
     },
     ui::primitives::Icon,
-    ui::primitives::Pressable,
     ui::primitives::IconName,
+    ui::primitives::Pressable,
     ui::theme::typography::{TextSize, TypeExt, Weight},
     ui::theme::{ControlSize, elevation, metrics, opacity, palette, radius, size, space},
 };
@@ -96,7 +96,9 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
         let p = *palette(cx);
         let m = metrics(cx);
         let focus = window
-            .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle().tab_stop(true))
+            .use_keyed_state(self.id.clone(), cx, |_, cx| {
+                cx.focus_handle().tab_stop(true)
+            })
             .read(cx)
             .clone();
         let ring = focus_visible(&focus, window);
@@ -171,79 +173,82 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                     }
                 }
             })
-                    .children(self.options.into_iter().enumerate().map(
-                        |(index, (value, label))| {
-                            let active = value == self.selected;
-                            let handler = self.on_change.clone();
-                            let inactive_ink = p.muted_foreground;
-                            let active_ink = p.primary_text;
-                            let pill = p.card;
-                            let face = div()
-                                .absolute()
-                                .size_full()
-                                .px(space::S12)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(inner)
-                                .text(TextSize::Sm)
-                                .weight(Weight::Medium)
-                                .when(active, |el| el.shadow(elevation::sm(&p)))
-                                .child(content(
-                                    index,
-                                    label.clone(),
-                                    if active {
-                                        p.primary_text
-                                    } else {
-                                        p.muted_foreground
-                                    },
-                                ));
-                            // Selected state is a raised pill that cross-fades, not an underline.
-                            let face = state_spring(
-                                face,
-                                "segment-pill",
-                                active,
-                                FEEDBACK,
-                                cx,
-                                move |el, t| {
-                                    el.bg(pill.opacity(t))
-                                        .text_color(inactive_ink.blend(active_ink.opacity(t)))
-                                },
-                            );
-                            Pressable::new(("segment", index), Role::Tab)
-                                .name(label.clone())
-                                .selected(active)
-                                .tab_stop(false)
-                                .fill(if active {
-                                    StateFill::fixed(transparent_black())
+            .children(
+                self.options
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (value, label))| {
+                        let active = value == self.selected;
+                        let handler = self.on_change.clone();
+                        let inactive_ink = p.muted_foreground;
+                        let active_ink = p.primary_text;
+                        let pill = p.card;
+                        let face = div()
+                            .absolute()
+                            .size_full()
+                            .px(space::S12)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(inner)
+                            .text(TextSize::Sm)
+                            .weight(Weight::Medium)
+                            .when(active, |el| el.shadow(elevation::sm(&p)))
+                            .child(content(
+                                index,
+                                label.clone(),
+                                if active {
+                                    p.primary_text
                                 } else {
-                                    StateFill::hover(transparent_black(), p.accent)
-                                })
-                                .h_full()
-                                .min_w(space::S32)
-                                // Width comes from an invisible copy of the label plus padding.
-                                .px(space::S12)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(inner)
-                                .text(TextSize::Sm)
-                                .weight(Weight::Medium)
-                                .aria_position_in_set(index + 1)
-                                .aria_size_of_set(count)
-                                .child(div().invisible().child(content(
-                                    index,
-                                    label,
-                                    p.muted_foreground,
-                                )))
-                                .child(face)
-                                .on_click(move |_, window, cx| {
-                                    if let Some(handler) = &handler {
-                                        handler(&value, window, cx);
-                                    }
-                                })
-                        },
-                    ))
+                                    p.muted_foreground
+                                },
+                            ));
+                        // Selected state is a raised pill that cross-fades, not an underline.
+                        let face = state_spring(
+                            face,
+                            "segment-pill",
+                            active,
+                            FEEDBACK,
+                            cx,
+                            move |el, t| {
+                                el.bg(pill.opacity(t))
+                                    .text_color(inactive_ink.blend(active_ink.opacity(t)))
+                            },
+                        );
+                        Pressable::new(("segment", index), Role::Tab)
+                            .name(label.clone())
+                            .selected(active)
+                            .tab_stop(false)
+                            .fill(if active {
+                                StateFill::fixed(transparent_black())
+                            } else {
+                                StateFill::hover(transparent_black(), p.accent)
+                            })
+                            .h_full()
+                            .min_w(space::S32)
+                            // Width comes from an invisible copy of the label plus padding.
+                            .px(space::S12)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(inner)
+                            .text(TextSize::Sm)
+                            .weight(Weight::Medium)
+                            .aria_position_in_set(index + 1)
+                            .aria_size_of_set(count)
+                            .child(div().invisible().child(content(
+                                index,
+                                label,
+                                p.muted_foreground,
+                            )))
+                            .child(face)
+                            .on_click(move |_, window, cx| {
+                                if let Some(handler) = &handler {
+                                    handler(&value, window, cx);
+                                }
+                            })
+                    }),
+            )
             .when(ring, |el| el.child(focus_ring(&p, &m, outer)))
     }
 }

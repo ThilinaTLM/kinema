@@ -411,7 +411,9 @@ impl RenderOnce for Pressable {
             .when_some(self.expanded, |el, expanded| el.aria_expanded(expanded))
             // A blocked element keeps focus it already has (a button that went
             // busy on Enter) but never takes it.
-            .when(!blocked || focus.is_focused(window), |el| el.track_focus(&focus))
+            .when(!blocked || focus.is_focused(window), |el| {
+                el.track_focus(&focus)
+            })
             .tab_stop(self.tab_stop && !blocked)
             .when_some(self.tab_index, |el, index| el.tab_index(index))
             .when(!has_slop, |el| el.on_hover(on_hover))
@@ -507,7 +509,11 @@ mod tests {
     fn blocking_and_long_press_routing() {
         let plain = Pressable::new("p", Role::Button);
         assert!(!plain.is_blocked());
-        assert!(Pressable::new("p", Role::Button).disabled(true).is_blocked());
+        assert!(
+            Pressable::new("p", Role::Button)
+                .disabled(true)
+                .is_blocked()
+        );
         assert!(Pressable::new("p", Role::Button).busy(true).is_blocked());
         assert!(plain.long_press_handler().is_none());
         let secondary = Pressable::new("p", Role::Button).on_secondary(|_, _, _| {});
@@ -528,8 +534,7 @@ mod interaction_tests {
     use gpui::{
         AnyWindowHandle, AppContext, ClickEvent, Context, InputEvent, IntoElement, KeyDownEvent,
         KeyUpEvent, Keystroke, LongPressEvent, MouseButton, MouseDownEvent, MouseUpEvent,
-        ParentElement, Render,
-        Role, Styled, TestAppContext, TouchPhase, Window, point, px,
+        ParentElement, Render, Role, Styled, TestAppContext, TouchPhase, Window, point, px,
     };
     use std::{cell::RefCell, rc::Rc};
 
@@ -576,11 +581,12 @@ mod interaction_tests {
             if secondary {
                 let seen = others.clone();
                 el = el.on_secondary(move |event, _, _| {
-                    seen.borrow_mut().push(if event.is_secondary() && !event.is_right_click() {
-                        Seen::LongPress
-                    } else {
-                        Seen::Secondary
-                    })
+                    seen.borrow_mut()
+                        .push(if event.is_secondary() && !event.is_right_click() {
+                            Seen::LongPress
+                        } else {
+                            Seen::Secondary
+                        })
                 });
             }
             if long_press {

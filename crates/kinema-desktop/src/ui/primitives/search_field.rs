@@ -210,14 +210,7 @@ impl Render for SearchField {
         } else {
             StateFill::fixed(fill)
         };
-        fill.apply(
-            field,
-            "search-field-fill",
-            hovered,
-            true,
-            FEEDBACK,
-            cx,
-        )
+        fill.apply(field, "search-field-fill", hovered, true, FEEDBACK, cx)
     }
 }
 

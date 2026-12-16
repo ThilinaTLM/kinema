@@ -6,8 +6,8 @@ use crate::{
     tmdb::{TmdbPage, TmdbTitle},
     ui::blocks::POSTER_ASPECT,
     ui::blocks::ViewState,
-    ui::primitives::Pressable,
     ui::motion::transition::HOVER,
+    ui::primitives::Pressable,
     ui::theme::elevation,
 };
 
