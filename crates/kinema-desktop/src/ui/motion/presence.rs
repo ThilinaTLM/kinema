@@ -59,6 +59,13 @@ impl Presence {
         presence
     }
 
+    /// Swap the enter and exit presets (an overlay whose presentation changed).
+    /// Used from the next render and the next close.
+    pub fn set_transitions(&mut self, enter: Transition, exit: Transition) {
+        self.enter = enter;
+        self.exit = exit;
+    }
+
     pub fn phase(&self) -> Phase {
         self.phase
     }

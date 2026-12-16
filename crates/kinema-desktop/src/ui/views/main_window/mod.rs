@@ -20,6 +20,7 @@ use crate::{
     ui::primitives::icon::IconName,
     ui::primitives::menu::Menu,
     ui::primitives::menu_item_icon,
+    ui::primitives::overlay::{Anchored, Placement},
     ui::primitives::popover::{Popover, PopoverAlign, PopoverHandle},
     ui::primitives::search_field::{SearchField, SearchFieldEvent},
     ui::primitives::segmented::Segmented,
@@ -412,16 +413,14 @@ impl Render for MainWindow {
             })
             .when_some(self.menu.clone(), |el, menu| {
                 el.child(
-                    deferred(
-                        anchored()
-                            .anchor(Anchor::TopRight)
-                            .position(point(
-                                window.viewport_size().width - inset,
-                                m.toolbar_height() + s::S8,
-                            ))
-                            .child(menu),
+                    Anchored::point(
+                        "overflow-menu",
+                        point(window.viewport_size().width - inset, m.toolbar_height()),
                     )
-                    .with_priority(10),
+                    .placement(Placement::BOTTOM_END)
+                    .offset(s::S8)
+                    .presentation(menu.read(cx).presentation())
+                    .child(menu),
                 )
             })
             .when_some(self.welcome.clone(), |el, welcome| el.child(welcome))

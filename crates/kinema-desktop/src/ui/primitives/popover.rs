@@ -7,13 +7,18 @@
 //! nonmodal, so Tab may leave it. The trigger is a [`Pressable`]: its focus
 //! ring sits inside the trigger edge (`radius::LG`, the header chip radius),
 //! over the face, and never shifts layout. Faces draw their own hover fill.
+//!
+//! Presentation: anchored below the trigger, or a bottom sheet (with a Tab
+//! trap) where `overlay::presentation_for` asks for one; see
+//! [`Popover::presentation`].
 use crate::{
     ui::primitives::Pressable,
     ui::motion::{
         Presence,
-        transition::{POPUP_IN, POPUP_OUT},
+        transition::{POPUP_IN, POPUP_OUT, SHEET},
     },
-    ui::theme::{elevation, metrics, palette, radius, size, space},
+    ui::primitives::overlay::{self, Anchored, Layer, Placement, Presentation},
+    ui::theme::{metrics, palette, radius, space},
 };
 use gpui::{prelude::*, *};
 
@@ -22,6 +27,7 @@ struct PopoverState {
     focus: FocusHandle,
     trigger: FocusHandle,
     on_open: Option<OnOpen>,
+    presentation: Presentation,
     _presence: Subscription,
 }
 type OnOpen = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
@@ -84,8 +90,10 @@ pub enum PopoverAlign {
 type TriggerBuilder = Box<dyn FnOnce(bool) -> AnyElement>;
 type ContentBuilder = Box<dyn FnOnce(PopoverHandle, &mut Window, &mut App) -> AnyElement>;
 
-/// The trigger toggles a floating panel below its bounds. Content may contain
-/// arbitrary interactive children; this is intentionally not a modal focus trap.
+/// The trigger toggles a floating panel below its bounds (or a bottom sheet,
+/// see [`Popover::presentation`]). Content may contain arbitrary interactive
+/// children. Anchored, it is intentionally not a modal focus trap; as a bottom
+/// sheet it traps Tab.
 #[derive(IntoElement)]
 pub struct Popover {
     id: ElementId,
@@ -93,6 +101,7 @@ pub struct Popover {
     content: Option<ContentBuilder>,
     align: PopoverAlign,
     label: Option<SharedString>,
+    presentation: Option<Presentation>,
     on_handle: Option<Box<dyn FnOnce(PopoverHandle)>>,
     on_open: Option<OnOpen>,
 }
@@ -104,6 +113,7 @@ impl Popover {
             content: None,
             align: PopoverAlign::Start,
             label: None,
+            presentation: None,
             on_handle: None,
             on_open: None,
         }
@@ -148,6 +158,12 @@ impl Popover {
         self.align = align;
         self
     }
+    /// Force a presentation. By default it follows the window class and
+    /// density (`overlay::presentation`), which is always anchored on desktop.
+    pub fn presentation(mut self, presentation: Presentation) -> Self {
+        self.presentation = Some(presentation);
+        self
+    }
     /// Accessible name of the trigger when its content is icon-only.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
@@ -164,10 +180,26 @@ impl RenderOnce for Popover {
                 focus: cx.focus_handle(),
                 trigger: cx.focus_handle().tab_stop(true),
                 on_open: None,
+                presentation: Presentation::Anchored,
             }
         });
+        let presentation = self
+            .presentation
+            .unwrap_or_else(|| overlay::presentation(window, cx));
         let on_open = self.on_open.take();
-        state.update(cx, |state, _| state.on_open = on_open);
+        state.update(cx, |state, cx| {
+            state.on_open = on_open;
+            if state.presentation != presentation {
+                state.presentation = presentation;
+                let (enter, exit) = match presentation {
+                    Presentation::Anchored => (POPUP_IN, POPUP_OUT),
+                    Presentation::BottomSheet => (SHEET, SHEET),
+                };
+                state
+                    .presence
+                    .update(cx, |presence, _| presence.set_transitions(enter, exit));
+            }
+        });
         if let Some(callback) = self.on_handle {
             callback(PopoverHandle(state.clone()));
         }
@@ -207,20 +239,18 @@ impl RenderOnce for Popover {
         if presence.read(cx).is_visible() {
             let outside_state = state.clone();
             let key_state = state.clone();
-            let panel = div()
+            let max = overlay::max_size(window.viewport_size());
+            let anchored = presentation == Presentation::Anchored;
+            let panel = overlay::surface(presentation, window, cx)
                 .id("popover-panel")
                 .role(Role::Dialog)
                 .when_some(panel_label, |el, label| el.aria_label(label))
                 .track_focus(&state.read(cx).focus)
                 .occlude()
-                .max_w(window.viewport_size().width - space::S16)
-                .bg(p.popover)
-                .rounded(radius::XL)
-                .border(size::HAIRLINE)
-                .border_color(p.border)
-                .shadow(elevation::lg(&p))
+                .when(anchored, |el| {
+                    el.max_w(max.width).max_h(max.height.max(m.row))
+                })
                 .text_color(p.foreground)
-                .max_h((window.viewport_size().height - space::S16).max(m.row))
                 .overflow_y_scroll()
                 .p(space::S12)
                 .on_mouse_down_out(move |_, window, cx| {
@@ -237,21 +267,15 @@ impl RenderOnce for Popover {
                         .map(|build| build(PopoverHandle(state.clone()), window, cx)),
                 );
             let panel = presence.read(cx).animate(panel, "popover", cx);
-            let (edge, corner) = match self.align {
-                PopoverAlign::Start => (div().absolute().top_full().left_0(), Anchor::TopLeft),
-                PopoverAlign::End => (div().absolute().top_full().right_0(), Anchor::TopRight),
-            };
             root = root.child(
-                edge.child(
-                    deferred(
-                        anchored()
-                            .anchor(corner)
-                            .offset(point(Pixels::ZERO, space::S6))
-                            .snap_to_window_with_margin(space::S8)
-                            .child(panel),
-                    )
-                    .priority(5),
-                ),
+                Anchored::parent("popover-overlay")
+                    .placement(match self.align {
+                        PopoverAlign::Start => Placement::BOTTOM_START,
+                        PopoverAlign::End => Placement::BOTTOM_END,
+                    })
+                    .layer(Layer::Popover)
+                    .presentation(presentation)
+                    .child(panel),
             );
         }
         root

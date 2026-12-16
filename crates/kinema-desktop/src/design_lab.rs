@@ -2,6 +2,7 @@
 use crate::{app_state::Resource, ui, ui::views::settings};
 mod layout_scene;
 mod motion_scene;
+mod overlays_scene;
 mod tokens_scene;
 
 use std::{rc::Rc, sync::Arc};
@@ -47,7 +48,7 @@ use crate::{
 
 actions!(design_lab, [NextFocus, PreviousFocus]);
 
-const SCENES: [&str; 62] = [
+const SCENES: [&str; 64] = [
     "patterns",
     "patterns-states",
     "detail-live-tmdb-movie",
@@ -118,6 +119,10 @@ const SCENES: [&str; 62] = [
     "adaptive",
     // Layout primitives: Stack, Cluster, Split, ResponsiveGrid.
     "layout",
+    // `overlay::Anchored` placements and an open popover / menu, presented for
+    // the window (bottom sheets with `--density touch` at phone size).
+    "overlays",
+    "overlays-menu",
 ];
 
 /// Entry point deliberately branches before any Kit initialization.
@@ -668,6 +673,7 @@ struct Lab {
     checked: bool,
     scroll: ScrollHandle,
     motion: Option<Entity<motion_scene::MotionScene>>,
+    overlays: Option<Entity<overlays_scene::OverlayScene>>,
     context: Option<Entity<Menu>>,
     _startup: Option<Task<()>>,
     focus: FocusHandle,
@@ -852,6 +858,10 @@ impl Lab {
         };
         let motion =
             (scene == "motion").then(|| cx.new(|cx| motion_scene::MotionScene::new(window, cx)));
+        let overlays = scene.starts_with("overlays").then(|| {
+            let menu = scene == "overlays-menu";
+            cx.new(|cx| overlays_scene::OverlayScene::new(menu, window, cx))
+        });
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         Self {
@@ -881,6 +891,7 @@ impl Lab {
             checked: true,
             scroll: ScrollHandle::new(),
             motion,
+            overlays,
             context,
         }
     }
@@ -2615,6 +2626,10 @@ impl Render for Lab {
                 Some(motion) => ScrollArea::new("motion-scroll", self.scroll.clone())
                     .child(motion.clone())
                     .into_any_element(),
+                None => div().into_any_element(),
+            },
+            "overlays" | "overlays-menu" => match &self.overlays {
+                Some(overlays) => overlays.clone().into_any_element(),
                 None => div().into_any_element(),
             },
             "patterns" => ScrollArea::new("patterns-scroll", self.scroll.clone())

@@ -263,6 +263,20 @@ pub mod controls {
     pub const NOTIFICATION_LIST_MAX_HEIGHT: Pixels = px(420.);
 }
 
+/// Placement of floating overlays (`ui::primitives::overlay`).
+pub mod overlay {
+    use super::super::space;
+    use gpui::Pixels;
+    /// Smallest distance between an anchored overlay and the window edge; an
+    /// overlay's largest size is the window minus this on each side.
+    pub const MARGIN: Pixels = space::S8;
+    /// Default distance between a trigger and its popover.
+    pub const GAP: Pixels = space::S6;
+    /// Space a bottom sheet always leaves above it, so the scrim stays
+    /// visible and tappable on short windows.
+    pub const SHEET_TOP_CLEARANCE: Pixels = space::S48;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
