@@ -27,7 +27,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y python3-pil desktop-file-utils appstream
       - run: /usr/bin/python3 packaging/test_assets.py
-      - run: node --test scripts/ui-probe/pixels.test.cjs
+      - run: /usr/bin/python3 .nerve/skills/qa-utils/scripts/test_uidriver.py
       - run: desktop-file-validate packaging/linux/dev.tlmtech.kinema.desktop
       - run: appstreamcli validate --no-net packaging/linux/dev.tlmtech.kinema.metainfo.xml
       # Releases only run on tags; exercise the tarball layout here with a stub binary.

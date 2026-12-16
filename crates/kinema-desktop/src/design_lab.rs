@@ -323,6 +323,8 @@ pub fn run_native() {
                             }
                             c
                         });
+                        // Production MainWindow::new installs Settings; fixtures do it here.
+                        settings::install(&coordinator, cx);
                         let main = crate::ui::views::main_window::MainWindow::with_coordinator(
                             coordinator,
                             window,
@@ -440,6 +442,7 @@ pub fn run_native() {
                             }
                             coordinator
                         });
+                        settings::install(&coordinator, cx);
                         crate::ui::views::main_window::MainWindow::with_coordinator(
                             coordinator,
                             window,
@@ -2690,6 +2693,7 @@ impl ProductionScene {
             });
             if scene.starts_with("detail-live-window") {
                 let detail_route = detail.clone();
+                settings::install(&coordinator, cx);
                 let main = cx.new(|cx| {
                     crate::ui::views::main_window::MainWindow::with_coordinator(
                         coordinator.clone(),

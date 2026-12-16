@@ -10,10 +10,9 @@ someone happens to notice them.
 
 ## Current state
 
-`ui-probe` and `scripts/ui-probe/native-verify.cjs` capture deterministic
-scenes in a private Xvfb, and `pixels.cjs` and `compare.cjs` exist. Captures go
-to `target/ui-probe/` and are treated as candidates only (see
-[development](../architecture/development.md#ui-probe-and-design-lab)).
+The `qa-utils` [UI driver](../architecture/development.md#ui-driver) captures
+deterministic `ui-probe` scenes in a private Xvfb and compares PNGs (`diff`).
+Captures go to `target/ui-driver/` and are treated as candidates only.
 
 ## Recommendation
 

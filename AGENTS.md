@@ -31,6 +31,10 @@
   background tasks, cancel obsolete work, and reject stale results with generations.
 - Keep credentials in OS secure storage, never ordinary settings, databases,
   manifests, or logs. Distinguish service failures from successful empty results.
+- Check GUI changes, including layout at phone/tablet/TV sizes, with the
+  `qa-utils` skill (`.nerve/skills/qa-utils/`).
+  Give interactive elements an `id`, a `role` and an accessible name; that is
+  what the driver (and screen readers) can see.
 - Add focused tests for domain rules and failure paths. Do not claim real provider,
   playback, or OS support based only on a compiling scaffold.
 - Validate from the repository root:

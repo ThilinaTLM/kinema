@@ -120,11 +120,31 @@ and `player`/`player-native` (real libmpv on supplied media,
 `bin/ui-probe.rs`. **Add a scene or row for every new component or visual
 token.**
 
-On Linux, `scripts/ui-probe/native-verify.cjs` captures scenes in a private Xvfb.
-It refuses to use `:0` and isolates HOME, XDG and D-Bus. Captures under
-`target/ui-probe/` are candidates for review, not baselines. Never capture the
-user's desktop. A visual-baseline pipeline is a
+Never capture the user's desktop. Lab captures are candidates for review, not
+baselines. A visual-baseline pipeline is a
 [proposal](../proposals/visual-baselines.md).
+
+### UI driver
+
+The project skill `qa-utils` (`.nerve/skills/qa-utils/`) holds the UI driver,
+`scripts/uidriver.py`. It drives a lab scene the way Puppeteer drives a web
+page: accessibility tree, real mouse and keyboard input, resizing,
+screenshots, screen recordings, image diffs, and layout audits at phone,
+tablet, TV and desktop sizes. Its `SKILL.md` is the usage guide. It runs on
+Linux only.
+
+- **Isolation.** Each session gets a private Xvfb, a private session D-Bus with
+  no service activation, a private AT-SPI bus and a temporary HOME. It never
+  uses the user's display, buses or data. Output goes to `target/ui-driver/`.
+- **The tree is the accessibility tree.** GPUI reports elements with an `id`
+  and a `role` to AccessKit, which exposes them over AT-SPI. The driver needs
+  no app hooks, but an element without a role and an accessible name can't be
+  found or audited, just as a screen reader can't see it.
+- `agent-desktop` can reach the window over the same bus, but its `snapshot` and
+  `screenshot` refuse AccessKit windows (unproven window identity), so the
+  driver reads AT-SPI itself.
+- Audits and captures are review evidence, not baselines or proof that a
+  platform is supported. `test_uidriver.py` tests the driver's pure logic in CI.
 
 ## Vendored patches
 
@@ -164,7 +184,7 @@ Obsolete PR runs are cancelled.
 
 | Job | Checks |
 | --- | --- |
-| `assets` | `packaging/test_assets.py`, pixel-tool tests, desktop-file and AppStream validation, release tarball layout (stub binary) |
+| `assets` | `packaging/test_assets.py`, UI-driver tests, desktop-file and AppStream validation, release tarball layout (stub binary) |
 | `fmt` | `cargo fmt --check` |
 | `native` (Ubuntu 24.04, macOS 15, Windows 2025) | Strict clippy, workspace tests, one ignored libmpv smoke test (CPU render only), and `ui-probe-test` clippy and lib tests |
 

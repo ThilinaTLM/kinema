@@ -115,7 +115,8 @@ What exists today (link the architecture page), and the constraints that apply.
 | [Desktop releases and distribution](desktop-releases.md) | platform | Draft |
 | [Player process isolation](player-process-isolation.md) | playback (debt) | Draft |
 | [Cancellable networking](cancellable-networking.md) | runtime (debt) | Draft |
-| [Mobile platforms](mobile-platforms.md) | platform | Draft |
+| [Mobile platforms](mobile-platforms.md) | platform | Accepted (direction) |
+| [Responsive layout](responsive-layout.md) | UI | Draft |
 
 ## Roadmap
 
@@ -160,9 +161,10 @@ design. Remove an item once it ships and its rules are in `architecture/`.
   [cross-platform qualification](cross-platform-qualification.md)
 - [ ] Windows installer, macOS distribution and a Linux AppImage in the
   tag-triggered release workflow: [desktop releases](desktop-releases.md)
-- [ ] Investigate Android and iOS (UI framework, embedded playback, touch
-  layouts). This is investigation only, with no support claim until it is
-  validated on real devices: [mobile platforms](mobile-platforms.md)
+- [ ] Android and Android TV through our own GPUI platform backend, starting
+  with responsive layout and touch/D-pad input. No support claim until it is
+  validated on real devices: [mobile platforms](mobile-platforms.md),
+  [responsive layout](responsive-layout.md)
 
 ## Not planned
 

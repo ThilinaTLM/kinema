@@ -39,4 +39,6 @@ __pycache__/
 .DS_Store
 *.swp
 .vscode
-.nerve
+# Nerve local state; only the shared skills are committed.
+/.nerve/*
+!/.nerve/skills/
