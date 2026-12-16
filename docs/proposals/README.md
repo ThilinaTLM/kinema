@@ -116,6 +116,7 @@ What exists today (link the architecture page), and the constraints that apply.
 | [Player process isolation](player-process-isolation.md) | playback (debt) | Draft |
 | [Cancellable networking](cancellable-networking.md) | runtime (debt) | Draft |
 | [Kinema component library](component-library.md) | UI | Draft |
+| [Design language: Lamp](design-language/README.md) | UI | Draft |
 | [Responsive layout, touch/D-pad input and Android](responsive-and-android-support/README.md) | UI / platform | Accepted (direction) · Draft (design) |
 
 ## Roadmap
