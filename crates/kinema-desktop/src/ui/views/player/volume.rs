@@ -149,7 +149,7 @@ impl PlayerWindow {
             .pb(s::S6)
             .rounded(radius::POPOVER)
             .bg(p.scrim)
-            .border_1()
+            .border(crate::ui::theme::size::HAIRLINE)
             .border_color(p.separator)
             .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
                 view.dock_hover = *hovered;

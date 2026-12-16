@@ -473,7 +473,7 @@ impl PlayerWindow {
             .occlude()
             .rounded(radius::POSTER)
             .bg(p.scrim)
-            .border_1()
+            .border(crate::ui::theme::size::HAIRLINE)
             .border_color(p.separator)
             .aria_label(label)
             // A press inside the card is a choice, not "other input".

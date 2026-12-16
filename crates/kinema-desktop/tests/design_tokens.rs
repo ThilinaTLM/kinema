@@ -350,6 +350,25 @@ fn style_violations(line: &str, out: &mut Vec<String>) {
             out.push(pat.into());
         }
     }
+    // GPUI's numeric border helpers (`border_1()`, `border_t_2()`): edges
+    // take a `size` token when a surface needs one at all.
+    for (p, _) in line.match_indices(".border_") {
+        let rest = &line[p + ".border_".len()..];
+        let rest = ["t_", "b_", "l_", "r_", "x_", "y_"]
+            .iter()
+            .find_map(|side| rest.strip_prefix(side))
+            .unwrap_or(rest);
+        if starts_digit(rest) {
+            out.push(".border_<n>()".into());
+        }
+    }
+    // Raw hover styling: state fills go through `Pressable` / `StateFill`
+    // so they animate and respect reduced motion.
+    for (p, _) in line.match_indices(".hover(") {
+        if line[p + ".hover(".len()..].trim_start().starts_with('|') {
+            out.push(".hover(|..|)".into());
+        }
+    }
 }
 
 /// `rel` is the path below `src/ui`, with `/` separators.
@@ -386,6 +405,20 @@ fn scan_source(rel: &str, src: &str) -> (Vec<Violation>, usize) {
             }
         }
         if in_prim {
+            // Lamp: tone and rim, never borders.
+            for pat in [
+                ".border(",
+                ".border_t(",
+                ".border_b(",
+                ".border_l(",
+                ".border_r(",
+                ".border_x(",
+                ".border_y(",
+            ] {
+                if line.contains(pat) {
+                    hits.push(format!("lamp: {pat}"));
+                }
+            }
             for pat in ["crate::ui::blocks", "super::super::blocks"] {
                 if line.contains(pat) {
                     hits.push(format!("layer: {pat}"));
@@ -496,11 +529,18 @@ mod scanner {
 
     #[test]
     fn negative_control_catches_violations() {
-        let src = "fn f() {\n    div().p_2().w(px(12.0)).bg(rgb(0xffffff)).text_sm();\n}\n";
+        let src = "fn f() {\n    div().p_2().w(px(12.0)).bg(rgb(0xffffff)).text_sm().border_1().border_t_2().hover(|s| s);\n}\n";
         let v = scan_source("blocks/a.rs", src).0;
         assert!(v.iter().all(|v| v.line == 2));
         let w: Vec<_> = v.iter().map(|v| v.what.as_str()).collect();
-        for want in ["px(<digit>", "rgb(", ".p_2()", ".text_sm()"] {
+        for want in [
+            "px(<digit>",
+            "rgb(",
+            ".p_2()",
+            ".text_sm()",
+            ".border_<n>()",
+            ".hover(|..|)",
+        ] {
             assert!(w.contains(&want), "missing {want}: {w:?}");
         }
         assert!(whats("views/a.rs", "let d = Duration::from_millis(200);").len() == 1);
@@ -519,6 +559,35 @@ mod scanner {
         );
         assert!(whats("views/a.rs", "fn f() -> Hsla {\n}\nimpl Foo for Hsla {").is_empty());
         assert!(whats("views/a.rs", "d.gap_x_3().size_4().mt_1()").len() == 3);
+    }
+
+    #[test]
+    fn borders_and_raw_hover() {
+        // Numeric helpers and raw hover closures are flagged everywhere.
+        assert_eq!(
+            whats(
+                "views/a.rs",
+                "fn f() { div().border_b_1().hover( |s| s); }\n"
+            ),
+            vec![".border_<n>()", ".hover(|..|)"]
+        );
+        // A token edge is fine in views; primitives use tone and rim only.
+        assert!(whats("views/a.rs", "fn f() { div().border(size::HAIRLINE); }\n").is_empty());
+        assert_eq!(
+            whats(
+                "primitives/a.rs",
+                "fn f() { div().border_t(size::HAIRLINE); }\n"
+            ),
+            vec!["lamp: .border_t("]
+        );
+        // Methods that merely share the name pass.
+        assert!(
+            whats(
+                "primitives/a.rs",
+                "fn f() { nav.hover(&items, 3); el.border_color(c); }\n"
+            )
+            .is_empty()
+        );
     }
 
     #[test]

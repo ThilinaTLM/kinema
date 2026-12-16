@@ -41,7 +41,7 @@ impl Transfers {
             .flex_col()
             .gap(s::S4)
             .pb(s::S8)
-            .border_b_1()
+            .border_b(crate::ui::theme::size::HAIRLINE)
             .border_color(p.separator)
             .child(
                 ListRow::new(("session-row", i), identity)

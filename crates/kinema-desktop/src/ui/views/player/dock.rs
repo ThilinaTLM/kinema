@@ -187,7 +187,7 @@ impl PlayerWindow {
                         .items_center()
                         .rounded(radius::CONTROL)
                         .bg(p.scrim)
-                        .border_1()
+                        .border(crate::ui::theme::size::HAIRLINE)
                         .border_color(p.separator)
                         .child(
                             div()
