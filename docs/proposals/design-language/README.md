@@ -189,19 +189,83 @@ library's `Pressable`; Lamp is the face.
 
 ## Motion
 
-- The board's motion section compares today's linear and ease-out curves
-  with Lamp springs.
-- The native fixes depend on the
-  frame-pacing investigation, which is still running. Its results will go
-  here: debug against release, the redraw scope, the present mode.
-- Expected fixes:
-  1. Isolate animated subtrees (cards, header, toasts) into small views, so a
-     tick doesn't re-render the page.
-  2. Animate paint properties (colors, shadows, gradients, sprite transforms)
-     instead of layout where possible.
-  3. Replace eased presets with spring tokens.
-  4. Remove the hover intent delay and the stagger above 15 ms.
-  5. Check the dev profile's optimization level for `kinema-desktop`.
+The frame-pacing investigation (2026-12-16) used real-display frame logging
+plus the lab. Its results, in order of impact:
+
+1. **Every animation frame re-renders the whole window.**
+   - `request_animation_frame` notifies the calling view, and that dirties its
+     ancestors. Kinema caches no views.
+   - A poster hover rebuilds 40 views and 684 layout nodes per frame
+     (2–3.5 ms in release, 4–6 ms in debug).
+   - Looping skeletons keep the window redrawing at the display rate.
+   - A spike with `.cached()` poster cards cut a hover frame to 6 views and
+     174 nodes. But cached views currently **drop out of the accessibility
+     tree**, so caching needs a vendored GPUI patch that replays a11y nodes
+     on reuse.
+2. **Debug builds are slow twice over.** `kinema-desktop` builds at
+   opt-level 0, and debug turns on Vulkan validation (+0.8 ms per present).
+
+   | Build (Intel iGPU) | Frame (median) |
+   | --- | --- |
+   | Debug | 4.5–5.2 ms |
+   | Debug at opt-level 1 | 3.7 ms |
+   | Release | 3.1 ms |
+
+   At 165 Hz the debug build drops every other frame; release holds the
+   frame budget.
+3. **The lab under-represents motion.** Unfocused Xvfb windows are capped at
+   30 fps, which gives about 20 distinct frames per second in recordings. Lab
+   captures must not be used to judge smoothness.
+4. **The presets feel slow.**
+   - Poster facts are readable only after 430 ms.
+   - Popups start at opacity 0, so their first frame is invisible.
+   - `Tween` restarts at zero velocity on every retarget, so wheel glides
+     surge.
+   - The spring tolerance (0.001) keeps animating for about 1.5× its
+     duration.
+   - Loops are not phase-locked.
+
+**Fixes:**
+
+- **Animate in leaf views only.** Keep page render lean. Cache heavy
+  siblings (grid rows, header) once the a11y-replay patch lands. Use one
+  loading animation per region, not one per card.
+- **Spring tokens that keep velocity.** Use GPUI `SpringAnimation`, and
+  `step_ramp` for moving targets. With `k = (2π/response)²` and
+  `c = 4πζ/response`:
+
+  | Preset | Response | ζ | Use |
+  | --- | --- | --- | --- |
+  | `snap` | 70 ms | 1 | Fills, press |
+  | `quick` | 120 ms | 0.9 | Popovers, menus, tooltips; exits about 90 ms |
+  | `smooth` | 220 ms | 1 | Sheets, columns, pages |
+  | `lively` | 180 ms | 0.75 | Segmented thumb, switch |
+
+  Tolerance is about 0.004 for color and opacity, and 0.25 px for position.
+- **A visible first frame.** Entries start at opacity 0.3 and 4 px, or from
+  the input time. Poster hover is immediate: no intent delay, at most two
+  rows staggered by 20 ms, done in about 220 ms.
+- **Reduced motion** keeps crossfades of 100 ms or less and drops movement
+  and loops.
+- **Loops** use `repeat_synced()`. Use `with_max_fps` only for slow ambient
+  sheen.
+- **Loading primitives by cost:**
+  - **Spinner:** one SVG arc rotated with `with_transformation`. It is
+    rasterized once, so it is the cheapest.
+  - **Shimmer:** a two-stop `linear_gradient` band per region, phase-locked
+    and offset by x.
+  - **Comet bar:** two quads.
+  - **Determinate ring:** a canvas path. It adds a 4× MSAA pass, so use it
+    sparingly.
+- **Dev profile:** opt-level 1 for `kinema-desktop` and `kinema-core`. An
+  incremental rebuild then takes about 8 s instead of 4 s.
+- **Vulkan validation** becomes opt-in (`WGPU_VALIDATION=1`) through a
+  vendored patch.
+- **Platform (unconfirmed):**
+  - On X11, the refresh timer uses the first monitor's rate, not the
+    window's monitor's.
+  - Animations sample the clock at render, not at presentation.
+  - Uneven compositor pacing was seen on a hybrid-GPU laptop.
 
 ## Rules that change
 
