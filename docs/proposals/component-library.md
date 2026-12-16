@@ -155,26 +155,24 @@ own.
      versus the dock, and the Settings content. Before relying on it, add one
      `ui-probe-test` case confirming that focus, tab stops, hit-testing and
      the accessibility tree work for children built in prepaint.
-3. **`Pressable` base primitive.** It owns:
-   - id, role and accessible name
-   - `tab_index`/`tab_stop`
-   - click with the `ClickEvent` (pointer, keyboard or touch)
-   - long press, which routes to the context menu or tooltip
-   - disabled and busy blocking
-   - the hover and pressed state through `motion::interaction::StateStyle`
-   - **one focus ring** (`focus_ring`, inset, no layout shift)
-
-   Button, ListRow, ChoiceCard, Card, Segmented items, OverlayButton and the
-   header chips become thin wrappers. Remove the raw `.hover(..)` colors and
-   the border-swap rings. A long-press menu and touch hit areas are then a
-   change in one place.
-4. **API consistency.**
-   - A `ControlSize` enum instead of `toolbar(bool)`, `compact(bool)` and raw
-     `Pixels`.
-   - A `Toggle` tri-state.
-   - One callback shape: `on_<event>(&Event, &mut Window, &mut App)`.
-   - `Styled` and `ParentElement` on container primitives (ListRow, Sheet,
-     Popover content, Section).
+3. **`Pressable` base primitive.** Shipped; the rules are in
+   [design system › Component conventions](../architecture/design-system.md#component-conventions).
+   Button, ListRow, ChoiceCard/Chip/Tile, Card, Checkbox/Switch/Radio,
+   Segmented and Tabs items, the Select and Popover triggers and the toast
+   close button are thin wrappers. Focus is the Lamp `halo` (a shadow on
+   opaque hosts, `interaction::focus_halo` rings on transparent ones), never
+   an inset ring or a border swap. Context menus also open on a touch long
+   press through the same listener.
+4. **API consistency.** Mostly shipped:
+   - `ControlSize` replaces `toolbar()` on `Segmented`, `Tabs` and
+     `TextInput::set_size`; `ButtonSize` maps onto it. `SearchField` and
+     `Select` still take `toolbar_style()` for the header glass (left: one
+     `Material`/size pair).
+   - `ToggleState` is the tri-state.
+   - Container primitives with `Styled` + `ParentElement`: `Card`, `Field`,
+     `Section`, `Skeleton` (styled only). ListRow, Sheet and Popover content
+     are still slot-based (left).
+   - `MenuItem::action(..)` with modifiers replaces struct literals.
 5. **Layout primitives.**
    - Thin builders over `div` that read spacing from tokens: `Stack`
      (vertical or horizontal), `Cluster` (wrapping row) and `Split` (side
@@ -194,8 +192,10 @@ own.
    - Notification rows → `ListRow`.
    - The Settings form row → a `FormRow` block that stacks the label above
      the control on narrow containers.
-8. **Make the token scan stricter.** Flag `border_N()` and raw `.hover(` in
-   `ui/{primitives,blocks,views}`. Add `aria_numeric_value` to sliders.
+8. **Make the token scan stricter.** Shipped for `border_N()` and raw
+   `.hover(|..|)` (everywhere scanned) and any `.border*(` in primitives
+   (Lamp: tone and rim, never borders). Left: `aria_numeric_value` on the
+   player sliders (views).
 
 ```mermaid
 flowchart LR

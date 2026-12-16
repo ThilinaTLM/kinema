@@ -46,7 +46,13 @@ most of them.
    tone above its container, with a `lighting::rim` and at most one lift.
    Lines remain only for separators (`separator`, inset from the edges), the
    inner poster edge, and essential control states (a field's focus ring, an
-   invalid field).
+   invalid field), drawn as inset shadows, not borders. The scan rejects any
+   `.border*(` in `ui/primitives`, numeric `border_N()` helpers everywhere,
+   and raw `.hover(|..|)` styling (state fills go through `Pressable` /
+   `StateFill`).
+10. **Interactive primitives go through `Pressable`.** It owns the role,
+   name, focus, the halo, hover/pressed fills, blocking, hit slop, secondary
+   click and long press.
 
 The single escape hatch is a same-line comment that gives the reason:
 
@@ -461,17 +467,32 @@ lists it too).
   `.animate_stable` (keeps element identity across states) and `.animate_loop`
   (sheens and sweeps, phase-locked with `repeat_synced`; static under reduced
   motion). The result can no longer be styled, so apply styles first.
-- **Animate in leaf views.** Every animation frame re-renders the view that
-  requested it and its ancestors; keep the animated part in a small view and
-  use one loading animation per region, not one per card.
+- **`.animate_loop_throttled(id, period, fps, ..)`** is `animate_loop` with
+  `with_max_fps` (`theme::motion::rate`: the skeleton sheen at 30, the toast
+  timer at 20); **`.animate_countdown`** runs once, linearly, for a timer line.
+- **Animate in small, cached views.** GPUI has no paint-only invalidation: an
+  animation frame (`request_animation_frame`) notifies the view that asked
+  for it and dirties every ancestor, and an uncached view always re-renders
+  with its parent. A leaf entity alone therefore does not save its page. The
+  lever is caching the heavy *siblings*: embed independent regions with
+  `AnyView::cached(style)` (a definite size: a cached view is not measured
+  from its content). The `components` gallery caches each section; a running
+  spinner then re-renders one section, not the page. Use one loading
+  animation per region, not one per card.
+- **Sliding indicators** (the segmented thumb, the tab underline) never
+  relayout: `primitives::indicator::gliding_row` measures the options in
+  prepaint and paints the indicator from a `Glide` (two `Tween`s, x and
+  width) on the `TOGGLE` spring.
 - **`Presence`** is the one open → closing → closed lifecycle for Popover, Menu,
   Sheet and Tooltip. Its exit timer is keyed by generation, so reopening during
   an exit cancels the stale close. Hosts keep the overlay mounted while
   `is_visible()`.
 - **`interaction`**: `state_spring` (a keyed GPUI spring for rest → hover
   that keeps velocity on reversal),
-  `StateStyle` (rest/hover/pressed/focus-visible/disabled), `focus_ring(palette)`
-  and `lerp_shadows`.
+  `state_spring_free` (unclamped, for `LIVELY` overshoot: the switch knob, the
+  check scale-in), `StateFill` (rest/hover/pressed), `focus_halo` and
+  `lerp_shadows`. The old inset `focus_ring` remains only for views that have
+  not moved to the halo yet.
 - **`Tween`** is one interruptible spring for frame-driven values, stepped
   analytically on a caller clock: a retarget keeps position **and
   velocity**. **`CardHover`** is the poster-card choreography: posters never
@@ -516,18 +537,33 @@ lists it too).
 
 | Component | Variants |
 | --- | --- |
-| `Button` | `Primary`, `Secondary`, `Ghost`, `Outline`, `Destructive`; sizes `Sm`, `Md` (`ControlSize` heights), `Icon`; `.square(true)` gives the icon form; `.selected(bool)` gives the toggled state (`accent_wash`), and a toggled-on icon is drawn filled; busy keeps its width and label and blocks repeats |
-| `Badge` | `Neutral`, `Primary`, `Success`, `Warning`, `Destructive`, `OnArt`; `.strong(true)` gives the info look |
-| `Alert` | `Info`, `Success`, `Warning`, `Error`, `Empty`; each tone is paired with a distinct icon; at most one action. Inline only, for content that belongs on the page (confirmations, workflow phases) |
-| `Toast` | `AlertTone` tones on a `surface_3` card (radius `POPOVER`, `rim_strong` and `lift_3`, like the header panels): the tone icon on its status wash, a semibold label, a muted description clamped to three lines, at most one action under the text, and a close button. The notification panel reuses the same tone mark. `ToastHost` (one per window) takes derived `ToastSpec`s, enters with `POPUP_IN`, leaves with `POPUP_OUT`, and keeps the session's activity log (`log`, `unread_count`, `open_log`). The header `NotificationBell` block shows the unread badge. Product rules are in [UI › Toasts](ui.md#toasts) |
+| `Button` | `Primary` (the lamp: `accent` with a white top highlight, glows on hover), `Secondary` (`surface_3` + rim), `Ghost` (ink only until hovered), `Quiet` (`surface_2`), `Destructive` (secondary with `err` ink); sizes `Sm` 28, `Md` 32 (`ControlSize`), `Icon` (`Md` square); `.square(true)` gives the icon form; `.selected(bool)` gives the toggled state (`accent_wash`), and a toggled-on icon is drawn filled; `.in_panel(true)` steps a secondary one tone above a raised panel (toasts, menus). Disabled is `surface_2` with `ink_4` (a dimmed lamp for the primary). Busy keeps its width, hides the label under a `Spinner` and blocks repeats |
+| `Segmented` / `Tabs` | Segmented: a `well` track with a gliding `surface_4` thumb (`rim_strong`); `.icons`, `.counts`, `.size(ControlSize)`. Tabs: text tabs with a gliding lamp underline that glows. Both are one tab stop with arrow keys (`segmented::navigate`) |
+| `Switch` / `Checkbox` / `Radio` | Switch: a 34×20 sunken `surface_5` track that blends to the lamp, a white knob springing across (`TOGGLE`, with overshoot). Checkbox: an 18 px `surface_4` box with a rim that fills with the lamp while the check scales in from 0.6. Disabled dims the indicator to `DISABLED_LAMP` and the label to `ink_4` |
+| Fields (`TextInput`, `SearchField`, `field::Field`) | A sunken `well` with `lighting::field`; hover lifts it, focus brightens it to `surface_2` with a 1.5 px `accent_text` inset ring and a glow (`field_focus`), invalid draws the ring in `err`. `Field` stacks a label, the control and a hint or error. `Kbd` is the keycap hint (fields, menu rows, tooltips) |
+| `Badge` | `Neutral`, `Primary`, `Success`, `Warning`, `Destructive`, `OnArt`; never outlined. Labels are capitals in the wide display face (`Overline`); `Badge::status(label, tone)` adds the tone's wash and filled glyph; the rating chip is the UI face with the filled star; `.strong(true)` raises a neutral badge |
+| `Menu` | `surface_3`, radius 12, 5 px padding, `rim_strong` + `lift_3`; 30 px rows (`Metrics::menu_row`) with a 15 px `ink_2` glyph and a `surface_5` highlight; separators are inset 6 % ink lines; `MenuItem::Header` is an overline; `.shortcut(..)` draws a `Kbd`; `.danger(true)` uses `err` |
+| `ListRow` | Transparent at rest, `surface_2` on hover; selected is `surface_3` with a glowing 3 px lamp marker. Semibold title, `ink_3` facts (`.subtitle` or rich `.detail`). Group rows in a `Card` with 4 px padding |
+| Loading | `Spinner`: an SVG arc over a faint track, rotated as a sprite (no relayout). `Progress`: a 3 px bar with a `lamp_head` bead and glow; indeterminate is a comet. `Skeleton`: the content's tint (`.tint(..)`) with a top light and a diagonal sheen sweep, synced across the window and throttled |
+| `Alert` | `Info`, `Success`, `Warning`, `Error`, `Empty`; a `surface_2` tone (status tones add their wash) with a rim and a distinct icon; at most one action. Inline only, for content that belongs on the page (confirmations, workflow phases) |
+| `Toast` | `AlertTone` tones on a `surface_3` card (radius `POPOVER`, `rim_strong` and `lift_3`, like the header panels): the tone glyph on a 28 px tile of its status wash, a semibold label, a muted description clamped to three lines, at most one action under the text (one tone above the card), a quiet close button, and for timed toasts a 2 px lamp timer line along the bottom (hidden under reduced motion). The notification panel reuses the same tone mark. `ToastHost` (one per window) takes derived `ToastSpec`s, enters with `POPUP_IN`, leaves with `POPUP_OUT`, and keeps the session's activity log (`log`, `unread_count`, `open_log`). The header `NotificationBell` block shows the unread badge. Product rules are in [UI › Toasts](ui.md#toasts) |
 | `Popover` | `on_open` runs each time the panel opens (click, key or handle); `.align(Start/End)`; `.presentation(..)` forces a [presentation](#overlays-uiprimitivesoverlay) |
 | `adaptive` | Not a variant set: content built for its container's `SizeClass` (see [Layout](#layout-themelayout)) |
 
 - Every component implements all of its states: rest, hover, pressed,
   focus-visible and disabled, plus busy where relevant.
-- **Disabled** means `ink_4` ink on an unchanged fill. Never fade the
-  whole control. The only exception is over artwork, which uses
-  `opacity::DISABLED_OVER_ART`.
+- **Disabled** means `ink_4` ink on a quieter fill (`surface_2`). Never fade
+  the whole control. The exceptions: over artwork
+  (`opacity::DISABLED_OVER_ART`), and toggle indicators, which dim to
+  `opacity::DISABLED_LAMP`.
+- **Focus is the halo** (`lighting::halo`: a 2 px `accent_text` ring and a
+  glow outside the edge), drawn by `Pressable` and never moving layout. GPUI
+  fills an outer shadow under the whole element, so the halo is a shadow only
+  on opaque hosts; transparent hosts (ghost buttons, text tabs, rows at rest)
+  get `interaction::focus_halo`, the same light as rings, as their last child
+  (the host must not clip). Fields show focus with their inset ring instead.
+- **A control is one tone above its container**: `surface_3` on panels,
+  `surface_5` inside `surface_3` floating panels (`Button::in_panel`).
 - **Selection is never shown by color alone.** Add a marker or check. Keep
   keyboard focus and semantic selection independent.
 - **Status is never shown by color alone.** Pair the tone with an icon or label.
