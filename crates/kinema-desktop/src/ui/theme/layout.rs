@@ -125,7 +125,10 @@ pub mod detail {
     pub const SEASON_TILE_MAX: Pixels = px(300.);
     pub const SEASON_TILE_GAP: Pixels = px(12.);
     pub const SEASON_POSTER_W: Pixels = px(40.);
-    pub const SEASON_HEADER_POSTER_W: Pixels = px(72.);
+    /// Width budget of one season tab ("Season 12" plus padding), and the
+    /// room the season facts and action need beside the tabs.
+    pub const SEASON_TAB_ESTIMATE: Pixels = px(92.);
+    pub const SEASON_BAR_RESERVE: Pixels = px(420.);
     pub const STREAMS_POSTER_WIDTH: Pixels = px(104.);
     pub const STREAMS_POSTER_WIDTH_NARROW: Pixels = px(80.);
     pub const STREAMS_DOCK_CLEARANCE: Pixels = px(96.);
@@ -143,9 +146,18 @@ pub mod detail {
     /// Inline play panel under the Detail hero (Continue/Resume progress).
     pub const PLAY_PANEL_MAX_WIDTH: Pixels = px(560.);
     /// Fraction of the hero height the backdrop fade covers.
-    pub const HERO_FADE_HEIGHT: f32 = 0.7;
-    /// Fraction of the hero width the side scrim reaches.
+    pub const HERO_FADE_HEIGHT: f32 = 0.45;
+    /// Fraction of the hero width the side scrim takes to reach its floor.
     pub const HERO_SIDE_SCRIM_REACH: f32 = 0.7;
+    /// Fraction of the hero width the end-edge shade covers.
+    pub const HERO_END_SCRIM_REACH: f32 = 0.3;
+    /// The Detail hero is at least this fraction of the window height, so
+    /// the artwork leads the page.
+    pub const HERO_VIEWPORT_FRACTION: f32 = 0.6;
+    /// The dot between facts on the hero meta line.
+    pub const META_DOT: Pixels = px(3.);
+    /// Below this window width the hero title drops from `Hero` to `Display`.
+    pub const HERO_TITLE_COMPACT_BELOW: Pixels = px(900.);
     /// The poster scales with the window, within these bounds.
     pub const HERO_POSTER_FRACTION: f32 = 0.14;
     pub const HERO_POSTER_MIN: Pixels = px(160.);
@@ -299,6 +311,7 @@ pub mod controls {
     pub const CHECK_GLYPH: Pixels = px(12.);
     /// Button side padding at `ControlSize::Md` / `Sm`, and the gap between
     /// glyph and label.
+    pub const BUTTON_PAD_LG: Pixels = px(18.);
     pub const BUTTON_PAD_MD: Pixels = px(14.);
     pub const BUTTON_PAD_SM: Pixels = px(10.);
     pub const BUTTON_GAP_MD: Pixels = px(7.);

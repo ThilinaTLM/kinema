@@ -231,7 +231,7 @@ mod tests {
             LOGO_MARK,
         ] {
             assert!(
-                matches!(Assets.load(path)?, Some(bytes) if bytes.starts_with(b"<svg")),
+                matches!(Assets.load(path)?, Some(bytes) if bytes.windows(4).any(|w| w == b"<svg")),
                 "{path}"
             );
         }

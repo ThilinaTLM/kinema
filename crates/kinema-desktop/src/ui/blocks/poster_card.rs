@@ -360,11 +360,7 @@ impl Render for PosterCard {
                     .absolute()
                     .inset_0()
                     .rounded(radius::POSTER)
-                    .shadow(vec![
-                        BoxShadow::new(Pixels::ZERO, Pixels::ZERO, edge)
-                            .spread_radius(theme::size::HAIRLINE)
-                            .inset(),
-                    ]),
+                    .shadow(lighting::inner_edge(edge)),
             );
         let card = div()
             .id(("poster", self.index))

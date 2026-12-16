@@ -116,7 +116,7 @@ impl Detail {
     fn prepare_stream_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.stream_page.search.is_none() {
             let search = cx.new(|cx| {
-                let mut field = SearchField::new(window, cx).toolbar_style();
+                let mut field = SearchField::new(window, cx);
                 field.set_placeholder("Filter releases", cx);
                 field
             });
@@ -150,7 +150,6 @@ impl Detail {
                 )
                 .icon(IconName::Sort)
                 .prefix("Sort")
-                .toolbar_style()
             });
             self.stream_page.subscriptions.push(cx.subscribe(
                 &sort,
@@ -601,6 +600,7 @@ impl Detail {
         }
         let mut hero = MediaHero::new("streams-hero", title.name().to_owned())
             .eyebrow("Choose a stream")
+            .title_role(TextRole::Display)
             .backdrop(backdrop)
             .poster(poster)
             .fade_into(p.canvas)
@@ -687,24 +687,15 @@ impl Detail {
                     }),
             );
         }
-        hero = hero
-            .secondary(
-                div()
-                    .flex_none()
-                    .w(size::HAIRLINE)
-                    .h(s::S20)
-                    .mx(s::S4)
-                    .bg(p.separator),
-            )
-            .secondary(
-                div()
-                    .w(if wide {
-                        layout_detail::STREAMS_SEARCH_WIDTH
-                    } else {
-                        layout_detail::STREAMS_SEARCH_WIDTH_NARROW
-                    })
-                    .children(self.stream_page.search.clone()),
-            );
+        hero = hero.secondary(
+            div()
+                .w(if wide {
+                    layout_detail::STREAMS_SEARCH_WIDTH
+                } else {
+                    layout_detail::STREAMS_SEARCH_WIDTH_NARROW
+                })
+                .children(self.stream_page.search.clone()),
+        );
         if let Some(sort) = self.stream_page.sort.clone() {
             hero = hero.secondary(sort);
         }

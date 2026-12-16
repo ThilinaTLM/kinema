@@ -94,6 +94,17 @@ pub fn glow(color: Hsla) -> Vec<BoxShadow> {
     ]
 }
 
+/// The inner edge of artwork (posters, stills, photos): a 1 px line inside
+/// the bounds, following the corner radius. Pass `poster_edge`, or
+/// `poster_edge_hover` (or a blend) while hovered.
+pub fn inner_edge(color: Hsla) -> Vec<BoxShadow> {
+    vec![
+        BoxShadow::new(px(0.0), px(0.0), color)
+            .spread_radius(px(1.0))
+            .inset(),
+    ]
+}
+
 /// Rim of a hovered primary (lamp) fill: the highlight brightens a little.
 pub fn rim_accent_hover() -> Vec<BoxShadow> {
     top_highlight(Hsla::white().opacity(ACCENT_RIM_HOVER))

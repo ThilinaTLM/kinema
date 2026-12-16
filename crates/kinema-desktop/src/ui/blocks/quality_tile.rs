@@ -6,8 +6,8 @@
 //! accent remains scarce.
 use crate::ui::theme::layout::detail::{QUALITY_TILE_HEIGHT, QUALITY_TILE_WIDTH};
 use crate::{
-    ui::theme::typography::{TextRole, TypeExt, Weight},
-    ui::theme::{palette, radius},
+    ui::theme::typography::{TextRole, TypeExt, caps},
+    ui::theme::{lighting, palette, radius},
 };
 use gpui::{prelude::*, *};
 
@@ -57,20 +57,18 @@ impl RenderOnce for QualityTile {
             .justify_center()
             .rounded(radius::CONTROL)
             .bg(fill)
+            .shadow(lighting::rim(&p))
             .child(
                 div()
-                    .text(TextRole::BodySm)
-                    .weight(Weight::Medium)
-                    .weight(Weight::Bold)
+                    .text(TextRole::Overline)
                     .text_color(ink)
-                    .child(self.resolution.unwrap_or_else(|| "\u{2014}".into())),
+                    .child(caps(self.resolution.unwrap_or_else(|| "\u{2014}".into()))),
             )
             .children(self.dynamic_range.map(|range| {
                 div()
-                    .text(TextRole::Caption)
-                    .weight(Weight::Semibold)
-                    .text_color(p.ink_2)
-                    .child(range.to_uppercase())
+                    .text(TextRole::Overline)
+                    .text_color(p.ink_3)
+                    .child(caps(range))
             }))
     }
 }

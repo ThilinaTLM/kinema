@@ -24,7 +24,7 @@ use crate::{
     ui::primitives::scroll_area::ScrollArea,
     ui::primitives::tooltip::tooltip,
     ui::primitives::{Align, Cluster, GridColumns, GridSpec, ResponsiveGrid, Stack},
-    ui::theme::{self, radius, size, space as s},
+    ui::theme::{self, radius, space as s},
 };
 use gpui::{prelude::*, *};
 use kinema_core::{
@@ -66,8 +66,8 @@ use std::{cell::Cell, collections::HashMap, rc::Rc};
 mod geometry {
     pub use crate::ui::theme::layout::detail::{
         CAST_MAX, CAST_MIN, EPISODE_CARD_MAX, EPISODE_CARD_MIN, EPISODE_GRID_GAP, FACT_LABEL_WIDTH,
-        PAGE_MAX_WIDTH, SIMILAR_GAP, SIMILAR_MAX, SIMILAR_MIN, STREAMS_POSTER_WIDTH,
-        STREAMS_POSTER_WIDTH_NARROW,
+        HERO_TITLE_COMPACT_BELOW, HERO_VIEWPORT_FRACTION, META_DOT, PAGE_MAX_WIDTH, SIMILAR_GAP,
+        SIMILAR_MAX, SIMILAR_MIN, STREAMS_POSTER_WIDTH, STREAMS_POSTER_WIDTH_NARROW,
     };
     /// Skeleton row counts, roughly one screenful.
     pub const STREAM_SKELETON_ROWS: usize = 6;

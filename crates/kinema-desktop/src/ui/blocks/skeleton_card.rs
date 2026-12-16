@@ -50,11 +50,7 @@ impl RenderOnce for SkeletonCard {
                     .absolute()
                     .inset_0()
                     .rounded(radius::POSTER)
-                    .shadow(vec![
-                        BoxShadow::new(Pixels::ZERO, Pixels::ZERO, p.poster_edge)
-                            .spread_radius(theme::size::HAIRLINE)
-                            .inset(),
-                    ]),
+                    .shadow(lighting::inner_edge(p.poster_edge)),
             )
     }
 }

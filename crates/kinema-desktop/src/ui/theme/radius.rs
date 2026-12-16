@@ -13,6 +13,8 @@ pub const CLOSE: Pixels = px(6.0);
 pub const MENU_ROW: Pixels = px(7.0);
 /// Buttons, fields and segmented items.
 pub const CONTROL: Pixels = px(8.0);
+/// Large (`ControlSize::Lg`) buttons: hero actions over artwork.
+pub const CONTROL_LG: Pixels = px(10.0);
 /// List rows inside a grouped 14 px panel with 4 px padding (rounded a
 /// touch less than the nested 10 so the rows read as rows).
 pub const ROW: Pixels = px(9.0);

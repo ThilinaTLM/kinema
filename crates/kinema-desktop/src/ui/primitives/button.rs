@@ -28,7 +28,7 @@ use crate::{
     ui::primitives::Spinner,
     ui::primitives::pressable::{ClickHandler, Pressable, ToggleState},
     ui::theme::layout::controls::{
-        BUTTON_GAP_MD, BUTTON_GAP_SM, BUTTON_PAD_MD, BUTTON_PAD_SM, SPINNER_INLINE,
+        BUTTON_GAP_MD, BUTTON_GAP_SM, BUTTON_PAD_LG, BUTTON_PAD_MD, BUTTON_PAD_SM, SPINNER_INLINE,
     },
     ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{ControlSize, Palette, lighting, metrics, opacity, palette, radius, transparent},
@@ -58,6 +58,9 @@ pub enum ButtonSize {
     Md,
     /// `Md` tall and square, glyph only; the name comes from tooltip/name.
     Icon,
+    /// [`ControlSize::Lg`] tall (40 px at pointer density): hero actions
+    /// over artwork. Combine with `square(true)` for the icon form.
+    Lg,
 }
 
 impl ButtonSize {
@@ -65,6 +68,7 @@ impl ButtonSize {
         match self {
             Self::Sm => ControlSize::Sm,
             Self::Md | Self::Icon => ControlSize::Md,
+            Self::Lg => ControlSize::Lg,
         }
     }
 }
@@ -411,6 +415,7 @@ impl RenderOnce for Button {
         let control = self.size.control();
         let height = m.control(control);
         let (pad, gap, role, glyph) = match control {
+            ControlSize::Lg => (BUTTON_PAD_LG, BUTTON_GAP_MD, TextRole::Title, m.icon),
             ControlSize::Md => (BUTTON_PAD_MD, BUTTON_GAP_MD, TextRole::Body, m.icon),
             ControlSize::Sm => (BUTTON_PAD_SM, BUTTON_GAP_SM, TextRole::Label, m.icon_sm),
         };
@@ -443,7 +448,11 @@ impl RenderOnce for Button {
             .gap(gap)
             .h(height)
             .px(pad)
-            .rounded(radius::CONTROL)
+            .rounded(if control == ControlSize::Lg {
+                radius::CONTROL_LG
+            } else {
+                radius::CONTROL
+            })
             .text(role)
             .weight(Weight::Semibold)
             .when(square && self.badge.is_none(), |el| {

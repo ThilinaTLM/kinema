@@ -259,7 +259,7 @@ impl Detail {
                         .child(
                             Icon::new(IconName::Star)
                                 .style(crate::ui::primitives::IconStyle::Fill)
-                                .color(p.accent_text),
+                                .color(p.rating),
                         )
                         .child(
                             div()
@@ -292,21 +292,8 @@ impl Detail {
                 )
                 .into_any_element()
         });
-        let divider = || {
-            div()
-                .flex_none()
-                .w(size::HAIRLINE)
-                .h(s::S24)
-                .bg(p.separator)
-                .into_any_element()
-        };
-        let mut items: Vec<AnyElement> = Vec::new();
-        for (i, item) in ratings.chain(facts).enumerate() {
-            if i > 0 {
-                items.push(divider());
-            }
-            items.push(item);
-        }
+        // No dividers: the facts separate by space alone.
+        let items: Vec<AnyElement> = ratings.chain(facts).collect();
         Some(
             div()
                 .id("detail-key-facts")
@@ -315,7 +302,7 @@ impl Detail {
                 .flex()
                 .flex_wrap()
                 .items_center()
-                .gap_x(s::S16)
+                .gap_x(s::S24)
                 .gap_y(s::S8)
                 .py(s::S4)
                 .children(items),
@@ -334,10 +321,9 @@ impl Detail {
             .gap(s::S4)
             .child(
                 div()
-                    .text(TextRole::Caption)
-                    .weight(Weight::Semibold)
+                    .text(TextRole::Overline)
                     .text_color(p.ink_3)
-                    .child(label.to_uppercase()),
+                    .child(crate::ui::theme::typography::caps(label)),
             )
             .child(
                 div()
@@ -354,11 +340,9 @@ impl Detail {
             .w(tile)
             .h(tile * CAST_PHOTO_ASPECT)
             .relative()
-            .overflow_hidden()
             .rounded(radius::POSTER)
-            .bg(p.surface_3)
-            .border(size::HAIRLINE)
-            .border_color(p.poster_edge)
+            .bg(p.surface_2)
+            .shadow(theme::lighting::lift_1(&p))
             .flex()
             .items_center()
             .justify_center()
@@ -377,9 +361,17 @@ impl Detail {
                     .absolute()
                     .inset_0()
                     .size_full()
+                    .rounded(radius::POSTER)
                     .object_fit(ObjectFit::Cover),
             );
         }
+        let photo = photo.child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(radius::POSTER)
+                .shadow(theme::lighting::inner_edge(p.poster_edge)),
+        );
         div()
             .w(tile)
             .flex_none()
@@ -390,8 +382,7 @@ impl Detail {
             .child(
                 div()
                     .pt(s::S4)
-                    .text(TextRole::BodySm)
-                    .weight(Weight::Medium)
+                    .text(TextRole::Label)
                     .weight(Weight::Semibold)
                     .text_color(p.ink_1)
                     .truncate()
@@ -399,7 +390,7 @@ impl Detail {
             )
             .children(member.role.clone().map(|role| {
                 div()
-                    .text(TextRole::BodySm)
+                    .text(TextRole::Caption)
                     .text_color(p.ink_3)
                     .truncate()
                     .child(role)

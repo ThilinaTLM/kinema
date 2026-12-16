@@ -321,19 +321,29 @@ impl Detail {
     /// 2 px elapsed line for an unwatched episode's artwork; nothing otherwise
     /// (unknown duration shows no fabricated percentage).
     pub(super) fn episode_progress_bar(&self, season: u32, number: u32, cx: &App) -> Option<Div> {
-        let p = *theme::palette(cx);
         let fraction = self.episode_view(season, number, cx).visible?.fraction()?;
-        Some(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom_0()
-                .h(s::S2)
-                .bg(p.separator)
-                .child(div().h_full().w(relative(fraction)).bg(p.accent)),
-        )
+        Some(lamp_line(fraction, cx))
     }
+}
+
+/// The lamp progress line along the bottom of a still: a 3 px `accent`
+/// bar with its glow over a dark track.
+pub(super) fn lamp_line(fraction: f32, cx: &App) -> Div {
+    let p = *theme::palette(cx);
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .h(theme::layout::controls::PROGRESS_BAR)
+        .bg(p.backdrop)
+        .child(
+            div()
+                .h_full()
+                .w(relative(fraction.clamp(0., 1.)))
+                .bg(p.accent)
+                .shadow(theme::lighting::marker(&p)),
+        )
 }
 
 #[cfg(test)]

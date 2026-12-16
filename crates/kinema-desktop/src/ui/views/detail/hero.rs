@@ -76,14 +76,22 @@ impl Detail {
         )
     }
 
-    /// Hero meta line: plain text pieces separated by dots, with the
-    /// certification (and the SERIES marker) as small chips.
+    /// Hero meta line: plain text pieces separated by small dots, with the
+    /// certification as a chip. The SERIES marker moves to the overline.
     fn meta_items(parts: Vec<layout::MetaPart>, muted: Hsla) -> Vec<MetaItem> {
         let mut items = Vec::new();
-        for (i, part) in parts.into_iter().enumerate() {
+        let parts = parts
+            .into_iter()
+            .filter(|part| !matches!(part, layout::MetaPart::Kind(_)));
+        for (i, part) in parts.enumerate() {
             if i > 0 {
                 items.push(MetaItem::Element(
-                    div().text_color(muted).child("·").into_any_element(),
+                    div()
+                        .flex_none()
+                        .size(geometry::META_DOT)
+                        .rounded(theme::radius::PILL)
+                        .bg(muted)
+                        .into_any_element(),
                 ));
             }
             items.push(match part {
@@ -97,6 +105,18 @@ impl Detail {
             });
         }
         items
+    }
+
+    /// The accent overline above the title: the kind, and where Continue
+    /// will pick up (`Series · Continue S1 E3`).
+    fn overline(&self, cx: &mut Context<Self>) -> SharedString {
+        let kind = if self.is_series() { "Series" } else { "Movie" };
+        match self.primary_action(cx) {
+            PrimaryAction::Continue(season, episode) => {
+                format!("{kind} · Continue S{season} E{episode}").into()
+            }
+            _ => kind.into(),
+        }
     }
 
     fn primary_button(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -127,7 +147,7 @@ impl Detail {
         };
         let mut button = Button::new("detail-primary", label)
             .variant(ButtonVariant::Primary)
-            .size(ButtonSize::Md)
+            .size(ButtonSize::Lg)
             .icon(icon)
             .focus_handle(self.primary_focus.clone())
             .on_click(cx.listener(|this, _, _, cx| this.run_primary(cx)));
@@ -145,9 +165,10 @@ impl Detail {
         &self,
         title: &BrowseTitle,
         status: &MetaStatus,
-        viewport: Pixels,
+        viewport: Size<Pixels>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let (viewport, viewport_height) = (viewport.width, viewport.height);
         let p = self.tinted_palette(cx);
         let (poster_url, backdrop) = self.hero_art(title, cx);
         let over_art = uses_over_art(backdrop.is_some(), theme::theme(cx).mode);
@@ -159,13 +180,19 @@ impl Detail {
             .backdrop(backdrop)
             .poster(poster)
             .fade_into(p.canvas)
-            .min_height(Pixels::ZERO)
+            .min_height(viewport_height * geometry::HERO_VIEWPORT_FRACTION)
+            .title_role(if viewport < geometry::HERO_TITLE_COMPACT_BELOW {
+                TextRole::Display
+            } else {
+                TextRole::Hero
+            })
+            .eyebrow(self.overline(cx))
             .top_inset(theme::metrics(cx).toolbar_height())
             .frame(gutter(cx), geometry::PAGE_MAX_WIDTH)
             .sizing(hero_layout.poster, hero_layout.overview_max)
             .overview_loading(status.busy && !status.loaded)
             .primary(self.primary_button(cx));
-        for item in Self::meta_items(view.meta.clone(), p.ink_3) {
+        for item in Self::meta_items(view.meta.clone(), p.ink_4) {
             banner = banner.meta_item(item);
         }
         if let Some(tagline) = view.tagline.clone() {
@@ -188,41 +215,48 @@ impl Detail {
         if let PrimaryAction::Continue(season, episode) = self.primary_action(cx) {
             banner = banner.secondary(
                 Button::new("detail-choose-stream", "Choose stream")
-                    .size(ButtonSize::Md)
-                    .icon(IconName::Search)
+                    .size(ButtonSize::Lg)
+                    .icon(IconName::Menu)
+                    .over_art(over_art)
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.choose_stream(season, episode, cx)),
                     ),
             );
         }
         banner = banner.secondary(if self.is_series() {
-            self.series_watched_toggle(cx).compact(compact)
+            self.series_watched_toggle(cx)
+                .compact(compact)
+                .size(ButtonSize::Lg)
+                .over_art(over_art)
         } else {
-            self.movie_hero_toggle(cx).compact(compact)
+            self.movie_hero_toggle(cx)
+                .compact(compact)
+                .size(ButtonSize::Lg)
+                .over_art(over_art)
         });
-        banner = banner.secondary(self.membership_toggle(cx).compact(compact));
+        // Library is a bookmark glyph, filled with the lamp when saved.
         banner = banner.secondary(
-            div()
-                .flex_none()
-                .w(size::HAIRLINE)
-                .h(s::S20)
-                .mx(s::S4)
-                .bg(p.separator),
+            self.membership_toggle(cx)
+                .compact(true)
+                .size(ButtonSize::Lg)
+                .over_art(over_art),
         );
         banner = banner.secondary(
             Button::new("detail-refresh", "Refresh")
-                .size(ButtonSize::Md)
+                .size(ButtonSize::Lg)
                 .square(true)
                 .icon(IconName::Refresh)
+                .over_art(over_art)
                 .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
         );
         if let Some(id) = title.imdb() {
             let url = format!("https://www.imdb.com/title/{}/", id.as_str());
             banner = banner.secondary(
                 Button::new("detail-imdb", "Open on IMDb")
-                    .size(ButtonSize::Md)
+                    .size(ButtonSize::Lg)
                     .square(true)
                     .icon(IconName::ExternalLink)
+                    .over_art(over_art)
                     .on_click(move |_, _, cx| cx.open_url(&url)),
             );
         }
@@ -254,12 +288,13 @@ impl Detail {
         let title = self.display_title(cx);
         let status = self.meta_status(cx);
         let p = self.tinted_palette(cx);
-        let viewport = window.viewport_size().width;
+        let viewport_size = window.viewport_size();
+        let viewport = viewport_size.width;
         let gutter = gutter(cx);
         let width = content_width(viewport, gutter);
         #[cfg(all(test, feature = "ui-probe-test"))]
         let _hero_watch = super::work::stopwatch(super::work::Timed::Hero);
-        let hero = self.hero(&title, &status, viewport, cx);
+        let hero = self.hero(&title, &status, viewport_size, cx);
         #[cfg(all(test, feature = "ui-probe-test"))]
         drop(_hero_watch);
         let facts = self.facts_section(&title, &status, width, cx);

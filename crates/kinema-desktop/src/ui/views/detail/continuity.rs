@@ -520,11 +520,12 @@ impl Detail {
                 .flex()
                 .flex_col()
                 .gap(s::S12)
-                .rounded(radius::POSTER)
+                .rounded(radius::PANEL)
                 .bg(p.surface_2)
-                .border(size::HAIRLINE)
-                .border_color(p.separator)
-                .shadow(theme::lighting::lift_1(&p))
+                .shadow(theme::lighting::stack([
+                    theme::lighting::rim(&p),
+                    theme::lighting::lift_1(&p),
+                ]))
                 .child(header)
                 .child(body)
                 .into_any_element(),

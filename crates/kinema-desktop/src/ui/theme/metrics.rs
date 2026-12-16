@@ -55,10 +55,12 @@ pub enum ControlSize {
     /// Prominent and floating-header controls (pointer 32).
     #[default]
     Md,
+    /// Hero actions over artwork (pointer 40).
+    Lg,
 }
 
 impl ControlSize {
-    pub const ALL: [ControlSize; 2] = [Self::Sm, Self::Md];
+    pub const ALL: [ControlSize; 3] = [Self::Sm, Self::Md, Self::Lg];
 }
 
 /// Horizontal and vertical page inset. TV insets differ per axis
@@ -76,6 +78,7 @@ pub struct Metrics {
     pub density: Density,
     control_sm: Pixels,
     control_md: Pixels,
+    control_lg: Pixels,
     /// Menu, settings and list row.
     pub row: Pixels,
     /// Menu row (denser than a list row on pointer).
@@ -115,6 +118,7 @@ impl Metrics {
             density: Density::Pointer,
             control_sm: px(28.0),
             control_md: px(32.0),
+            control_lg: px(40.0),
             row: px(32.0),
             menu_row: px(30.0),
             row_tall: px(56.0),
@@ -141,6 +145,7 @@ impl Metrics {
             density: Density::Touch,
             control_sm: px(48.0),
             control_md: px(48.0),
+            control_lg: px(48.0),
             row: px(48.0),
             menu_row: px(48.0),
             row_tall: px(72.0),
@@ -167,6 +172,7 @@ impl Metrics {
             density: Density::Tv,
             control_sm: px(48.0),
             control_md: px(56.0),
+            control_lg: px(64.0),
             row: px(56.0),
             menu_row: px(56.0),
             row_tall: px(80.0),
@@ -198,6 +204,7 @@ impl Metrics {
         match size {
             ControlSize::Sm => self.control_sm,
             ControlSize::Md => self.control_md,
+            ControlSize::Lg => self.control_lg,
         }
     }
 
@@ -239,6 +246,7 @@ mod tests {
         let m = Metrics::pointer();
         assert_eq!(m.control(ControlSize::Sm), px(28.0));
         assert_eq!(m.control(ControlSize::Md), px(32.0));
+        assert_eq!(m.control(ControlSize::Lg), px(40.0));
         assert_eq!(m.toolbar_control(), px(32.0));
         assert_eq!(
             (m.icon, m.icon_sm, m.icon_target),
@@ -278,6 +286,7 @@ mod tests {
         for density in Density::ALL {
             let m = Metrics::for_density(density);
             assert!(m.control(ControlSize::Sm) <= m.control(ControlSize::Md));
+            assert!(m.control(ControlSize::Md) <= m.control(ControlSize::Lg));
             assert!(m.icon_sm < m.icon && m.icon < m.icon_target);
             assert!(m.chip < m.row && m.row < m.row_tall);
             for size in ControlSize::ALL {

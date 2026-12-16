@@ -1,12 +1,14 @@
 //! Stream release row: quality tile, release name with quiet tags and
 //! marks, then right-aligned size and seeders. No table header, no resting
-//! fill: rows sit on the canvas, gain a surface fill on hover, and selection
-//! is the v3 list rule (accent tint plus a 2 px leading accent marker).
+//! fill: rows sit in a `surface_1` list panel, raise to `surface_2` on hover,
+//! and selection is the Lamp list rule (`surface_3` plus a glowing 3 px lamp
+//! marker), never colour alone.
 //!
 //! The row is presentation only. [`StreamRow::build`] returns the styled
 //! [`Pressable`] so the screen attaches focus (`focus_handle`), click, key
 //! and context-menu behaviour without this pattern knowing about sources or
 //! playback.
+use crate::ui::theme::layout::controls::{LIST_MARKER, LIST_MARKER_INSET};
 use crate::ui::theme::layout::detail::{STREAM_SEEDERS_WIDTH, STREAM_SIZE_WIDTH};
 use gpui::{prelude::*, *};
 
@@ -16,7 +18,7 @@ use crate::{
     ui::primitives::IconName,
     ui::primitives::Pressable,
     ui::theme::typography::{TextRole, TypeExt, Weight},
-    ui::theme::{metrics, palette, radius, space},
+    ui::theme::{lighting, metrics, palette, radius, space},
 };
 
 /// Seeder count at which the value earns the success ink (the arrow glyph
@@ -82,15 +84,14 @@ impl StreamRow {
                 .child(
                     div()
                         .text(TextRole::Body)
-                        .weight(Weight::Medium)
+                        .weight(Weight::Semibold)
+                        .tabular()
                         .text_color(p.ink_1)
                         .child(value),
                 )
                 .child(
                     div()
                         .text(TextRole::Caption)
-                        .weight(Weight::Semibold)
-                        .weight(Weight::Medium)
                         .text_color(p.ink_3)
                         .child(caption),
                 )
@@ -117,9 +118,9 @@ impl StreamRow {
             .name(self.title.clone())
             .selected(selected)
             .fill(if selected {
-                StateFill::fixed(p.accent_wash)
+                StateFill::fixed(p.surface_3)
             } else {
-                StateFill::hover(transparent_black(), p.surface_1)
+                StateFill::hover(transparent_black(), p.surface_2)
             })
             .w_full()
             .min_h(m.row_tall)
@@ -128,17 +129,18 @@ impl StreamRow {
             .flex()
             .items_center()
             .gap(space::S16)
-            .rounded(radius::POSTER)
+            .rounded(radius::ROW)
             .when(selected, |el| {
                 el.child(
                     div()
                         .absolute()
                         .left_0()
-                        .top(space::S12 - space::S2)
-                        .bottom(space::S12 - space::S2)
-                        .w(space::S2)
+                        .top(LIST_MARKER_INSET)
+                        .bottom(LIST_MARKER_INSET)
+                        .w(LIST_MARKER)
                         .rounded(radius::PILL)
-                        .bg(p.accent),
+                        .bg(p.accent)
+                        .shadow(lighting::marker(&p)),
                 )
             })
             .children(self.leading.map(|leading| div().flex_none().child(leading)))
@@ -148,11 +150,11 @@ impl StreamRow {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(space::S6)
+                    .gap(space::S4)
                     .child(
                         div()
                             .text(TextRole::Body)
-                            .weight(Weight::Medium)
+                            .weight(Weight::Semibold)
                             .text_color(p.ink_1)
                             .clamp_lines(2)
                             .child(self.title),

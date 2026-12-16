@@ -1,14 +1,21 @@
 //! Cinematic detail header: blurred backdrop fading into the canvas, poster,
 //! title, meta chips, overview and action slots.
 //!
+//! Lamp: the artwork lights the page. A reading scrim falls from the start
+//! edge, a light shade sits on the end edge and the bottom melts into the
+//! canvas. An accent overline sits above the title, which is set in
+//! condensed display capitals (`TextRole::Hero`, or `Display` when narrow),
+//! then the meta line (dots between facts), the overview in `BodyLg`, and
+//! the actions: one lamp, the rest glass.
+//!
 //! The art melts into the canvas through one long gradient (stacked twice in
 //! light mode so dark ink always sits on a mostly-canvas surface). Dark art
 //! stays behind the controls only in dark mode, so over-art styling follows
 //! [`uses_over_art`]: the hero applies it to its own badges;
 //! callers pass the same value to `Button`/`Badge` slots.
 use crate::ui::theme::layout::detail::{
-    HERO_FADE_HEIGHT, HERO_MIN_HEIGHT, HERO_OVERVIEW_SKELETON_WIDTH, HERO_POSTER_WIDTH,
-    HERO_SIDE_SCRIM_REACH, HERO_TEXT_MAX_WIDTH,
+    HERO_END_SCRIM_REACH, HERO_FADE_HEIGHT, HERO_MIN_HEIGHT, HERO_OVERVIEW_SKELETON_WIDTH,
+    HERO_POSTER_WIDTH, HERO_SIDE_SCRIM_REACH, HERO_TEXT_MAX_WIDTH,
 };
 use crate::ui::theme::opacity;
 use crate::ui::theme::transparent;
@@ -20,8 +27,8 @@ use crate::{
     artwork::ArtworkState,
     ui::motion::{self, AnimateExt, transition::CROSSFADE},
     ui::primitives::{Badge, SkeletonText},
-    ui::theme::typography::{TextRole, TypeExt, Weight},
-    ui::theme::{Mode, lighting, metrics, palette, radius, size, space, theme},
+    ui::theme::typography::{TextRole, TypeExt, caps},
+    ui::theme::{Mode, lighting, metrics, palette, radius, space, theme},
 };
 
 /// Poster height / width (2:3).
@@ -78,6 +85,7 @@ pub struct MediaHero {
     max_width: Option<Pixels>,
     poster_width: Pixels,
     text_max_width: Pixels,
+    title_role: TextRole,
 }
 
 impl MediaHero {
@@ -107,7 +115,14 @@ impl MediaHero {
             max_width: None,
             poster_width: HERO_POSTER_WIDTH,
             text_max_width: HERO_TEXT_MAX_WIDTH,
+            title_role: TextRole::Hero,
         }
+    }
+    /// Type of the title: `Hero` (default, capitals) or `Display` for
+    /// narrow windows and secondary pages.
+    pub fn title_role(mut self, role: TextRole) -> Self {
+        self.title_role = role;
+        self
     }
     /// Small uppercase context line above the title (e.g. "Choose a stream").
     pub fn eyebrow(mut self, eyebrow: impl Into<SharedString>) -> Self {
@@ -303,13 +318,24 @@ impl RenderOnce for MediaHero {
                 .flex_none()
                 .w(self.poster_width)
                 .h(self.poster_width * POSTER_ASPECT)
+                .relative()
                 .rounded(radius::POSTER)
-                .overflow_hidden()
-                .bg(p.surface_3)
-                .border(size::HAIRLINE)
-                .border_color(p.poster_edge)
+                .bg(p.surface_2)
                 .shadow(lighting::lift_3(&p))
-                .child(div().size_full().child(poster))
+                .child(
+                    div()
+                        .size_full()
+                        .rounded(radius::POSTER)
+                        .overflow_hidden()
+                        .child(poster),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(radius::POSTER)
+                        .shadow(lighting::inner_edge(p.poster_edge)),
+                )
         });
 
         let loading = self.overview_loading && self.overview.is_none();
@@ -352,7 +378,15 @@ impl RenderOnce for MediaHero {
                     .child(div().absolute().inset_0().bg(linear_gradient(
                         90.,
                         linear_color_stop(canvas.opacity(self.side_scrim), 0.),
-                        linear_color_stop(transparent(canvas), HERO_SIDE_SCRIM_REACH),
+                        linear_color_stop(
+                            canvas.opacity(self.side_scrim * opacity::HERO_SIDE_SCRIM_FLOOR),
+                            HERO_SIDE_SCRIM_REACH,
+                        ),
+                    )))
+                    .child(div().absolute().inset_0().bg(linear_gradient(
+                        270.,
+                        linear_color_stop(canvas.opacity(opacity::HERO_END_SCRIM), 0.),
+                        linear_color_stop(transparent(canvas), HERO_END_SCRIM_REACH),
                     )))
                     .child(ramp(HERO_FADE_HEIGHT))
             })
@@ -383,14 +417,12 @@ impl RenderOnce for MediaHero {
                                         .min_w_0()
                                         .flex()
                                         .flex_col()
-                                        .gap(space::S8)
+                                        .gap(space::S12)
                                         .children(self.eyebrow.map(|eyebrow| {
                                             div()
-                                                .mb(-space::S4)
-                                                .text(TextRole::Caption)
-                                                .weight(Weight::Semibold)
-                                                .text_color(ink.ink_3)
-                                                .child(eyebrow.to_uppercase())
+                                                .text(TextRole::Overline)
+                                                .text_color(ink.accent_text)
+                                                .child(caps(eyebrow))
                                         }))
                                         .child(
                                             div()
@@ -400,11 +432,16 @@ impl RenderOnce for MediaHero {
                                                 .child(
                                                     div()
                                                         .min_w_0()
-                                                        .text(TextRole::Display)
-                                                        .weight(Weight::Bold)
+                                                        .text(self.title_role)
                                                         .text_color(ink.ink_1)
                                                         .clamp_lines(2)
-                                                        .child(self.title),
+                                                        .child(
+                                                            if self.title_role == TextRole::Hero {
+                                                                caps(&self.title)
+                                                            } else {
+                                                                self.title.clone()
+                                                            },
+                                                        ),
                                                 )
                                                 .children(
                                                     self.title_action
@@ -419,8 +456,8 @@ impl RenderOnce for MediaHero {
                                                     .items_center()
                                                     .gap(space::S8)
                                                     .text_color(ink.ink_2)
-                                                    .text(TextRole::BodySm)
-                                                    .weight(Weight::Medium)
+                                                    .text(TextRole::Body)
+                                                    .tabular()
                                                     .children(self.meta.into_iter().map(|item| {
                                                         match item {
                                                             MetaItem::Element(el) => el,
@@ -437,9 +474,8 @@ impl RenderOnce for MediaHero {
                                                 .w_full()
                                                 .min_w_0()
                                                 .max_w(self.text_max_width)
-                                                .text(TextRole::Body)
-                                                .italic()
-                                                .text_color(ink.ink_2)
+                                                .text(TextRole::Title)
+                                                .text_color(ink.ink_1)
                                                 .child(text)
                                         }))
                                         .children(overview)
@@ -450,7 +486,7 @@ impl RenderOnce for MediaHero {
                                                     .flex_wrap()
                                                     .items_center()
                                                     .gap(space::S8)
-                                                    .pt(space::S4)
+                                                    .pt(space::S12)
                                                     .children(self.primary)
                                                     .children(self.secondary),
                                             )

@@ -191,7 +191,6 @@ impl Detail {
             .tooltip(title.name.clone())
             .transition(HOVER)
             .hover_shadow(lighting::lift_1(&p), lighting::lift_2(&p))
-            .hover_border(p.poster_edge, p.ink_4)
             .debug_selector(move || format!("similar-title-{id}"))
             .w(tile_width)
             .h(tile_width * POSTER_ASPECT)
@@ -199,15 +198,19 @@ impl Detail {
             .relative()
             .overflow_hidden()
             .rounded(radius::POSTER)
-            .bg(p.surface_3)
-            .border(size::HAIRLINE);
+            .bg(p.surface_2);
         if let Some(image) = self.image(
             title.poster_url(),
             ArtworkKind::Poster,
             &format!("similar:{}", title.id),
             cx,
         ) {
-            tile = tile.child(img(image).size_full().object_fit(ObjectFit::Cover));
+            tile = tile.child(
+                img(image)
+                    .size_full()
+                    .rounded(radius::POSTER)
+                    .object_fit(ObjectFit::Cover),
+            );
         } else {
             tile = tile.child(
                 div()
@@ -217,6 +220,14 @@ impl Detail {
                     .child(title.name.clone()),
             );
         }
+        // The inner edge sits over the artwork.
+        let tile = tile.child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(radius::POSTER)
+                .shadow(lighting::inner_edge(p.poster_edge)),
+        );
         let click = title.clone();
         let enter = title.clone();
         tile.on_click(

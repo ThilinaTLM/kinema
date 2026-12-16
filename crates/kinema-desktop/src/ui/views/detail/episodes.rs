@@ -1,8 +1,9 @@
 //! Detail episodes presentation.
 use super::*;
+use crate::ui::theme::layout::controls::{INDICATOR_THICKNESS, LIST_MARKER, LIST_MARKER_INSET};
 use crate::ui::theme::layout::detail::{
-    OVERVIEW_MAX_WIDTH, SEASON_HEADER_POSTER_W, SEASON_POSTER_W, SEASON_TILE_GAP, SEASON_TILE_MAX,
-    SEASON_TILE_MIN,
+    OVERVIEW_MAX_WIDTH, SEASON_BAR_RESERVE, SEASON_POSTER_W, SEASON_TAB_ESTIMATE, SEASON_TILE_GAP,
+    SEASON_TILE_MAX, SEASON_TILE_MIN,
 };
 use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 use crate::{
@@ -14,7 +15,7 @@ use crate::{
     ui::blocks::watch_mark::{WatchMark, WatchMarkState},
     ui::blocks::watched_toggle::WatchedToggle,
     ui::motion::interaction::StateFill,
-    ui::primitives::Pressable,
+    ui::primitives::{Pressable, Tabs},
 };
 use kinema_core::watch_progress::{self, Tally, WatchedState};
 
@@ -558,16 +559,21 @@ impl Detail {
             radius::CHIP,
         )
         .width(SEASON_POSTER_W);
-        // 2 px accent progress line.
+        // The lamp progress line.
         let bar = tile.tally.map(|t| {
             div()
                 .mt(s::S6)
-                .h(s::S2)
+                .h(INDICATOR_THICKNESS)
                 .w_full()
-                .rounded(s::S2)
-                .bg(p.separator)
-                .overflow_hidden()
-                .child(div().h_full().w(relative(t.fraction())).bg(p.accent))
+                .rounded(radius::PILL)
+                .bg(p.surface_4)
+                .child(
+                    div()
+                        .h_full()
+                        .rounded(radius::PILL)
+                        .w(relative(t.fraction()))
+                        .bg(p.accent),
+                )
         });
         let rest = if special {
             theme::transparent(p.canvas)
@@ -579,9 +585,9 @@ impl Detail {
             .toggled(selected)
             .focus_handle(focus)
             .fill(if selected {
-                StateFill::fixed(p.accent_wash)
+                StateFill::fixed(p.surface_3)
             } else {
-                StateFill::hover(rest, p.surface_4)
+                StateFill::hover(rest, p.surface_3)
             })
             .debug_selector(move || format!("season-tile-{n}"))
             .w(fit.item)
@@ -592,9 +598,22 @@ impl Detail {
             .py(s::S8)
             .pl(s::S8)
             .pr(s::S12)
+            .relative()
             .rounded(radius::POSTER)
-            .border(theme::size::HAIRLINE)
-            .border_color(if selected { p.accent } else { p.separator })
+            .shadow(theme::lighting::rim(&p))
+            .when(selected, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(LIST_MARKER_INSET)
+                        .bottom(LIST_MARKER_INSET)
+                        .w(LIST_MARKER)
+                        .rounded(radius::PILL)
+                        .bg(p.accent)
+                        .shadow(theme::lighting::marker(&p)),
+                )
+            })
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 click_focus.focus(window, cx)
             })
@@ -664,15 +683,15 @@ impl Detail {
             .into_any_element()
     }
 
-    /// `Season N` with `years · N episodes · K of N watched`, the season's
-    /// "Mark Season N as watched/unwatched" action right under it, then a
-    /// clamped overview with More/Less, beside the season poster.
-    fn season_header(
+    /// The selected season's facts (`years · N episodes · K of N watched`)
+    /// and its "Mark Season N as watched/unwatched" action, for the end of
+    /// the season bar; and its clamped overview with More/Less below it.
+    fn season_details(
         &mut self,
         season: u32,
         marks: &[watch_progress::EpisodeMark],
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> (AnyElement, Option<AnyElement>) {
         let p = *theme::palette(cx);
         let count = self
             .season_options
@@ -719,72 +738,114 @@ impl Detail {
         } else if tally.is_none() {
             toggle = toggle.unavailable("Watched status for this season isn\u{2019}t known yet.");
         }
-        let poster = self.season_poster_cached(season, cx);
-        let poster = Thumb::new(
-            self.season_thumb_state(season, poster.as_deref(), cx),
-            POSTER_RATIO,
-            radius::CONTROL,
-        )
-        .width(SEASON_HEADER_POSTER_W);
+        let facts = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(s::S12)
+            .child(
+                div()
+                    .text(TextRole::Caption)
+                    .tabular()
+                    .text_color(p.ink_3)
+                    .child(meta.join(" \u{b7} ")),
+            )
+            .child(toggle)
+            .into_any_element();
         let open = self.season_overview_open == Some(season);
         let long = overview.as_deref().is_some_and(overview_needs_toggle);
-        let overview_el = overview.map(|text| {
+        let overview = overview.map(|text| {
             div()
-                .text(TextRole::Body)
-                .text_color(p.ink_2)
-                .max_w(OVERVIEW_MAX_WIDTH)
-                .when(!open, |el| el.clamp_lines(3))
-                .child(text)
+                .flex()
+                .flex_col()
+                .gap(s::S4)
+                .child(
+                    div()
+                        .text(TextRole::Body)
+                        .text_color(p.ink_2)
+                        .max_w(OVERVIEW_MAX_WIDTH)
+                        .when(!open, |el| el.clamp_lines(2))
+                        .child(text),
+                )
+                .when(long, |el| {
+                    el.child(
+                        Pressable::new("season-overview-more", Role::Button)
+                            .name(if open {
+                                "Show less of the season overview"
+                            } else {
+                                "Show more of the season overview"
+                            })
+                            .toggled(open)
+                            .self_start()
+                            .text(TextRole::Label)
+                            .text_color(p.accent_text)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.season_overview_open = (!open).then_some(season);
+                                cx.notify();
+                            }))
+                            .child(if open { "Less" } else { "More" }),
+                    )
+                })
+                .into_any_element()
         });
+        (facts, overview)
+    }
+
+    /// Seasons as text tabs with the lamp underline when they fit on one
+    /// line beside the season's facts; long series keep the wrapping grid.
+    fn season_bar(
+        &mut self,
+        season: u32,
+        width: Pixels,
+        marks: &[watch_progress::EpisodeMark],
+        next: Option<(u32, u32)>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let order = tile_order(&self.season_options);
+        let tabs_fit = SEASON_TAB_ESTIMATE * order.len() as f32 + SEASON_BAR_RESERVE <= width;
+        let (facts, overview) = self.season_details(season, marks, cx);
+        let bar = if tabs_fit {
+            let weak = cx.entity().downgrade();
+            div()
+                .w_full()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(s::S12)
+                .child(
+                    Tabs::new(
+                        "season-tabs",
+                        order
+                            .iter()
+                            .map(|(n, _)| (*n, SharedString::from(personal::season_label(*n)))),
+                        season,
+                    )
+                    .label("Seasons")
+                    .on_change(move |n: &u32, _, cx| {
+                        let n = *n;
+                        let _ = weak.update(cx, |this, cx| this.choose_season(n, cx));
+                    }),
+                )
+                .child(facts)
+                .into_any_element()
+        } else {
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(s::S12)
+                .child(self.season_selector(season, width, marks, next, cx))
+                .child(facts)
+                .into_any_element()
+        };
         div()
             .w_full()
             .flex()
-            .items_start()
-            .gap(s::S20)
-            .child(poster)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(s::S2)
-                    .child(
-                        div()
-                            .text(TextRole::Headline)
-                            .weight(Weight::Semibold)
-                            .text_color(p.ink_1)
-                            .child(personal::season_label(season)),
-                    )
-                    .child(
-                        div()
-                            .text(TextRole::BodySm)
-                            .text_color(p.ink_3)
-                            .child(meta.join(" \u{b7} ")),
-                    )
-                    .child(div().flex().py(s::S8).child(toggle))
-                    .children(overview_el)
-                    .when(long, |el| {
-                        el.child(
-                            Pressable::new("season-overview-more", Role::Button)
-                                .name(if open {
-                                    "Show less of the season overview"
-                                } else {
-                                    "Show more of the season overview"
-                                })
-                                .toggled(open)
-                                .self_start()
-                                .pt(s::S4)
-                                .text(TextRole::BodySm)
-                                .text_color(p.accent_text)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.season_overview_open = (!open).then_some(season);
-                                    cx.notify();
-                                }))
-                                .child(if open { "Less" } else { "More" }),
-                        )
-                    }),
-            )
+            .flex_col()
+            .gap(s::S8)
+            .child(bar)
+            .children(overview)
             .into_any_element()
     }
 
@@ -859,25 +920,7 @@ impl Detail {
             let season = self.season.unwrap_or_default();
             #[cfg(all(test, feature = "ui-probe-test"))]
             let _watch = super::work::stopwatch(super::work::Timed::SeasonSelector);
-            column = column.child(self.season_selector(season, width, marks, next, cx));
-        }
-        if let Some(season) = self.season {
-            // 20 px gap, a hairline, 24 px to the header, 20 px to the grid.
-            column = column
-                .child(
-                    div()
-                        .w_full()
-                        .mt(s::S8)
-                        .h(size::HAIRLINE)
-                        .bg(theme::palette(cx).separator),
-                )
-                .child(
-                    div()
-                        .w_full()
-                        .mt(s::S12)
-                        .pb(s::S8)
-                        .child(self.season_header(season, marks, cx)),
-                );
+            column = column.child(self.season_bar(season, width, marks, next, cx));
         }
         let weak = cx.entity().downgrade();
         let mut view = state_view("episodes", sel)
@@ -956,8 +999,11 @@ impl Detail {
                     }),
             )
             .overlay(div().absolute().top(s::S8).right(s::S8).child(mark));
+        // The lamp line: how far in, or full once watched.
         if let Some(bar) = self.episode_progress_bar(ep.season, ep.number, cx) {
             still = still.overlay(bar);
+        } else if watched_now {
+            still = still.overlay(progress::lamp_line(1., cx));
         }
         let resume = self.visible_progress(Some((ep.season, ep.number)), cx);
         let embedded = self.embedded_player(cx);
@@ -982,6 +1028,9 @@ impl Detail {
                             .child(format!("E{:02}", ep.number)),
                     )
                     .children(key_rest.map(|rest| div().truncate().child(format!("\u{b7} {rest}"))))
+                    .when(watched_now && resume.is_none(), |el| {
+                        el.child(div().flex_none().child("\u{b7} Watched"))
+                    })
                     .children(resume.map(|point| {
                         div()
                             .id(("episode-resume", id))

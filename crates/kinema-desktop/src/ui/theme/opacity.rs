@@ -92,9 +92,13 @@ pub const POSTER_SCRIM_PEAK: f32 = 0.92;
 pub const PLAYER_SCRIM: f32 = 0.7;
 /// Peak opacity of the main-window header scrim (`main_window.rs` SCRIM_ALPHA).
 pub const HEADER_SCRIM: f32 = 0.92;
-/// Hero veil and side scrim defaults (`media_hero.rs`).
-pub const HERO_VEIL: f32 = 0.5;
-pub const HERO_SIDE_SCRIM: f32 = 0.55;
+/// Hero veil and side scrim defaults (`media_hero.rs`): an even veil over
+/// the backdrop, then the reading scrim from the start edge (its peak, and
+/// what it leaves over the far side), and a light shade at the end edge.
+pub const HERO_VEIL: f32 = 0.15;
+pub const HERO_SIDE_SCRIM: f32 = 0.95;
+pub const HERO_SIDE_SCRIM_FLOOR: f32 = 0.25;
+pub const HERO_END_SCRIM: f32 = 0.35;
 /// Ambient artwork wash peak, dark/light (`ambient_background.rs`).
 pub const AMBIENT_DARK: f32 = 0.14;
 pub const AMBIENT_LIGHT: f32 = 0.07;

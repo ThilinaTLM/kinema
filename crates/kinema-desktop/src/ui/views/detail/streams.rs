@@ -113,7 +113,17 @@ impl Detail {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = *theme::palette(cx);
-        let mut list = div().w_full().flex().flex_col().gap(s::S2);
+        // Rows sit in one raised list panel (Lamp lists): hover raises a
+        // row a tone, selection adds the lamp marker.
+        let mut list = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(s::S2)
+            .p(s::S4)
+            .rounded(radius::PANEL)
+            .bg(p.surface_1)
+            .shadow(theme::lighting::rim(&p));
         while self.stream_focus.len() < sources.candidates.len() {
             self.stream_focus.push(cx.focus_handle().tab_stop(true));
         }
@@ -675,21 +685,22 @@ impl Detail {
             .flex_none()
             .flex()
             .flex_col()
-            .rounded(radius::POPOVER)
+            .rounded(radius::PANEL)
             .bg(p.surface_1)
-            .border(size::HAIRLINE)
-            .border_color(p.separator)
-            .shadow(theme::lighting::lift_1(&p))
+            .shadow(theme::lighting::stack([
+                theme::lighting::rim(&p),
+                theme::lighting::lift_1(&p),
+            ]))
             .overflow_hidden()
             .child(details)
             .child(
+                // The play footer is one tone up instead of a rule above it.
                 div()
                     .w_full()
                     .px(s::S20)
                     .pt(s::S16)
                     .pb(s::S20)
-                    .border_t(size::HAIRLINE)
-                    .border_color(p.separator)
+                    .bg(p.surface_2)
                     .child(self.play_footer(cx)),
             )
     }
@@ -778,9 +789,10 @@ impl Detail {
             .gap(s::S12 + s::S2)
             .rounded(radius::POPOVER)
             .bg(p.surface_3)
-            .border(size::HAIRLINE)
-            .border_color(p.separator)
-            .shadow(theme::lighting::lift_3(&p))
+            .shadow(theme::lighting::stack([
+                theme::lighting::rim_strong(&p),
+                theme::lighting::lift_3(&p),
+            ]))
             .child(quality_tile(candidate))
             .child(
                 div()

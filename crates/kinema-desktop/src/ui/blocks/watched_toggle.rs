@@ -156,6 +156,8 @@ pub struct WatchedToggle {
     subject: SharedString,
     show_count: bool,
     compact: bool,
+    size: ButtonSize,
+    over_art: bool,
     action_form: bool,
     on_change: Option<Change>,
 }
@@ -171,6 +173,8 @@ impl WatchedToggle {
             subject: "season".into(),
             show_count: true,
             compact: false,
+            size: ButtonSize::Md,
+            over_art: false,
             action_form: false,
             on_change: None,
         }
@@ -197,6 +201,16 @@ impl WatchedToggle {
     /// Show the muted `N of M` count (off for single titles).
     pub fn show_count(mut self, show: bool) -> Self {
         self.show_count = show;
+        self
+    }
+    /// Height of the (non-action) toggle; `Md` by default, `Lg` in heroes.
+    pub fn size(mut self, size: ButtonSize) -> Self {
+        self.size = size;
+        self
+    }
+    /// Glass face over artwork (see `Button::over_art`).
+    pub fn over_art(mut self, over_art: bool) -> Self {
+        self.over_art = over_art;
         self
     }
     /// Icon-only square for narrow windows; tooltip and name are kept.
@@ -246,7 +260,8 @@ impl RenderOnce for WatchedToggle {
             return button;
         }
         let mut button = Button::new(self.id, face.word.clone())
-            .size(ButtonSize::Md)
+            .size(self.size)
+            .over_art(self.over_art)
             .square(self.compact)
             .glyph(WatchMark::new(face.mark))
             .selected(face.toggle.is_on())
