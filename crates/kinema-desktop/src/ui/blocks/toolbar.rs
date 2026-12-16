@@ -1,23 +1,25 @@
-//! Floating header primitives shared by every main-window view.
+//! The main-window header, shared by every main-window view.
 //!
-//! One design language for all toolbar content (docs/architecture/ui.md "Toolbar"):
+//! Lamp (docs/architecture/ui.md "Toolbar"): the header is a **scrim, not a
+//! toolbar of boxes**. Nothing in it is boxed in glass: the scope is a row of
+//! text tabs, the kind a segmented well, search a centered well, and the
+//! global tools quiet ghost icons. The page scrolls under it, and the main
+//! window fades a canvas scrim in behind it once content is underneath.
 //!
-//! - [`Toolbar`]: the header row with fixed slots — *leading* (context: scope,
-//!   kind, back), *center* (search or nothing), *trailing* (view tools, then the
-//!   global group). It owns pointer hit-testing so clicks never fall through to
-//!   the page scrolling beneath, while the wheel still scrolls that page.
-//! - [`Palette::glass`]: the single translucent material every header control uses, so
-//!   controls stay legible over posters, hero art and either theme.
-//! - [`ToolbarGroup`] + [`ToolbarDivider`]: one glass capsule holding icon
-//!   buttons (back, transfers, settings, overflow).
-//! - [`ToolbarChip`]: the visual face of a popover trigger — icon, label,
-//!   optional count and chevron — that collapses to icon-only when narrow.
-//! - [`NotificationBell`]: the bell trigger face with an unread-count badge.
-//!
-//! Every control is [`Metrics::toolbar_control`] tall with [`radius::POSTER`] corners.
+//! - [`Toolbar`]: the header row with fixed slots: *leading* (logo, scope,
+//!   kind, back), *center* (search or nothing) and *trailing* (view tools,
+//!   then the global group). It owns pointer hits across its height, so
+//!   clicks never fall through to the page, while the wheel still scrolls it.
+//! - [`LogoMark`]: the lit Kinema mark at the start of the Browse header.
+//! - [`ToolbarGroup`]: a quiet cluster of icon controls (no capsule).
+//! - [`ToolbarChip`]: the face of a header popover trigger (Filters): a quiet
+//!   small button with an accent count badge; icon-only when narrow.
+//! - [`NotificationBell`]: the bell face with a lamp dot while unread.
+//! - [`TransferStatus`]: the Transfers face: a glyph while idle, the rate and
+//!   a thin lamp line while downloading.
 use crate::ui::theme::layout::{
     browse::{SEARCH_MIN_WIDTH, SEARCH_WIDTH},
-    controls,
+    controls, header,
 };
 use crate::{
     ui::motion::{
@@ -26,20 +28,11 @@ use crate::{
     },
     ui::primitives::Icon,
     ui::primitives::IconName,
+    ui::primitives::assets::LOGO_MARK,
     ui::theme::typography::{TextRole, TypeExt, Weight},
-    ui::theme::{Metrics, Palette, metrics, palette, radius, size, space},
+    ui::theme::{ControlSize, Metrics, lighting, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
-
-/// Apply the header material and geometry to a control surface.
-pub fn glass_surface<E: Styled>(el: E, p: &Palette, m: &Metrics) -> E {
-    let (fill, _, edge) = p.glass();
-    el.h(m.toolbar_control())
-        .rounded(radius::POSTER)
-        .bg(fill)
-        .border(size::HAIRLINE)
-        .border_color(edge)
-}
 
 /// The floating header row. Slots are laid out so the center stays centered
 /// regardless of what each side holds.
@@ -96,14 +89,7 @@ impl Toolbar {
 impl RenderOnce for Toolbar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let m = metrics(cx);
-        let side = || {
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(space::S8)
-        };
+        let side = || div().flex_1().min_w_0().flex().items_center();
         div()
             .id("toolbar")
             .debug_selector(|| "toolbar".into())
@@ -118,9 +104,9 @@ impl RenderOnce for Toolbar {
             .block_mouse_except_scroll()
             .flex()
             .items_center()
-            .gap(space::S12)
+            .gap(space::S16)
             .px(self.inset.unwrap_or(m.page_inset.x))
-            .child(side().children(self.leading))
+            .child(side().gap(header::LEADING_GAP).children(self.leading))
             .when_some(self.center, |el, center| {
                 el.child(
                     div()
@@ -130,20 +116,49 @@ impl RenderOnce for Toolbar {
                         .child(center),
                 )
             })
-            .child(side().justify_end().children(self.trailing))
+            .child(side().gap(space::S8).justify_end().children(self.trailing))
     }
 }
 
-/// One glass capsule of icon controls; each control sits in an equal, centered
-/// icon-target cell, with optional [`ToolbarGroup::divider`]s between sets.
+/// The Kinema mark lit as the lamp: the k-play glyph in `accent_ink` on an
+/// `accent` tile with a top highlight and a soft glow. Decorative (the window
+/// title names the app), so it carries no role.
+#[derive(IntoElement, Default)]
+pub struct LogoMark;
+impl RenderOnce for LogoMark {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = *palette(cx);
+        div()
+            .flex_none()
+            .size(header::LOGO)
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(radius::CONTROL)
+            .bg(linear_gradient(
+                160.,
+                linear_color_stop(p.lamp_head, 0.),
+                linear_color_stop(p.accent_lo, 1.),
+            ))
+            .shadow(lighting::stack([
+                lighting::rim_accent(),
+                lighting::glow(p.accent_glow),
+            ]))
+            .child(
+                svg()
+                    .path(LOGO_MARK)
+                    .size(header::LOGO_GLYPH)
+                    .text_color(p.accent_ink),
+            )
+    }
+}
+
+/// A quiet cluster of header icon controls. No capsule, no dividers: the
+/// controls are ghost buttons that light up only when hovered.
 #[derive(IntoElement)]
 pub struct ToolbarGroup {
-    children: Vec<GroupItem>,
+    children: Vec<AnyElement>,
     selector: Option<&'static str>,
-}
-enum GroupItem {
-    Control(AnyElement),
-    Divider,
 }
 impl Default for ToolbarGroup {
     fn default() -> Self {
@@ -157,12 +172,7 @@ impl ToolbarGroup {
             selector: None,
         }
     }
-    /// Hairline between related sets of controls.
-    pub fn divider(mut self) -> Self {
-        self.children.push(GroupItem::Divider);
-        self
-    }
-    /// Test/probe selector for the capsule bounds.
+    /// Test/probe selector for the cluster bounds.
     pub fn debug_selector(mut self, selector: &'static str) -> Self {
         self.selector = Some(selector);
         self
@@ -170,58 +180,50 @@ impl ToolbarGroup {
 }
 impl ParentElement for ToolbarGroup {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
-        self.children
-            .extend(elements.into_iter().map(GroupItem::Control));
+        self.children.extend(elements);
     }
 }
 impl RenderOnce for ToolbarGroup {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = *palette(cx);
-        let m = metrics(cx);
-        glass_surface(div(), &p, &m)
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        div()
             .when_some(self.selector, |el, selector| {
                 el.debug_selector(move || selector.into())
             })
             .flex_none()
             .flex()
             .items_center()
-            .gap(space::S2)
-            .px(space::S2)
-            .children(self.children.into_iter().map(|item| match item {
-                GroupItem::Control(child) => icon_cell(child, &m).into_any_element(),
-                GroupItem::Divider => ToolbarDivider.into_any_element(),
-            }))
+            .gap(header::TRAILING_GAP)
+            .children(self.children)
     }
 }
 
-/// Equal, centered icon-target cell.
+/// A centered icon cell as tall as a header control.
 pub fn icon_cell(child: impl IntoElement, m: &Metrics) -> Div {
     div()
         .flex_none()
-        .min_w(m.icon_target)
-        .h(m.icon_target)
+        .min_w(m.toolbar_control())
+        .h(m.toolbar_control())
         .flex()
         .items_center()
         .justify_center()
         .child(child)
 }
 
-/// Hairline separator between related sets inside a [`ToolbarGroup`].
-#[derive(IntoElement)]
-struct ToolbarDivider;
-impl RenderOnce for ToolbarDivider {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        div()
-            .flex_none()
-            .w(size::HAIRLINE)
-            .h(space::S16)
-            .mx(space::S2)
-            .bg(palette(cx).separator)
+/// The fill of a ghost header face: ink only at rest, one tone on hover, and
+/// held lit while its popover is open.
+fn ghost_fill(open: bool, cx: &App) -> StateFill {
+    let p = palette(cx);
+    if open {
+        StateFill::fixed(p.surface_3)
+    } else {
+        StateFill::hover(transparent_black(), p.surface_3)
     }
 }
 
-/// Visual face of a header popover trigger. Not focusable by itself: the
-/// owning [`super::popover::Popover`] provides focus, keyboard and click.
+/// Visual face of a header popover trigger (Filters): a quiet small button
+/// (`surface_2` and a rim) with an accent count badge. Not focusable by
+/// itself: the owning [`crate::ui::primitives::popover::Popover`] provides
+/// focus, keyboard and click.
 #[derive(IntoElement)]
 pub struct ToolbarChip {
     icon: IconName,
@@ -239,7 +241,7 @@ impl ToolbarChip {
             count: 0,
             open: false,
             compact: false,
-            chevron: true,
+            chevron: false,
         }
     }
     /// Number of active (non-default) choices behind this chip; zero hides it.
@@ -256,6 +258,7 @@ impl ToolbarChip {
         self.compact = compact;
         self
     }
+    /// A trailing caret (off by default).
     pub fn chevron(mut self, chevron: bool) -> Self {
         self.chevron = chevron;
         self
@@ -264,60 +267,56 @@ impl ToolbarChip {
 impl RenderOnce for ToolbarChip {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
-        let (rest, hover, _) = p.glass();
-        let active = self.count > 0;
-        let ink = if active { p.accent_text } else { p.ink_1 };
         let m = metrics(cx);
+        let height = m.control(ControlSize::Sm);
         let (hovered, on_hover) = hover_state("toolbar-chip", window, cx);
-        // Open keeps the shared glass edge: only the fill changes, so an open
-        // chip reads like a pressed header control, not a brighter outline.
         let fill = if self.open {
-            StateFill::fixed(hover)
+            StateFill::fixed(p.surface_3)
         } else {
-            StateFill::hover(rest, hover)
+            StateFill::hover(p.surface_2, p.surface_3)
         };
-        let face = glass_surface(div(), &p, &m)
+        let face = div()
             .id("toolbar-chip")
             .on_hover(on_hover)
+            .h(height)
             .flex_none()
             .flex()
             .items_center()
-            .gap(space::S6)
-            .when(self.compact, |el| {
-                el.min_w(m.toolbar_control()).px(space::S6).justify_center()
-            })
-            .when(!self.compact, |el| {
-                el.pl(space::S8)
-                    .pr(if self.chevron { space::S6 } else { space::S12 })
-            })
+            .gap(controls::BUTTON_GAP_SM)
+            .rounded(radius::CONTROL)
+            .shadow(lighting::rim(&p))
             .cursor_pointer()
-            .when(active && !self.open, |el| el.border_color(p.accent_wash))
-            .child(Icon::new(self.icon).color(ink))
+            .when(self.compact, |el| {
+                el.min_w(height).px(space::S6).justify_center()
+            })
+            .when(!self.compact, |el| el.px(controls::BUTTON_PAD_SM))
+            .child(Icon::new(self.icon).size(m.icon_sm).color(p.ink_2))
             .when(!self.compact, |el| {
                 el.child(
                     div()
-                        .text(TextRole::BodySm)
-                        .weight(Weight::Medium)
+                        .text(TextRole::Label)
+                        .weight(Weight::Semibold)
                         .text_color(p.ink_1)
                         .whitespace_nowrap()
                         .child(self.label),
                 )
             })
-            .when(active, |el| {
+            .when(self.count > 0, |el| {
                 el.child(
                     div()
                         .flex_none()
-                        .min_w(space::S16)
-                        .h(space::S16)
+                        .min_w(header::COUNT_BADGE)
+                        .h(header::COUNT_BADGE)
                         .px(space::S4)
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(radius::POPOVER)
-                        .bg(p.accent)
+                        .rounded(radius::CHIP)
+                        .bg(p.accent_wash)
                         .text(TextRole::Caption)
-                        .weight(Weight::Semibold)
-                        .text_color(p.accent_ink)
+                        .weight(Weight::Bold)
+                        .tabular()
+                        .text_color(p.accent_text)
                         .child(self.count.to_string()),
                 )
             })
@@ -328,16 +327,17 @@ impl RenderOnce for ToolbarChip {
                     } else {
                         IconName::ChevronDown
                     })
-                    .size(space::S12)
-                    .color(p.ink_2),
+                    .size(controls::BADGE_GLYPH)
+                    .color(p.ink_3),
                 )
             });
         fill.apply(face, "toolbar-chip-fill", hovered, true, FEEDBACK, cx)
     }
 }
 
-/// Header notifications trigger face: a bell with an unread-count badge.
-/// Not focusable by itself; the owning popover provides focus and clicks.
+/// Header notifications trigger face: a ghost bell with a lamp dot while
+/// anything is unread (the count is in the name). Not focusable by itself;
+/// the owning popover provides focus and clicks.
 #[derive(IntoElement)]
 pub struct NotificationBell {
     unread: usize,
@@ -355,31 +355,18 @@ impl NotificationBell {
             n => format!("Notifications · {n} unread"),
         }
     }
-    /// Badge text; large counts collapse so the badge stays compact.
-    pub fn badge_text(unread: usize) -> Option<String> {
-        match unread {
-            0 => None,
-            1..=9 => Some(unread.to_string()),
-            _ => Some("9+".to_owned()),
-        }
-    }
 }
 impl RenderOnce for NotificationBell {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
-        let (_, hover, _) = p.glass();
+        let m = metrics(cx);
         let description = Self::description(self.unread);
         let (hovered, on_hover) = hover_state("notifications-bell", window, cx);
-        let fill = if self.open {
-            StateFill::fixed(hover)
-        } else {
-            StateFill::hover(transparent_black(), hover)
-        };
         let face = div()
             .id("notifications-bell")
             .on_hover(on_hover)
             .relative()
-            .size(metrics(cx).icon_target)
+            .size(m.toolbar_control())
             .flex_none()
             .flex()
             .items_center()
@@ -387,29 +374,37 @@ impl RenderOnce for NotificationBell {
             .rounded(radius::CONTROL)
             .cursor_pointer()
             .tooltip(crate::ui::primitives::tooltip::tooltip(description))
-            .child(Icon::new(IconName::Bell).color(if self.unread > 0 { p.ink_1 } else { p.ink_2 }))
-            .when_some(Self::badge_text(self.unread), |el, text| {
+            .child(Icon::new(IconName::Bell).filled(self.open).color(
+                if self.unread > 0 || hovered || self.open {
+                    p.ink_1
+                } else {
+                    p.ink_2
+                },
+            ))
+            .when(self.unread > 0, |el| {
                 el.child(
                     div()
                         .absolute()
-                        .top(-space::S2)
-                        .right(-space::S2)
-                        .min_w(controls::COUNT_BADGE)
-                        .h(controls::COUNT_BADGE)
-                        .px(space::S2)
-                        .flex()
-                        .items_center()
-                        .justify_center()
+                        .top(header::DOT_INSET)
+                        .right(header::DOT_INSET)
+                        .size(header::DOT)
                         .rounded(radius::PILL)
                         .bg(p.accent)
-                        .text(TextRole::Caption)
-                        .weight(Weight::Semibold)
-                        .tabular()
-                        .text_color(p.accent_ink)
-                        .child(text),
+                        .shadow(vec![
+                            BoxShadow::new(Pixels::ZERO, Pixels::ZERO, p.canvas)
+                                .spread_radius(header::DOT_RING),
+                            lighting::marker(&p).remove(0),
+                        ]),
                 )
             });
-        fill.apply(face, "notifications-bell-fill", hovered, true, FEEDBACK, cx)
+        ghost_fill(self.open, cx).apply(
+            face,
+            "notifications-bell-fill",
+            hovered,
+            true,
+            FEEDBACK,
+            cx,
+        )
     }
 }
 
@@ -455,6 +450,8 @@ pub fn format_progress_pair(done: u64, total: u64) -> String {
 
 /// Face of the Transfers popover trigger: idle, serving-only or downloading.
 /// Never claims playback; it reports only held sessions and bytes moved.
+/// Idle is a quiet glyph; activity adds the count or the rate, and a
+/// download draws its progress as a thin lamp line under the face.
 #[derive(IntoElement)]
 pub struct TransferStatus {
     summary: kinema_core::transfer_rate::TransferSummary,
@@ -499,30 +496,37 @@ impl RenderOnce for TransferStatus {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         use kinema_core::transfer_rate::TransferSummary as S;
         let p = *palette(cx);
-        let (_, hover, _) = p.glass();
+        let m = metrics(cx);
         let description = self.description();
         let (hovered, on_hover) = hover_state("transfers-status", window, cx);
+        let idle = matches!(self.summary, S::Idle);
         let mut face = div()
             .id("transfers-status")
             .on_hover(on_hover)
             .relative()
-            .h(metrics(cx).icon_target)
+            .h(m.toolbar_control())
+            .min_w(m.toolbar_control())
             .flex_none()
             .flex()
             .items_center()
-            .gap(space::S8)
-            .pl(space::S8)
-            .pr(space::S12)
+            .justify_center()
+            .gap(space::S6)
+            .when(!idle, |el| el.pl(space::S8).pr(space::S12))
             .rounded(radius::CONTROL)
             .cursor_pointer()
             .text_color(p.ink_2)
-            .text(TextRole::BodySm)
+            .text(TextRole::Label)
+            .tabular()
             .whitespace_nowrap()
             .aria_label(SharedString::from(description.clone()))
             .tooltip(crate::ui::primitives::tooltip::tooltip(description))
-            .child(Icon::new(IconName::Transfers).color(p.ink_2));
+            .child(Icon::new(IconName::Transfers).color(if idle && !hovered {
+                p.ink_2
+            } else {
+                p.ink_1
+            }));
         match self.summary {
-            S::Idle => face = face.child("No transfers"),
+            S::Idle => {}
             S::Serving { count } => face = face.child(format!("{count} serving")),
             S::Downloading {
                 active,
@@ -531,8 +535,6 @@ impl RenderOnce for TransferStatus {
             } => {
                 face = face.child(
                     div()
-                        .text(TextRole::BodySm)
-                        .mono()
                         .weight(Weight::Semibold)
                         .text_color(p.ink_1)
                         .child(format_rate(self.bytes_per_second)),
@@ -552,20 +554,19 @@ impl RenderOnce for TransferStatus {
                         .bottom(controls::INDICATOR_INSET)
                         .h(controls::INDICATOR_THICKNESS)
                         .rounded(size::HAIRLINE)
-                        .bg(p.separator)
-                        .overflow_hidden()
-                        .child(div().h_full().w(relative(fraction)).bg(p.accent)),
+                        .bg(p.surface_4)
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative(fraction))
+                                .rounded(size::HAIRLINE)
+                                .bg(p.accent)
+                                .shadow(lighting::marker(&p)),
+                        ),
                 );
             }
         }
-        StateFill::hover(transparent_black(), hover).apply(
-            face,
-            "transfers-status-fill",
-            hovered,
-            true,
-            FEEDBACK,
-            cx,
-        )
+        ghost_fill(false, cx).apply(face, "transfers-status-fill", hovered, true, FEEDBACK, cx)
     }
 }
 

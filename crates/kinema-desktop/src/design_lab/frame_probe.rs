@@ -13,7 +13,39 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{IntoElement, Styled, canvas};
+use gpui::{
+    AnyView, App, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Window,
+    canvas, div,
+};
+
+/// A production root (the `browse-live` main window) under the probe: the
+/// probe brackets the whole window's render to paint. Without
+/// `KINEMA_LAB_FRAMES` it only forwards to the inner view.
+pub(super) struct Probed {
+    inner: AnyView,
+    probe: Option<FrameProbe>,
+}
+
+impl Probed {
+    pub(super) fn wrap(inner: AnyView, cx: &mut App) -> Entity<Self> {
+        cx.new(|_| Self {
+            inner,
+            probe: FrameProbe::from_env(),
+        })
+    }
+}
+
+impl Render for Probed {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        if let Some(probe) = &self.probe {
+            probe.begin();
+        }
+        div()
+            .size_full()
+            .child(self.inner.clone())
+            .children(self.probe.as_ref().map(FrameProbe::end))
+    }
+}
 
 const REPORT_EVERY: Duration = Duration::from_secs(2);
 

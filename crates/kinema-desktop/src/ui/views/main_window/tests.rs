@@ -449,15 +449,20 @@ fn one_filters_chip_per_scope_collapses_to_icon_at_960(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn scope_chip_click_toggles_discover_and_library(cx: &mut TestAppContext) {
+fn scope_tab_click_switches_discover_and_library(cx: &mut TestAppContext) {
     let (_, main) = fixture_window(cx);
     let mut visual = VisualTestContext::from_window(main.into(), cx);
     visual.simulate_resize(size(px(1280.), px(800.)));
     let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
     for expected in [Scope::Library, Scope::Discover, Scope::Library] {
         draw(main, cx);
-        let chip = visual.debug_bounds("scope-toggle").expect("scope chip");
-        visual.simulate_click(chip.center(), Modifiers::default());
+        // Discover is the first tab, Library the second.
+        let tabs = visual.debug_bounds("scope-toggle").expect("scope tabs");
+        let x = match expected {
+            Scope::Discover => tabs.left() + tabs.size.width * 0.25,
+            Scope::Library => tabs.left() + tabs.size.width * 0.75,
+        };
+        visual.simulate_click(point(x, tabs.center().y), Modifiers::default());
         draw(main, cx);
         assert_eq!(browse.read_with(cx, |b, _| b.scope()), expected);
     }

@@ -109,7 +109,13 @@ const LOGO: &[u8] = include_bytes!("../../../assets/tmdb-logo.svg");
 /// The spinner: a quarter arc (rotated as a sprite) over its track ring.
 pub const SPINNER_ARC: &str = "kinema/spinner-arc.svg";
 pub const SPINNER_TRACK: &str = "kinema/spinner-track.svg";
-const MOTION: [(&str, &[u8]); 2] = [
+/// The Kinema mark (the k-play glyph, one colour), tinted by the caller.
+pub const LOGO_MARK: &str = "kinema/logo-mark.svg";
+const MOTION: [(&str, &[u8]); 3] = [
+    (
+        LOGO_MARK,
+        include_bytes!("../../../assets/brand/dev.tlmtech.kinema-symbolic.svg"),
+    ),
     (
         SPINNER_ARC,
         include_bytes!("../../../assets/motion/spinner-arc.svg"),
@@ -218,7 +224,12 @@ mod tests {
 
     #[test]
     fn logo_loads_and_unknown_paths_are_empty() -> gpui::Result<()> {
-        for path in ["kinema/tmdb-logo.svg", SPINNER_ARC, SPINNER_TRACK] {
+        for path in [
+            "kinema/tmdb-logo.svg",
+            SPINNER_ARC,
+            SPINNER_TRACK,
+            LOGO_MARK,
+        ] {
             assert!(
                 matches!(Assets.load(path)?, Some(bytes) if bytes.starts_with(b"<svg")),
                 "{path}"

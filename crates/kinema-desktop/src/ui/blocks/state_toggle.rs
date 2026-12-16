@@ -5,11 +5,14 @@
 //! "off" nor writable. Pointer events are consumed here so a toggle placed inside
 //! a card or episode row cannot also activate its host.
 use crate::{
-    ui::primitives::IconName,
+    ui::motion::interaction::StateFill,
     ui::primitives::button::{Button, ButtonVariant},
+    ui::primitives::{Icon, IconName, Pressable},
+    ui::theme::{Palette, metrics, radius, space},
 };
 use gpui::{
-    App, ClickEvent, ElementId, IntoElement, MouseButton, RenderOnce, SharedString, Window,
+    App, ClickEvent, ElementId, IntoElement, MouseButton, RenderOnce, Role, SharedString, Window,
+    prelude::FluentBuilder,
 };
 use gpui::{InteractiveElement, ParentElement, Styled};
 use std::rc::Rc;
@@ -86,6 +89,17 @@ impl StateToggle {
         self.over_art = over_art;
         self
     }
+    /// Whether the control should stay visible at rest over artwork: a saved
+    /// title, a write in flight and an unreadable state always show; an
+    /// unsaved one appears with its host's hover (the poster card).
+    pub fn persistent(status: ToggleStatus) -> bool {
+        matches!(
+            status,
+            ToggleStatus::Failed
+                | ToggleStatus::Known { on: true, .. }
+                | ToggleStatus::Known { pending: true, .. }
+        )
+    }
     /// Receives the desired value (not a blind toggle).
     pub fn on_change(mut self, f: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(f));
@@ -98,7 +112,7 @@ impl StateToggle {
 }
 
 impl RenderOnce for StateToggle {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let what = match self.kind {
             ToggleKind::Membership => "Library status",
             ToggleKind::Watched => "watched status",
@@ -127,42 +141,73 @@ impl RenderOnce for StateToggle {
             ),
         };
         let failed = self.status == ToggleStatus::Failed;
+        let known = matches!(self.status, ToggleStatus::Known { .. });
         let (change, retry) = (self.on_change, self.on_retry);
-        // Over artwork the control keeps a persistent dark chip backing (Secondary
-        // over-art face), so contrast never depends on the image beneath it.
-        let mut button = Button::new(self.id, "")
-            .variant(if self.over_art {
-                ButtonVariant::Secondary
-            } else {
-                ButtonVariant::Ghost
-            })
-            .icon(icon)
-            .square(true)
-            // Over artwork the dark chip stays neutral; the glyph carries the state.
-            .selected(on && !self.over_art)
-            .tooltip(label)
-            .disabled(disabled && !busy)
-            .busy(busy)
-            .over_art(self.over_art)
-            .on_click(move |_: &ClickEvent, window, cx| {
-                if failed {
-                    if let Some(retry) = &retry {
-                        retry(window, cx);
-                    }
-                } else if let Some(change) = &change {
-                    change(!on, window, cx);
+        let click = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            if failed {
+                if let Some(retry) = &retry {
+                    retry(window, cx);
                 }
-            });
-        // Only a known state claims checked/unchecked; loading/failed expose none.
-        if matches!(self.status, ToggleStatus::Known { .. }) {
-            button = button.toggled(on);
-        }
+            } else if let Some(change) = &change {
+                change(!on, window, cx);
+            }
+        };
+        let control = if self.over_art {
+            // Over artwork: a small dark art chip, so contrast never depends
+            // on the image beneath. "On" is the lamp: a filled accent glyph.
+            // A state that cannot be read is a quiet warning glyph, never
+            // the empty bookmark.
+            let art = Palette::dark();
+            let m = metrics(cx);
+            let ink = if on && !disabled {
+                art.accent
+            } else if failed {
+                art.ink_2
+            } else {
+                art.ink_1
+            };
+            Pressable::new(self.id, Role::Button)
+                .name(label.clone())
+                .tooltip(label)
+                .when(known, |el| el.toggled(on))
+                .disabled(disabled || busy)
+                .on_click(click)
+                .fill(StateFill::new(art.art_chip, art.scrim, art.scrim))
+                .hover_ink(ink, if on { art.accent_hi } else { art.ink_1 })
+                .size(m.icon_target - space::S2)
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(radius::CONTROL)
+                .child(
+                    Icon::new(icon)
+                        .size(m.icon_sm)
+                        .filled(on && icon.fills_when_on())
+                        .inherit(),
+                )
+                .into_any_element()
+        } else {
+            let mut button = Button::new(self.id, "")
+                .variant(ButtonVariant::Ghost)
+                .icon(icon)
+                .square(true)
+                .selected(on)
+                .tooltip(label)
+                .disabled(disabled && !busy)
+                .busy(busy)
+                .on_click(click);
+            // Only a known state claims checked/unchecked; loading/failed expose none.
+            if known {
+                button = button.toggled(on);
+            }
+            button.into_any_element()
+        };
         // Consume pointer events so hosts (cards, rows) never see this activation.
         gpui::div()
             .flex_none()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(button)
+            .child(control)
     }
 }
 

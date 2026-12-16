@@ -18,7 +18,7 @@ use crate::{
     ui::blocks::ViewState,
     ui::blocks::poster_card::{CardOpened, MembershipRequested, PosterCard},
     ui::blocks::state_toggle::{StateToggle, ToggleKind, ToggleStatus},
-    ui::blocks::toolbar::{Toolbar, ToolbarChip, ToolbarGroup},
+    ui::blocks::toolbar::{LogoMark, NotificationBell, Toolbar, ToolbarChip, ToolbarGroup},
     ui::primitives::Badge,
     ui::primitives::BadgeTone,
     ui::primitives::Card,
@@ -27,9 +27,9 @@ use crate::{
     ui::primitives::Section,
     ui::primitives::Skeleton,
     ui::primitives::SkeletonText,
+    ui::primitives::Tabs,
     ui::primitives::alert::AlertTone,
     ui::primitives::button::{Button, ButtonSize, ButtonVariant},
-    ui::primitives::choice_card::ChoiceTile,
     ui::primitives::icon::{Icon, IconName},
     ui::primitives::menu::{Menu, MenuItem, Select},
     ui::primitives::popover::Popover,
@@ -366,7 +366,7 @@ pub fn run_native() {
                 .unwrap_or_else(|error| panic!("library-live window: {error}"));
             } else if scene.starts_with("browse-live") {
                 cx.open_window(options, |window, cx| {
-                    cx.new(|cx| {
+                    let main = cx.new(|cx| {
                         let coordinator = cx.new(|cx| {
                             use crate::controllers::coordinator::{AppCoordinator, BrowseTitle};
                             use kinema_core::{
@@ -471,7 +471,8 @@ pub fn run_native() {
                             window,
                             cx,
                         )
-                    })
+                    });
+                    frame_probe::Probed::wrap(main.into(), cx)
                 })
                 .unwrap_or_else(|error| panic!("browse-live window: {error}"));
             } else {
@@ -896,54 +897,26 @@ impl Lab {
     fn toolbar(&self, cx: &mut Context<Self>) -> Div {
         let library = self.scene.starts_with("library");
         let weak = cx.entity().downgrade();
-        let scope = Popover::new("lab-scope")
-            .trigger_with(move |open| {
-                ToolbarChip::new(
-                    if library {
-                        IconName::Library
-                    } else {
-                        IconName::Compass
-                    },
-                    if library { "Library" } else { "Discover" },
-                )
-                .open(open)
-            })
-            .content_with(move |handle, _, _| {
-                let tile = move |to_library: bool| {
-                    let weak = weak.clone();
-                    let handle = handle.clone();
-                    ChoiceTile::new(
-                        ("lab-scope", usize::from(to_library)),
-                        if to_library {
-                            IconName::Library
-                        } else {
-                            IconName::Compass
-                        },
-                        if to_library { "Library" } else { "Discover" },
-                        if to_library {
-                            "Titles you saved, with watch progress."
-                        } else {
-                            "Popular titles and catalogues from your provider."
-                        },
-                    )
-                    .selected(library == to_library)
-                    .on_click(move |_, window, cx| {
-                        handle.dismiss(window, cx);
-                        let _ = weak.update(cx, |this, cx| {
-                            this.scene = if to_library { "library" } else { "browse" }.into();
-                            let placeholder = if to_library {
-                                "Search your Library\u{2026}"
-                            } else {
-                                "Search movies\u{2026}"
-                            };
-                            this.search
-                                .update(cx, |field, cx| field.set_placeholder(placeholder, cx));
-                            cx.notify();
-                        });
-                    })
+        let scope = Tabs::new(
+            "lab-scope",
+            [(false, "Discover".into()), (true, "Library".into())],
+            library,
+        )
+        .label("Scope")
+        .on_change(move |to_library: &bool, _, cx| {
+            let to_library = *to_library;
+            let _ = weak.update(cx, |this, cx| {
+                this.scene = if to_library { "library" } else { "browse" }.into();
+                let placeholder = if to_library {
+                    "Search your Library"
+                } else {
+                    "Search movies and series"
                 };
-                div().flex().gap(s::S8).child(tile(false)).child(tile(true))
+                this.search
+                    .update(cx, |field, cx| field.set_placeholder(placeholder, cx));
+                cx.notify();
             });
+        });
         let kind = if library {
             Segmented::new(
                 "library-kind",
@@ -954,14 +927,12 @@ impl Lab {
                 ],
                 self.kind,
             )
-            .icons([IconName::Layers, IconName::Film, IconName::Tv])
         } else {
             Segmented::new(
                 "kind",
                 [(0, "Movies".into()), (1, "Series".into())],
                 self.kind.min(1),
             )
-            .icons([IconName::Film, IconName::Tv])
         }
         .size(crate::ui::theme::ControlSize::Md)
         .on_change(cx.listener(|this, value, _, cx| {
@@ -974,6 +945,7 @@ impl Lab {
             .h(theme::metrics(cx).toolbar_height())
             .child(
                 Toolbar::new()
+                    .leading(LogoMark)
                     .leading(scope)
                     .leading(kind)
                     .center(self.search.clone())
@@ -982,11 +954,12 @@ impl Lab {
                     )
                     .trailing(
                         ToolbarGroup::new()
-                            .child(
-                                Button::icon_button("transfers", IconName::Transfers, "Transfers")
-                                    .badge(2),
-                            )
-                            .divider()
+                            .child(Button::icon_button(
+                                "transfers",
+                                IconName::Transfers,
+                                "Transfers",
+                            ))
+                            .child(NotificationBell::new(1, false))
                             .child(Button::icon_button(
                                 "settings",
                                 IconName::Settings,
@@ -1226,7 +1199,6 @@ impl Lab {
                             IconName::Transfers,
                             "Transfers",
                         ))
-                        .divider()
                         .child(Button::icon_button(
                             "den-settings",
                             IconName::Settings,

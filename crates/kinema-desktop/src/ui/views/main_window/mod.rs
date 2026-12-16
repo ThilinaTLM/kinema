@@ -11,12 +11,12 @@ use crate::ui::theme::layout::browse::{SCRIM_RAMP, SEARCH_MIN_WIDTH, SEARCH_WIDT
 use crate::ui::theme::{motion::timing, opacity};
 use crate::{
     ui::blocks::toolbar::{
-        NotificationBell, Toolbar, ToolbarChip, ToolbarGroup, TransferStatus, icon_cell,
+        LogoMark, NotificationBell, Toolbar, ToolbarChip, ToolbarGroup, TransferStatus, icon_cell,
     },
     ui::motion::{AnimateExt, transition::DISCLOSE},
-    ui::primitives::Pressable,
+    ui::primitives::Tabs,
     ui::primitives::alert::AlertTone,
-    ui::primitives::button::Button,
+    ui::primitives::button::{Button, ButtonSize},
     ui::primitives::icon::IconName,
     ui::primitives::menu::Menu,
     ui::primitives::menu_item_icon,
@@ -127,9 +127,7 @@ impl MainWindow {
         let transfers = cx.new(|cx| super::transfers::Transfers::new(coordinator.clone(), cx));
         let browse = cx.new(|cx| Browse::new(coordinator.clone(), cx));
         let search = cx.new(|cx| {
-            let mut s = SearchField::new(window, cx)
-                .shortcut_hint(SEARCH_HINT)
-                .toolbar_style();
+            let mut s = SearchField::new(window, cx).shortcut_hint(SEARCH_HINT);
             s.set_placeholder(Scope::Discover.search_placeholder(), cx);
             s
         });
@@ -278,27 +276,33 @@ impl Render for MainWindow {
             } else {
                 ("Back to browse", format!("Back to {}", scope_face(scope).1))
             };
+            let over_art = theme::theme(cx).mode == theme::Mode::Dark;
             Toolbar::new()
                 .inset(inset)
-                .leading({
-                    // Same glass chip face and height as the other header
-                    // controls; the visible label is the destination, the
-                    // accessible name and tooltip keep the plain Back wording.
-                    Pressable::new("detail-back", Role::Button)
-                        .name(back_name)
-                        .tooltip(back_name)
-                        .debug_selector(|| "detail-back".into())
+                .leading(
+                    // A square glass button over the backdrop; the tooltip
+                    // names the destination, the accessible name keeps the
+                    // plain Back wording.
+                    div()
                         .flex_none()
-                        .rounded(theme::radius::POSTER)
-                        .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
-                        .child(ToolbarChip::new(IconName::ArrowLeft, back_label).chevron(false))
-                })
+                        .debug_selector(|| "detail-back".into())
+                        .child(
+                            Button::new("detail-back", back_label.clone())
+                                .size(ButtonSize::Icon)
+                                .icon(IconName::ArrowLeft)
+                                .over_art(over_art)
+                                .tooltip(back_label)
+                                .name(back_name)
+                                .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
+                        ),
+                )
                 .trailing(self.global_group(window, cx))
         } else {
             Toolbar::new()
                 .inset(inset)
                 .center_width(SEARCH_WIDTH, SEARCH_MIN_WIDTH)
-                .leading(self.scope_control(scope, compact, cx))
+                .leading(LogoMark)
+                .leading(self.scope_control(scope, cx))
                 .leading(self.kind_control(scope, cx))
                 .center(self.search.clone())
                 .trailing(self.filters_control(scope, compact, cx))

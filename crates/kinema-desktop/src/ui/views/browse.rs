@@ -277,7 +277,7 @@ impl Browse {
             .overflow_hidden()
             .bg(p.canvas)
             .child(glow(135., p.accent, amber, 0.62))
-            .child(glow(315., p.brand_wash, violet, 0.62))
+            .child(glow(225., p.brand_wash, violet, 0.62))
     }
     #[cfg(all(test, feature = "ui-probe-test"))]
     pub(crate) fn card_keys(&self) -> Vec<String> {
@@ -639,7 +639,10 @@ impl Browse {
             if cell.sig != Some(sig) {
                 cell.sig = Some(sig);
                 let items = card_menu(weak.clone(), self.coordinator.clone(), &cell.title, sig);
-                cell.card.update(cx, |card, _| card.menu = items);
+                cell.card.update(cx, |card, cx| {
+                    card.menu = items;
+                    cx.notify();
+                });
             }
         }
         if let Some(row) = self.pending_scroll
@@ -1047,16 +1050,18 @@ impl Browse {
                             .get(&cell.title.key())
                             .cloned()
                             .or(image);
-                        cell.card.update(cx, |card, _| {
-                            card.width = width;
-                            card.set_art(image);
+                        cell.card.update(cx, |card, cx| {
+                            // Cached views re-render only when notified.
+                            if card.set_layout(width, image) {
+                                cx.notify();
+                            }
                         });
                         cards.push(
                             div()
                                 .id(("poster-cell", index))
                                 .flex_none()
                                 .w(px(width))
-                                .child(cell.card.clone())
+                                .child(PosterCard::cached_in(&cell.card, width))
                                 .into_any_element(),
                         );
                     }
@@ -1254,7 +1259,11 @@ impl Render for Browse {
                     // Only the multi-row viewport pass may evict offscreen art.
                     for (i, cell) in this.cells.iter().enumerate() {
                         if range.len() > 1 && (i < range.start * cols || i >= range.end * cols) {
-                            cell.card.update(cx, |card, _| card.set_art(None));
+                            cell.card.update(cx, |card, cx| {
+                                if card.set_art(None) {
+                                    cx.notify();
+                                }
+                            });
                         }
                     }
                     if range.len() > 1 {
@@ -1342,16 +1351,18 @@ impl Render for Browse {
                                     .get(&cell.title.key())
                                     .cloned()
                                     .or(image);
-                                cell.card.update(cx, |card, _| {
-                                    card.width = width;
-                                    card.set_art(image);
+                                cell.card.update(cx, |card, cx| {
+                                    // Cached views re-render only when notified.
+                                    if card.set_layout(width, image) {
+                                        cx.notify();
+                                    }
                                 });
                                 cards.push(
                                     div()
                                         .id(("poster-cell", index))
                                         .flex_none()
                                         .w(px(width))
-                                        .child(cell.card.clone())
+                                        .child(PosterCard::cached_in(&cell.card, width))
                                         .into_any_element(),
                                 );
                             }

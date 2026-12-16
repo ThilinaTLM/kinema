@@ -142,3 +142,72 @@ fn a_reused_cached_view_keeps_its_nodes_focus_and_actions(cx: &mut TestAppContex
         assert_eq!(clicks.get(), generation, "the reused button still works");
     }
 }
+
+struct Grid {
+    card: Entity<crate::ui::blocks::poster_card::PosterCard>,
+    generation: usize,
+}
+
+impl Render for Grid {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("grid")
+            .size_full()
+            .child(
+                div()
+                    .id("generation")
+                    .role(Role::Label)
+                    .aria_label(format!("Generation {}", self.generation)),
+            )
+            .child(crate::ui::blocks::poster_card::PosterCard::cached_in(
+                &self.card, 190.,
+            ))
+    }
+}
+
+#[gpui::test]
+fn a_cached_poster_card_keeps_its_card_and_toggle_nodes(cx: &mut TestAppContext) {
+    use crate::ui::blocks::{poster_card::PosterCard, state_toggle::ToggleStatus};
+    cx.update(theme::init);
+    let window = cx.add_window(|window, cx| {
+        let card = cx.new(|cx| {
+            let mut card = PosterCard::new(0, "Fixture", window, cx);
+            card.membership = ToggleStatus::Known {
+                on: false,
+                pending: false,
+            };
+            card
+        });
+        Grid {
+            card,
+            generation: 0,
+        }
+    });
+    let visual = VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_a11y_activation();
+    let first = visual.a11y_tree().expect("a tree");
+    let card = first
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label().is_some_and(|l| l.starts_with("Fixture,")))
+        .map(|(id, _)| *id)
+        .expect("the card node");
+    let (toggle, role) = node(&first, "Add Fixture to Library").expect("the Library toggle");
+    assert_eq!(role, Role::Button);
+    for generation in 1..=2 {
+        window
+            .update(cx, |grid, _, cx| {
+                grid.generation = generation;
+                cx.notify();
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let tree = visual.a11y_tree().unwrap();
+        assert!(node(&tree, &format!("Generation {generation}")).is_some());
+        assert!(tree.nodes.iter().any(|(id, _)| *id == card), "card kept");
+        assert_eq!(
+            node(&tree, "Add Fixture to Library"),
+            Some((toggle, Role::Button))
+        );
+    }
+}

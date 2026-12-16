@@ -48,28 +48,25 @@ pub(super) const SCRIM_STEPS: usize = 36;
 /// Header controls. Every view composes the same primitives (see
 /// `ui::blocks::toolbar`), so only the slot contents differ between routes.
 impl MainWindow {
-    /// Discover/Library switch: the chip shows the current scope and each
-    /// click (or Enter/Space) flips to the other one; no popover.
-    pub(super) fn scope_control(
-        &self,
-        scope: Scope,
-        compact: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (icon, label) = scope_face(scope);
-        let next = other_scope(scope);
-        let hint: SharedString = format!("Switch to {}", scope_face(next).1).into();
-        Pressable::new("scope-toggle", Role::Button)
-            .name(SharedString::from(format!("{label}. {hint}")))
-            .tooltip(hint)
-            .debug_selector(|| "scope-toggle".into())
+    /// Discover/Library as text tabs with the lamp underline; the
+    /// selected tab is the current scope.
+    pub(super) fn scope_control(&self, scope: Scope, cx: &mut Context<Self>) -> AnyElement {
+        let weak = cx.entity().downgrade();
+        div()
             .flex_none()
-            .rounded(theme::radius::POSTER)
-            .on_click(cx.listener(move |this, _, window, cx| this.switch_scope(next, window, cx)))
+            .debug_selector(|| "scope-toggle".into())
             .child(
-                ToolbarChip::new(icon, label)
-                    .chevron(false)
-                    .compact(compact),
+                Tabs::new(
+                    "scope",
+                    [Scope::Discover, Scope::Library]
+                        .map(|scope| (scope, SharedString::from(scope_face(scope).1))),
+                    scope,
+                )
+                .label("Scope")
+                .on_change(move |next: &Scope, window, cx| {
+                    let next = *next;
+                    let _ = weak.update(cx, |this, cx| this.switch_scope(next, window, cx));
+                }),
             )
             .into_any_element()
     }
@@ -80,7 +77,7 @@ impl MainWindow {
         if scope == Scope::Library {
             let kind = self.browse.read(cx).library_filters().kind;
             return Segmented::new("library-kind", LibraryFilters::kind_options(), kind)
-                .icons([IconName::Layers, IconName::Film, IconName::Tv])
+                .label("Kind")
                 .size(crate::ui::theme::ControlSize::Md)
                 .on_change(move |kind: &LibraryKind, _, cx| {
                     let kind = *kind;
@@ -97,7 +94,7 @@ impl MainWindow {
             ],
             self.coordinator.read(cx).kind,
         )
-        .icons([IconName::Film, IconName::Tv])
+        .label("Kind")
         .size(crate::ui::theme::ControlSize::Md)
         .on_change(move |kind, _, cx| {
             let kind = *kind;
@@ -197,8 +194,9 @@ impl MainWindow {
         }
     }
 
-    /// Open local file and Refresh, the Transfers status, then Settings and the
-    /// app menu: same capsule, same place, every view.
+    /// Transfers, notifications, Settings and the app menu: quiet ghost
+    /// icons, same place in every view. Open local file and Refresh live in
+    /// the app menu (and on Ctrl+O / F5).
     pub(super) fn global_group(&self, window: &Window, cx: &mut Context<Self>) -> ToolbarGroup {
         let m = theme::metrics(cx);
         let coordinator = self.coordinator.read(cx);
@@ -222,15 +220,6 @@ impl MainWindow {
         ToolbarGroup::new()
             .debug_selector("toolbar-global")
             .child(
-                Button::icon_button("open-local", IconName::Folder, "Open local file")
-                    .on_click(cx.listener(|this, _, window, cx| this.open_local(window, cx))),
-            )
-            .child(
-                Button::icon_button("refresh", IconName::Refresh, "Refresh")
-                    .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
-            )
-            .divider()
-            .child(
                 Popover::new("transfers")
                     .align(PopoverAlign::End)
                     .label("Transfers")
@@ -241,7 +230,6 @@ impl MainWindow {
                     .trigger(icon_cell(transfer_trigger, &m))
                     .content(self.transfers.clone()),
             )
-            .divider()
             .child({
                 let unread = self.toasts.read(cx).unread_count();
                 let host = self.toasts.clone();
@@ -266,13 +254,6 @@ impl MainWindow {
                     }),
                 ),
             )
-    }
-}
-
-pub(super) fn other_scope(scope: Scope) -> Scope {
-    match scope {
-        Scope::Discover => Scope::Library,
-        Scope::Library => Scope::Discover,
     }
 }
 

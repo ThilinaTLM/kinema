@@ -1,17 +1,18 @@
 //! Poster-only production card. Hosts supply metadata, artwork and truthful commands.
 //! Subscribe to `CardOpened` for the mouse-up / Enter open handler.
+use crate::ui::theme::layout::poster::{POSTER_ASPECT, POSTER_CHIP_INSET, POSTER_SHEEN_REACH};
 use crate::ui::theme::opacity;
 use crate::{
     ui::blocks::state_toggle::{StateToggle, ToggleKind, ToggleStatus},
     ui::motion::{
         self, AnimateExt, CardHover, card_hover as hv,
-        interaction::{focus_ring, focus_visible},
+        interaction::{self, focus_visible},
         transition::CROSSFADE,
     },
-    ui::primitives::badge::{self, Badge},
+    ui::primitives::badge::Badge,
     ui::primitives::menu::{ContextMenuExt, MenuItem},
     ui::theme::typography::{TextRole, TypeExt, Weight},
-    ui::theme::{self, Palette, radius, space as s},
+    ui::theme::{self, Palette, lighting, radius, space as s},
 };
 use gpui::{prelude::*, *};
 use std::{sync::Arc, time::Instant};
@@ -87,16 +88,38 @@ impl PosterCard {
     pub fn set_title(&mut self, title: impl Into<SharedString>) {
         self.title = title.into();
     }
-    pub fn set_art(&mut self, image: Option<Arc<RenderImage>>) {
-        if image.as_ref().is_some_and(|next| {
-            self.image
-                .as_ref()
-                .is_none_or(|old| !Arc::ptr_eq(old, next))
-        }) {
+    /// Set the artwork; returns whether it changed (the host then notifies
+    /// the card, which it embeds as a cached view).
+    pub fn set_art(&mut self, image: Option<Arc<RenderImage>>) -> bool {
+        let changed = match (&self.image, &image) {
+            (None, None) => false,
+            (Some(old), Some(next)) => !Arc::ptr_eq(old, next),
+            _ => true,
+        };
+        if changed && image.is_some() {
             self.art_generation += 1;
             self.art_from = 0.;
         }
         self.image = image;
+        changed
+    }
+    /// Width and artwork for this frame; returns whether either changed.
+    pub fn set_layout(&mut self, width: f32, image: Option<Arc<RenderImage>>) -> bool {
+        let resized = self.width != width;
+        self.width = width;
+        self.set_art(image) || resized
+    }
+    /// Embed `card` as a cached view of its definite poster size: a hover or
+    /// focus change re-renders this card alone, not its siblings in the grid.
+    /// The host notifies the card when its inputs change (`set_layout`).
+    pub fn cached_in(card: &Entity<Self>, width: f32) -> AnyElement {
+        card.clone()
+            .cached(
+                StyleRefinement::default()
+                    .w(px(width))
+                    .h(px(width * POSTER_ASPECT)),
+            )
+            .into_any_element()
     }
     pub fn set_rating(&mut self, rating: Option<f32>) {
         // IMDb scores start at 1.0; a zero is an unrated placeholder, not a score.
@@ -111,8 +134,8 @@ impl Render for PosterCard {
         let p = *theme::palette(cx);
         let dark = Palette::dark();
         let focus = self.focus.clone();
-        let focused = focus.is_focused(window);
-        let target = self.hovered || focused;
+        // Focus on the card or on its Library toggle lights the card.
+        let target = self.hovered || focus.contains_focused(window, cx);
         let now = self.origin.elapsed().as_secs_f32() * 1000.;
         let reduced = cx.reduce_motion() || motion::reduced(cx);
         self.hover.set_target(now, target, reduced);
@@ -122,7 +145,7 @@ impl Render for PosterCard {
             window.request_animation_frame();
         }
         let w = self.width;
-        let h = w * 1.5;
+        let h = w * POSTER_ASPECT;
         let placeholder = col()
             .absolute()
             .inset_0()
@@ -130,7 +153,7 @@ impl Render for PosterCard {
             .items_center()
             .p(s::S12)
             .rounded(radius::POSTER)
-            .bg(p.surface_3)
+            .bg(p.surface_2)
             .when(self.image.is_none(), |el| {
                 el.child(
                     div()
@@ -173,19 +196,11 @@ impl Render for PosterCard {
                 ))
             }
         });
-        let meta = {
-            let base = if self.facts.is_empty() {
-                self.year.to_string()
-            } else {
-                self.facts.to_string()
-            };
-            let score = badge::format_rating(self.rating).map(|r| format!("\u{2605} {r}"));
-            match (base.is_empty(), score) {
-                (false, Some(r)) => format!("{base} \u{b7} {r}"),
-                (false, None) => base,
-                (true, Some(r)) => r,
-                (true, None) => String::new(),
-            }
+        // The rating already sits on its chip; the facts line stays plain.
+        let meta = if self.facts.is_empty() {
+            self.year.clone()
+        } else {
+            self.facts.clone()
         };
         let row = |el: Div, value: f32| {
             el.relative()
@@ -229,6 +244,7 @@ impl Render for PosterCard {
                 el.child(row(
                     div()
                         .text(TextRole::BodySm)
+                        .tabular()
                         .text_color(dark.ink_2)
                         .child(meta),
                     r_meta,
@@ -253,42 +269,68 @@ impl Render for PosterCard {
                     r_synopsis,
                 ))
             });
-        let shadow = theme::lighting::lift_2(&p);
         let panel_visible = hover.scrim > 0. || hover.rows.iter().any(|v| *v > 0.);
-        // Posters never move on hover: the light (shadow) rises instead.
-        let style_lift = |el: Div, value: f32| {
-            el.shadow(crate::ui::blocks::media_card::lift_shadow(
-                shadow.clone(),
-                value,
-            ))
-        };
         let this = cx.entity();
+        // Posters never move on hover: the light rises instead. At rest the
+        // card sits on `lift_1`; hover blends to `lift_2`, brightens the inner
+        // edge and fades a top sheen in. Keyboard focus adds the halo.
+        let mut shadow =
+            interaction::lerp_shadows(&lighting::lift_1(&p), &lighting::lift_2(&p), hover.light);
+        if focus_visible(&self.focus, window) {
+            shadow.extend(lighting::halo(&p));
+        }
+        let edge = interaction::mix(p.poster_edge, p.poster_edge_hover, hover.light);
+        // The Library toggle shows at rest only when it says something
+        // (saved, writing, unreadable); otherwise it comes with the hover.
+        // A status that could not be read stays visible but faint, so it is
+        // honest without outshining the artwork.
+        let toggle_reveal = match self.membership {
+            ToggleStatus::Failed => opacity::INK_FAINT + (1. - opacity::INK_FAINT) * hover.light,
+            status if StateToggle::persistent(status) => 1.,
+            _ => hover.light,
+        };
         let lift = div()
             .size_full()
             .relative()
             .rounded(radius::POSTER)
+            .shadow(shadow)
             .child(placeholder)
             .children(artwork)
+            .child(
+                // Top sheen: a soft key light from above, hover only.
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(radius::POSTER)
+                    .opacity(hover.light)
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(dark.ink_1.opacity(opacity::SHEEN), 0.),
+                        linear_color_stop(theme::transparent(dark.ink_1), POSTER_SHEEN_REACH),
+                    )),
+            )
             .when(panel_visible, |el| el.child(panel))
             .child(
-                // Independent anchors: the optional rating never moves the top-right stack.
+                // Independent anchors: the optional rating never moves the top-right toggle.
                 div()
                     .absolute()
                     .inset_0()
                     .child(
                         div()
                             .absolute()
-                            .top(s::S8)
-                            .left(s::S8)
-                            .child(Badge::rating(self.rating).over_art(true)),
+                            .top(POSTER_CHIP_INSET)
+                            .left(POSTER_CHIP_INSET)
+                            .flex()
+                            .gap(s::S4)
+                            .child(Badge::rating(self.rating).over_art(true))
+                            .when(self.series, |el| el.child(Badge::series().over_art(true))),
                     )
                     .child(
-                        col()
+                        div()
                             .absolute()
-                            .top(s::S8)
-                            .right(s::S8)
-                            .gap(s::S4)
-                            .items_end()
+                            .top(POSTER_CHIP_INSET)
+                            .right(POSTER_CHIP_INSET)
+                            .opacity(toggle_reveal)
                             .child(
                                 StateToggle::new(
                                     ("poster-library", self.index),
@@ -309,22 +351,21 @@ impl Render for PosterCard {
                                     let this = this.clone();
                                     move |_, cx| this.update(cx, |_, cx| cx.emit(MembershipRetry))
                                 }),
-                            )
-                            .when(self.series, |el| el.child(Badge::series().over_art(true))),
+                            ),
                     ),
             )
             .child(
+                // The inner edge: an inset line that brightens on hover.
                 div()
                     .absolute()
                     .inset_0()
                     .rounded(radius::POSTER)
-                    .border(theme::size::HAIRLINE)
-                    .border_color(p.poster_edge),
-            )
-            .when(focus_visible(&self.focus, window), |el| {
-                el.child(focus_ring(&p, &theme::metrics(cx), radius::POSTER))
-            });
-        let lift = style_lift(lift, hover.light);
+                    .shadow(vec![
+                        BoxShadow::new(Pixels::ZERO, Pixels::ZERO, edge)
+                            .spread_radius(theme::size::HAIRLINE)
+                            .inset(),
+                    ]),
+            );
         let card = div()
             .id(("poster", self.index))
             .track_focus(&focus)

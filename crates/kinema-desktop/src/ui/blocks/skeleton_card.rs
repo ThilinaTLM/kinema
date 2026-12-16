@@ -1,59 +1,60 @@
 //! Noninteractive loading placeholder using the poster card's geometry.
-//! A gentle pulse runs unless reduced motion is on, where it is static.
-use crate::ui::theme::opacity;
+//!
+//! Lamp: the placeholder carries the colour of the poster it stands for
+//! (its extracted artwork tint, when known) under a soft top light, with the
+//! window-synced diagonal sheen of `primitives::Skeleton` instead of a grey
+//! pulse, and the poster's inner edge. Static under reduced motion.
 use crate::{
-    ui::motion::{self, AnimateExt},
-    ui::theme::motion::timing,
-    ui::theme::{self, radius},
+    ui::primitives::Skeleton,
+    ui::theme::layout::poster::POSTER_ASPECT,
+    ui::theme::{self, lighting, radius},
 };
 use gpui::{prelude::*, *};
 
 #[derive(IntoElement)]
 pub struct SkeletonCard {
     width: f32,
+    tint: Option<Hsla>,
 }
 
 impl SkeletonCard {
     pub fn new(width: f32) -> Self {
-        Self { width }
+        Self { width, tint: None }
+    }
+    /// The artwork tint of the title this placeholder stands for, if known.
+    pub fn tint(mut self, tint: Option<Hsla>) -> Self {
+        self.tint = tint;
+        self
     }
 }
 
 impl RenderOnce for SkeletonCard {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = theme::palette(cx);
-        let sheen = div()
-            .absolute()
-            .inset_0()
-            .rounded(radius::POSTER)
-            .bg(p.surface_4);
-        let sheen = if motion::reduced(cx) {
-            sheen.opacity(opacity::SKELETON_SHEEN).into_any_element()
-        } else {
-            sheen.animate_loop("skeleton-pulse", timing::PULSE_PERIOD, cx, |el, t| {
-                // 0 -> 1 -> 0 smooth triangle wave.
-                let w = 1. - (2. * t - 1.).abs();
-                el.opacity(
-                    opacity::SKELETON_PULSE_MIN
-                        + opacity::SKELETON_PULSE_SPAN * (w * w * (3. - 2. * w)),
-                )
-            })
-        };
+        let (w, h) = (px(self.width), px(self.width * POSTER_ASPECT));
         div()
-            .w(px(self.width))
-            .h(px(self.width * 1.5))
+            .w(w)
+            .h(h)
             .flex_none()
             .relative()
             .rounded(radius::POSTER)
-            .bg(p.surface_3)
-            .child(sheen)
+            .shadow(lighting::lift_1(p))
+            .child(
+                Skeleton::block()
+                    .tint(Some(self.tint.unwrap_or(p.surface_2)))
+                    .w(w)
+                    .h(h),
+            )
             .child(
                 div()
                     .absolute()
                     .inset_0()
                     .rounded(radius::POSTER)
-                    .border(theme::size::HAIRLINE)
-                    .border_color(p.poster_edge),
+                    .shadow(vec![
+                        BoxShadow::new(Pixels::ZERO, Pixels::ZERO, p.poster_edge)
+                            .spread_radius(theme::size::HAIRLINE)
+                            .inset(),
+                    ]),
             )
     }
 }

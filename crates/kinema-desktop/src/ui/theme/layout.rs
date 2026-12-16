@@ -179,6 +179,37 @@ pub mod browse {
     pub const SEARCH_OVERSCAN_ROWS: usize = 2;
 }
 
+/// Poster cards (`ui::blocks::poster_card`, skeletons).
+pub mod poster {
+    use gpui::Pixels;
+    /// Inset of the rating chip and the Library toggle from the poster edge.
+    pub const POSTER_CHIP_INSET: Pixels = super::super::space::S8;
+    /// How far down the hover sheen reaches, as a fraction of the height.
+    pub const POSTER_SHEEN_REACH: f32 = 0.4;
+    /// Poster aspect: height over width (2:3).
+    pub const POSTER_ASPECT: f32 = 1.5;
+}
+
+/// The main-window header (`ui::blocks::toolbar`).
+pub mod header {
+    use gpui::{Pixels, px};
+    /// Logo tile (the lit lamp mark at the start of the Browse header) and
+    /// its glyph.
+    pub const LOGO: Pixels = px(26.);
+    pub const LOGO_GLYPH: Pixels = px(14.);
+    /// The unread dot on the bell, its inset from the button's top-right
+    /// corner, and the canvas-coloured ring that cuts it out of the glyph.
+    pub const DOT: Pixels = px(7.);
+    pub const DOT_INSET: Pixels = px(6.);
+    pub const DOT_RING: Pixels = px(2.);
+    /// The count badge on the Filters button.
+    pub const COUNT_BADGE: Pixels = px(16.);
+    /// Gap between the start-of-header groups (logo, scope tabs, kind).
+    pub const LEADING_GAP: Pixels = super::super::space::S16;
+    /// Gap between the quiet icon buttons at the end of the header.
+    pub const TRAILING_GAP: Pixels = super::super::space::S2;
+}
+
 pub mod settings {
     use gpui::{Pixels, px};
     pub const WINDOW_WIDTH: Pixels = px(860.);
