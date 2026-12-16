@@ -34,6 +34,10 @@ pub const SELECTION_HOVER_GAIN: f32 = 1.4;
 pub const DESTRUCTIVE_EDGE: f32 = 0.4;
 /// Player slider track in `input` ink (`player_window.rs` 0.5).
 pub const TRACK: f32 = 0.5;
+/// The scrub rail (white), the buffered range over it, and the knob's halo.
+pub const SCRUB_RAIL: f32 = 0.18;
+pub const SCRUB_BUFFERED: f32 = 0.22;
+pub const SCRUB_HALO: f32 = 0.18;
 
 // --- Ink ------------------------------------------------------------------------
 /// Secondary ink on active segmented counts (`segmented.rs` 0.75).
@@ -65,6 +69,8 @@ pub const SCROLLBAR_INK_HOVER: f32 = 0.45;
 pub const SHEEN: f32 = 0.07;
 /// A menu separator: a faint ink line, inset.
 pub const MENU_SEPARATOR: f32 = 0.06;
+/// The play disc's soft white glow on hover.
+pub const DISC_GLOW: f32 = 0.22;
 /// Glass controls over artwork: white at rest and hovered.
 pub const GLASS_ON_ART: f32 = 0.10;
 pub const GLASS_ON_ART_HOVER: f32 = 0.16;

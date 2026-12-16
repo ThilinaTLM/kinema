@@ -111,6 +111,8 @@ pub mod timing {
     pub const SCROLLBAR_IDLE: Duration = Duration::from_millis(600);
     /// Pause after which menu type-ahead starts a new prefix.
     pub const TYPEAHEAD_RESET: Duration = Duration::from_millis(700);
+    /// A player cache stall shorter than this shows no spinner.
+    pub const BUFFERING_SPINNER_DELAY: Duration = Duration::from_millis(300);
     /// Wait before a loading placeholder (skeleton) appears.
     pub const SKELETON_DELAY: Duration = Duration::from_millis(150);
     /// Period of looping skeleton/thumb pulses.

@@ -1,6 +1,7 @@
 //! Dock controls and timeline.
 use super::*;
 use crate::ui::motion::interaction;
+use crate::ui::theme::lighting;
 
 impl PlayerWindow {
     pub(super) fn timeline_ratio(&self, x: Pixels) -> f64 {
@@ -79,13 +80,19 @@ impl PlayerWindow {
             })
         };
         let width = f32::from(self.timeline_bounds.size.width);
+        let active = dragging || preview.is_some();
+        // A thin white rail: buffered range, then the played part in white.
         let mut track = div()
             .relative()
             .w_full()
-            .h(player::TIMELINE_TRACK)
+            .h(if active {
+                player::TIMELINE_TRACK_ACTIVE
+            } else {
+                player::TIMELINE_TRACK
+            })
             .rounded(radius::PILL)
             .overflow_hidden()
-            .bg(p.ink_4.opacity(opacity::TRACK));
+            .bg(p.ink_1.opacity(opacity::SCRUB_RAIL));
         if seekable {
             for (start, end) in buffered_fractions(self.state.buffered_ranges.as_deref(), duration)
             {
@@ -95,7 +102,7 @@ impl PlayerWindow {
                         .h_full()
                         .left(relative(start))
                         .w(relative(end - start))
-                        .bg(p.ink_2.opacity(opacity::INK_THUMB)),
+                        .bg(p.ink_1.opacity(opacity::SCRUB_BUFFERED)),
                 );
             }
         }
@@ -105,7 +112,7 @@ impl PlayerWindow {
                 .h_full()
                 .w(relative(fraction))
                 .rounded(radius::PILL)
-                .bg(p.accent),
+                .bg(p.ink_1),
         );
         for tick in chapter_ticks(&self.state.chapters, duration) {
             track = track.child(
@@ -117,9 +124,15 @@ impl PlayerWindow {
                     .bg(p.scrim),
             );
         }
-        let active = dragging || preview.is_some();
         div()
             .id("player-timeline")
+            .role(Role::Slider)
+            .when(seekable, |el| {
+                el.aria_numeric_value(shown.round())
+                    .aria_min_numeric_value(0.)
+                    .aria_max_numeric_value(duration.round())
+                    .aria_numeric_value_step(10.)
+            })
             .aria_label(if seekable {
                 format!(
                     "Playback position, {} of {}. {}. Left and right arrows seek 10 seconds.",
@@ -163,8 +176,10 @@ impl PlayerWindow {
                         .size(size)
                         .rounded(radius::PILL)
                         .bg(p.ink_1)
-                        .border(s::S2)
-                        .border_color(p.accent),
+                        .shadow(lighting::ring(
+                            p.ink_1.opacity(opacity::SCRUB_HALO),
+                            player::TIMELINE_HALO,
+                        )),
                 )
             })
             .when_some(preview.filter(|_| duration > 0.), |el, ratio| {
@@ -173,26 +188,26 @@ impl PlayerWindow {
                 let time = f64::from(ratio) * duration;
                 let chapter = chapter_index(&self.state.chapters, time)
                     .map(|i| chapter_label(i, &self.state.chapters[i]));
-                let bubble = 132.;
+                let bubble = player::SCRUB_BUBBLE;
                 el.child(
                     div()
                         .absolute()
                         // Clear the 32 px timeline and the time/chapter row above it.
                         .bottom(s::S32 + s::S24 + s::S4)
-                        .left(px(controls::bubble_left(ratio, width, bubble)))
-                        .w(px(bubble))
+                        .left(px(controls::bubble_left(ratio, width, f32::from(bubble))))
+                        .w(bubble)
                         .py(s::S4)
                         .flex()
                         .flex_col()
                         .items_center()
                         .rounded(radius::CONTROL)
                         .bg(p.scrim)
-                        .border(crate::ui::theme::size::HAIRLINE)
-                        .border_color(p.separator)
+                        .shadow(lighting::rim_strong(&p))
                         .child(
                             div()
                                 .text(TextRole::BodySm)
-                                .mono()
+                                .weight(Weight::Semibold)
+                                .tabular()
                                 .text_color(p.ink_1)
                                 .child(format_clock(time)),
                         )

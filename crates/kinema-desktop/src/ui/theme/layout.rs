@@ -254,16 +254,23 @@ pub mod player {
     /// Viewport height the sheet's title, controls and footer need besides the list.
     pub const SEARCH_SHEET_RESERVE: Pixels = px(330.);
     pub const VOLUME_PANEL_EXTRA: Pixels = px(84.);
-    pub const VOLUME_TRACK: Pixels = px(12.);
-    pub const VOLUME_THUMB: Pixels = px(18.);
+    pub const VOLUME_TRACK: Pixels = px(4.);
+    pub const VOLUME_THUMB: Pixels = px(13.);
     pub const WINDOW_WIDTH: Pixels = px(1100.);
     pub const WINDOW_HEIGHT: Pixels = px(680.);
     pub const MIN_WIDTH: Pixels = px(720.);
     pub const MIN_HEIGHT: Pixels = px(440.);
-    /// Timeline track thickness and its thumb at rest / while active.
-    pub const TIMELINE_TRACK: Pixels = px(12.);
-    pub const TIMELINE_THUMB: Pixels = px(14.);
-    pub const TIMELINE_THUMB_ACTIVE: Pixels = px(18.);
+    /// Scrub rail thickness and its knob, at rest / while hovered or dragged.
+    pub const TIMELINE_TRACK: Pixels = px(4.);
+    pub const TIMELINE_TRACK_ACTIVE: Pixels = px(6.);
+    pub const TIMELINE_THUMB: Pixels = px(13.);
+    pub const TIMELINE_THUMB_ACTIVE: Pixels = px(16.);
+    /// The knob's halo ring.
+    pub const TIMELINE_HALO: Pixels = px(4.);
+    /// The white arc spinner over the video during a cache stall.
+    pub const BUFFERING_SPINNER: Pixels = px(48.);
+    /// Width of the scrub preview bubble (time and chapter).
+    pub const SCRUB_BUBBLE: Pixels = px(132.);
     pub const HELP_HEADER_ICON: Pixels = px(18.);
     pub const HELP_ROW_MIN_HEIGHT: Pixels = px(24.);
     pub const HELP_MOUSE_LABEL_MAX: Pixels = px(132.);

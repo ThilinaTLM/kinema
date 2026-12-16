@@ -471,10 +471,9 @@ impl PlayerWindow {
             .gap(s::S8)
             .p(s::S12)
             .occlude()
-            .rounded(radius::POSTER)
-            .bg(p.scrim)
-            .border(crate::ui::theme::size::HAIRLINE)
-            .border_color(p.separator)
+            .rounded(radius::PANEL)
+            .bg(p.surface_3)
+            .shadow(crate::ui::theme::lighting::rim_strong(&p))
             .aria_label(label)
             // A press inside the card is a choice, not "other input".
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -491,7 +490,7 @@ impl PlayerWindow {
                     .w_full()
                     .h(s::S4)
                     .rounded(radius::PILL)
-                    .bg(p.ink_4.opacity(opacity::TRACK))
+                    .bg(p.ink_1.opacity(opacity::SCRUB_RAIL))
                     .child(
                         div()
                             .h_full()

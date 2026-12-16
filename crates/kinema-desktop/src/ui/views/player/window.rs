@@ -277,6 +277,10 @@ impl PlayerWindow {
             fixture_image: None,
             #[cfg(feature = "ui-probe")]
             fixture_subtitles: false,
+            #[cfg(feature = "ui-probe")]
+            fixture_controls: false,
+            buffering_since: None,
+            buffering_reveal: None,
             #[cfg(feature = "gpu-surface")]
             gpu_frame: None,
             last_activity: Instant::now(),
@@ -664,6 +668,29 @@ impl PlayerWindow {
         cx.notify();
     }
 
+    /// Track a cache stall over video; schedule one redraw for the spinner.
+    /// Returns whether the stall started or ended.
+    fn observe_buffering(&mut self, cx: &mut Context<Self>) -> bool {
+        let stalled = self.state.paused_for_cache && !self.failed();
+        match (stalled, self.buffering_since) {
+            (true, None) => {
+                self.buffering_since = Some(Instant::now());
+                self.buffering_reveal = Some(cx.spawn(async move |view, cx| {
+                    cx.background_executor()
+                        .timer(timing::BUFFERING_SPINNER_DELAY)
+                        .await;
+                    let _ = view.update(cx, |_, cx| cx.notify());
+                }));
+                true
+            }
+            (false, Some(_)) => {
+                self.buffering_since = None;
+                self.buffering_reveal = None;
+                true
+            }
+            _ => false,
+        }
+    }
     pub(super) fn sample(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let sample_started = self.diagnostics.as_ref().map(|_| Instant::now());
         let mut state_changed = false;
@@ -739,6 +766,7 @@ impl PlayerWindow {
                 "Embedded GPU playback unavailable"
             );
         }
+        state_changed |= self.observe_buffering(cx);
         self.sample_progress(cx);
         self.observe_swap(cx);
         self.observe_carry(cx);
@@ -1136,6 +1164,10 @@ impl PlayerWindow {
         if self.fixture_backend.is_some() {
             return true;
         }
+        #[cfg(feature = "ui-probe")]
+        if self.fixture_controls {
+            return true;
+        }
         self.player.is_some()
     }
     pub(super) fn can_seek(&self) -> bool {
@@ -1330,6 +1362,10 @@ impl Render for PlayerWindow {
                     .children(handoff_actions)
                     // Backend errors may contain media URLs; never display/log
                     // their raw contents (signed stream URLs can be credentials).
+            ))
+            .when(has_video && !failed && buffering_spinner_shown(self.buffering_since, Instant::now()), |element| element.child(
+                div().absolute().inset_0().flex().items_center().justify_center()
+                    .child(crate::ui::primitives::Spinner::new("player-buffering").size(player::BUFFERING_SPINNER).color(p.ink_1).label("Buffering"))
             ))
             .child(canvas(move |bounds, window, cx| {
                 let scale = window.scale_factor();

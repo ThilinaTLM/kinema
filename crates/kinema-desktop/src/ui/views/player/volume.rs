@@ -1,6 +1,7 @@
 //! Volume panel and volume control.
 use super::*;
 use crate::ui::motion::interaction;
+use crate::ui::theme::lighting;
 
 impl PlayerWindow {
     pub(super) fn set_volume_at(&mut self, y: Pixels, cx: &mut Context<Self>) {
@@ -48,9 +49,15 @@ impl PlayerWindow {
         let fraction = volume_fraction(volume);
         let unity = volume_fraction(100.);
         let amplified = volume > 100.5 && !self.state.muted;
-        let fill = if self.state.muted { p.ink_3 } else { p.accent };
+        let fill = if self.state.muted { p.ink_3 } else { p.ink_1 };
         let slider = div()
             .id("player-volume").occlude()
+            .role(Role::Slider)
+            .aria_orientation(accesskit::Orientation::Vertical)
+            .aria_numeric_value(volume.round())
+            .aria_min_numeric_value(0.)
+            .aria_max_numeric_value(kinema_mpv::MAX_VOLUME)
+            .aria_numeric_value_step(VOLUME_STEP)
             .aria_label(format!(
                 "Volume, {volume:.0} percent{}. Up and down arrows change volume by {VOLUME_STEP:.0}.",
                 if self.state.muted { ", muted" } else { "" }
@@ -78,7 +85,7 @@ impl PlayerWindow {
                     .h_full()
                     .w(VOLUME_TRACK)
                     .rounded(radius::PILL)
-                    .bg(p.ink_4.opacity(opacity::TRACK))
+                    .bg(p.ink_1.opacity(opacity::SCRUB_RAIL))
                     .child(
                         div()
                             .absolute()
@@ -109,7 +116,10 @@ impl PlayerWindow {
                             .size(VOLUME_THUMB)
                             .rounded(radius::PILL)
                             .bg(p.ink_1)
-                            .shadow_sm(),
+                            .shadow(lighting::ring(
+                                p.ink_1.opacity(opacity::SCRUB_HALO),
+                                player::TIMELINE_HALO,
+                            )),
                     ),
             )
             .child(
@@ -149,8 +159,7 @@ impl PlayerWindow {
             .pb(s::S6)
             .rounded(radius::POPOVER)
             .bg(p.scrim)
-            .border(crate::ui::theme::size::HAIRLINE)
-            .border_color(p.separator)
+            .shadow(lighting::rim_strong(&p))
             .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
                 view.dock_hover = *hovered;
                 view.activity(cx);

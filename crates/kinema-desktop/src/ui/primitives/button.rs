@@ -47,6 +47,9 @@ pub enum ButtonVariant {
     Quiet,
     /// The secondary tone with `err` ink (was `Danger`).
     Destructive,
+    /// A round white disc with dark ink: the player's play/pause, the one
+    /// solid control on the cinema surface.
+    Disc,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -142,6 +145,11 @@ pub(crate) fn look(
             ButtonVariant::Ghost => {
                 Look::steady(StateFill::fixed(transparent_black()), p.ink_4, Vec::new())
             }
+            ButtonVariant::Disc => Look::steady(
+                StateFill::fixed(p.ink_1.opacity(opacity::DISABLED_OVER_ART)),
+                p.canvas,
+                Vec::new(),
+            ),
             _ if over_art => Look::steady(
                 StateFill::fixed(p.ink_1.opacity(opacity::GLASS_ON_ART)),
                 p.ink_4,
@@ -150,7 +158,7 @@ pub(crate) fn look(
             _ => Look::steady(StateFill::fixed(p.surface_2), p.ink_4, Vec::new()),
         };
     }
-    if selected && variant != ButtonVariant::Primary {
+    if selected && !matches!(variant, ButtonVariant::Primary | ButtonVariant::Disc) {
         let hover = p
             .accent_wash
             .alpha((p.accent_wash.a * opacity::SELECTION_HOVER_GAIN).min(1.0));
@@ -174,6 +182,22 @@ pub(crate) fn look(
                 fill: StateFill::new(p.accent, p.accent_hi, p.accent_lo),
                 ink: (p.accent_ink, p.accent_ink),
                 light: (rest, hover),
+            }
+        }
+        ButtonVariant::Disc => {
+            // Like the lamp: the glow layers exist at rest, transparent.
+            let glow = lighting::glow(p.ink_1.opacity(opacity::DISC_GLOW));
+            let rest = glow
+                .iter()
+                .map(|g| BoxShadow {
+                    color: transparent(g.color),
+                    ..g.clone()
+                })
+                .collect();
+            Look {
+                fill: StateFill::new(p.ink_1, p.ink_1, p.ink_2),
+                ink: (p.canvas, p.canvas),
+                light: (rest, glow),
             }
         }
         ButtonVariant::Ghost if over_art => Look {
@@ -448,7 +472,9 @@ impl RenderOnce for Button {
             .gap(gap)
             .h(height)
             .px(pad)
-            .rounded(if control == ControlSize::Lg {
+            .rounded(if self.variant == ButtonVariant::Disc {
+                radius::PILL
+            } else if control == ControlSize::Lg {
                 radius::CONTROL_LG
             } else {
                 radius::CONTROL
@@ -520,7 +546,8 @@ mod tests {
     use crate::ui::theme::Palette;
     use ::core::prelude::v1::test;
 
-    const VARIANTS: [ButtonVariant; 5] = [
+    const VARIANTS: [ButtonVariant; 6] = [
+        ButtonVariant::Disc,
         ButtonVariant::Primary,
         ButtonVariant::Secondary,
         ButtonVariant::Ghost,
@@ -581,11 +608,23 @@ mod tests {
                 assert!(l.light.0.is_empty(), "{variant:?}");
                 if variant == ButtonVariant::Primary {
                     assert_ne!(l.fill.rest, p.accent, "a dimmed lamp");
+                } else if variant == ButtonVariant::Disc {
+                    assert!(l.fill.rest.a < 1.0, "a dimmed disc");
                 } else {
                     assert_eq!(l.ink.0, p.ink_4, "{variant:?}");
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_disc_is_white_with_dark_ink_and_ignores_selection() {
+        let p = Palette::dark();
+        let disc = look(ButtonVariant::Disc, true, false, false, &p);
+        assert_eq!(disc.fill.rest, p.ink_1);
+        assert_eq!(disc.ink.0, p.canvas);
+        assert_eq!(disc.light.0.len(), disc.light.1.len());
+        assert!(disc.light.0.iter().all(|s| s.color.a == 0.0));
     }
 
     #[test]

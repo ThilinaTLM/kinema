@@ -1,5 +1,6 @@
 //! Top bar and dock chrome.
 use super::*;
+use crate::ui::primitives::button::ButtonSize;
 use crate::ui::primitives::overlay::{Anchored, Placement};
 
 impl PlayerWindow {
@@ -374,7 +375,8 @@ impl PlayerWindow {
                                     .items_center()
                                     .gap(s::S12)
                                     .text(TextRole::BodySm)
-                                    .mono()
+                                    .weight(Weight::Medium)
+                                    .tabular()
                                     .text_color(p.ink_2)
                                     .child(div().w(s::S48 + s::S16).child(format_clock(shown)))
                                     .child(
@@ -400,7 +402,7 @@ impl PlayerWindow {
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap(s::S8)
+                                    .gap(s::S4)
                                     .child(
                                         self.control(
                                             PLAY,
@@ -412,6 +414,8 @@ impl PlayerWindow {
                                             },
                                             shortcuts::tooltip(Sid::TogglePlayback),
                                         )
+                                        .variant(ButtonVariant::Disc)
+                                        .size(ButtonSize::Lg)
                                         .on_click(
                                             cx.listener(|view, _, _, cx| view.toggle_playback(cx)),
                                         ),

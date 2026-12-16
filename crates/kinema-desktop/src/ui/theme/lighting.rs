@@ -94,6 +94,12 @@ pub fn glow(color: Hsla) -> Vec<BoxShadow> {
     ]
 }
 
+/// A solid ring of `width` around the element, following its radius (the
+/// scrub knob's soft halo).
+pub fn ring(color: Hsla, width: Pixels) -> Vec<BoxShadow> {
+    vec![BoxShadow::new(px(0.0), px(0.0), color).spread_radius(width)]
+}
+
 /// The inner edge of artwork (posters, stills, photos): a 1 px line inside
 /// the bounds, following the corner radius. Pass `poster_edge`, or
 /// `poster_edge_hover` (or a blend) while hovered.
