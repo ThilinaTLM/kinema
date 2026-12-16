@@ -42,6 +42,9 @@ TV, not web.
 - **Themes:** dark first. Light stays, designed second.
 - **Process:** HTML mockups first ([board.html](board.html)), then the native
   build.
+- **Board review:** the direction is right. The UI font is **Mona Sans** and
+  the display font is **Archivo Condensed**. Poster cards **don't move on
+  hover**: the edge brightens and the facts appear in place.
 
 ## Current state
 
@@ -123,10 +126,9 @@ by tests, replacing today's `Palette` tables.
 
 ## Typography
 
-- **UI: Mona Sans** (OFL, GitHub). It is crisp and slightly technical, and it
-  has the widths. Instrument Sans (OFL) is the compact alternative. The
-  board toggles between them.
-- **Display: Archivo** (OFL), condensed capitals for titles and expanded
+- **UI: Mona Sans** (OFL, GitHub), chosen 2026-12-16. It is crisp and
+  slightly technical, and it has the widths.
+- **Display: Archivo Condensed** (OFL), chosen 2026-12-16: condensed capitals for titles and expanded
   capitals for overlines and quality badges. The expanded width stands in for
   the tracking GPUI lacks.
 - **Mono: JetBrains Mono**, kept. Add 500.
@@ -169,7 +171,7 @@ library's `Pressable`; Lamp is the face.
 | Badges | Never outlined. Quality badges in expanded display capitals; status badges as a wash plus an icon |
 | Menus, toasts | `surface-3`, `rim-strong`, `lift-3`. Separators are 6 % ink lines inset from the edges. Toasts carry a 2 px timer line |
 | Lists | The hover tone is raised. Selection is `surface-3` plus a glowing 3 px lamp marker |
-| Posters | `r-poster` 10, an inner 5 % edge, `lift-1`. Hover lifts by 3 px with `lift-2` and reveals the facts over a scrim at once (no intent delay). TV focus is a size step plus a white halo |
+| Posters | `r-poster` 10, an inner 5 % edge, `lift-1`. Hover **never moves the card**: the edge brightens (22 % ink ring), a top sheen fades in, `lift-2`, and the facts appear over a scrim at once (no intent delay). TV focus is a size step plus a white halo |
 | Focus | `halo` everywhere. It never moves layout |
 
 ## Loading and progress
@@ -231,9 +233,6 @@ this proposal once it is accepted.
 
 ## Open questions
 
-- **UI font:** Mona Sans or Instrument Sans? Toggle them on the board.
-- **Display width:** Archivo Condensed, Archivo Expanded, or Mona Sans
-  Expanded for titles?
 - **Corner radii:** are poster 10 and control 8 right, or should posters be
   sharper (6) for a more "film" feel?
 - **Ambient brand light:** should the faint orange and violet light on the
