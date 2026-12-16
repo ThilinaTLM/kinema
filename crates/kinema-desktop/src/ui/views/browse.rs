@@ -18,6 +18,7 @@ use crate::{
     ui::primitives::icon::IconName,
     ui::primitives::menu::MenuItem,
     ui::primitives::toast::ToastSpec,
+    ui::primitives::{GridSpec, grid_columns},
     ui::theme::typography::{TextSize, TypeExt},
     ui::theme::{self, Mode, opacity, size, theme},
 };
@@ -58,14 +59,16 @@ pub(crate) fn rating_order(a: Option<f32>, b: Option<f32>) -> Ordering {
         _ => Ordering::Equal,
     }
 }
+/// Poster columns and width for a window `width` wide: posters about
+/// `preferred` wide, at least two per row, stretched to end flush with the
+/// page insets (fractional widths, so no sliver is left at the edge).
 pub(crate) fn columns(width: f32, preferred: f32) -> (usize, f32) {
     let available = (width - 2. * f32::from(size::PAGE_INSET)).max(0.);
-    let gap = f32::from(theme::layout::GRID_GAP);
-    let count = ((available + gap) / (preferred + gap)).floor().max(2.) as usize;
-    (
-        count,
-        ((available - (count - 1) as f32 * gap) / count as f32).max(1.),
-    )
+    let spec = GridSpec::preferred(px(preferred), theme::layout::GRID_GAP)
+        .min_columns(2)
+        .fractional();
+    let fit = grid_columns(px(available), spec);
+    (fit.cols, f32::from(fit.item))
 }
 /// Peak alpha of the (amber, violet) corner glows. Not artwork-derived.
 fn brand_wash_alphas(mode: Mode) -> (f32, f32) {

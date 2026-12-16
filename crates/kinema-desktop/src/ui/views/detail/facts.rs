@@ -409,7 +409,11 @@ impl Detail {
         width: Pixels,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let fit = fit_grid(width, geometry::CAST_MIN, geometry::CAST_MAX, s::S12);
+        let grid = ResponsiveGrid::new(
+            width,
+            GridSpec::new(geometry::CAST_MIN, geometry::CAST_MAX, s::S12),
+        );
+        let fit = grid.fit();
         let total = cast.len();
         let visible = layout::cast_visible(total, fit.cols, self.cast_expanded);
         let toggle = layout::cast_has_toggle(total, fit.cols);
@@ -417,7 +421,7 @@ impl Detail {
         let cards: Vec<Div> = cast
             .iter()
             .take(visible)
-            .map(|member| self.cast_card(member, fit.tile, cx))
+            .map(|member| self.cast_card(member, fit.item, cx))
             .collect();
         div()
             .id("detail-cast")
@@ -426,16 +430,7 @@ impl Detail {
             .flex_col()
             .gap(s::S12)
             .child(Section::new("Cast").count(total))
-            .child(
-                div()
-                    .id("detail-cast-grid")
-                    .w_full()
-                    .flex()
-                    .flex_wrap()
-                    .gap_x(s::S12)
-                    .gap_y(s::S16)
-                    .children(cards),
-            )
+            .child(grid.row_gap(s::S16).id("detail-cast-grid").children(cards))
             .when(toggle, |el| {
                 el.child(
                     div().w_full().flex().justify_center().pt(s::S4).child(
@@ -499,25 +494,21 @@ impl Detail {
             );
         }
         if !view.details.is_empty() {
-            let gap = s::S24;
-            let fit = fit_grid(
+            let grid = ResponsiveGrid::new(
                 width,
-                crate::ui::theme::layout::detail::DETAIL_FACT_MIN,
-                crate::ui::theme::layout::detail::DETAIL_FACT_MAX,
-                gap,
+                GridSpec::new(
+                    crate::ui::theme::layout::detail::DETAIL_FACT_MIN,
+                    crate::ui::theme::layout::detail::DETAIL_FACT_MAX,
+                    s::S24,
+                ),
+            )
+            .row_gap(s::S16);
+            let item = grid.item_width();
+            let grid = grid.id("detail-facts-grid").children(
+                view.details
+                    .iter()
+                    .map(|(label, value)| self.detail_item(label, value, item, cx)),
             );
-            let grid = div()
-                .id("detail-facts-grid")
-                .w_full()
-                .flex()
-                .flex_wrap()
-                .gap_x(gap)
-                .gap_y(s::S16)
-                .children(
-                    view.details
-                        .iter()
-                        .map(|(label, value)| self.detail_item(label, value, fit.tile, cx)),
-                );
             section = if self.is_series() {
                 section.child(grid)
             } else {

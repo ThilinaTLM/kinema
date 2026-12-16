@@ -22,6 +22,7 @@ use crate::{
     ui::primitives::menu_item,
     ui::primitives::scroll_area::ScrollArea,
     ui::primitives::tooltip::tooltip,
+    ui::primitives::{Align, Cluster, GridColumns, GridSpec, ResponsiveGrid, Stack},
     ui::theme::{self, radius, size, space as s},
 };
 use gpui::{prelude::*, *};
@@ -244,31 +245,6 @@ pub(crate) enum Page {
     Streams,
 }
 
-/// Columns and tile width of a grid whose rows fill the available width.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct GridFit {
-    cols: usize,
-    tile: Pixels,
-}
-/// Fewest columns whose tiles are no wider than `max`, but never so many that
-/// they get narrower than `min` (the `min` bound wins when the two conflict).
-/// Tiles then share `available` exactly, minus the gaps.
-fn fit_grid(available: Pixels, min: Pixels, max: Pixels, gap: Pixels) -> GridFit {
-    let (a, lo, hi, g) = (
-        f32::from(available),
-        f32::from(min),
-        f32::from(max),
-        f32::from(gap),
-    );
-    let most = (((a + g) / (lo + g)).floor() as usize).max(1);
-    let fewest = (((a + g) / (hi + g)).ceil() as usize).max(1);
-    let cols = fewest.min(most);
-    let tile = ((a - g * (cols as f32 - 1.)) / cols as f32).floor().max(1.);
-    GridFit {
-        cols,
-        tile: px(tile),
-    }
-}
 /// Side gutter of the page frame: the same inset as every main-window page.
 const GUTTER: Pixels = size::PAGE_INSET;
 /// Left edge shared by the detail content and its floating toolbar.
