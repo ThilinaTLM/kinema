@@ -26,6 +26,7 @@ pub enum AlertTone {
 }
 #[derive(IntoElement)]
 pub struct Alert {
+    id: Option<ElementId>,
     kind: AlertTone,
     title: SharedString,
     body: Option<SharedString>,
@@ -34,11 +35,18 @@ pub struct Alert {
 impl Alert {
     pub fn new(kind: AlertTone, title: impl Into<SharedString>) -> Self {
         Self {
+            id: None,
             kind,
             title: title.into(),
             body: None,
             action: None,
         }
+    }
+    /// Element id. Defaults to one derived from the title, so sibling alerts
+    /// with different titles never share an accessibility node.
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = Some(id.into());
+        self
     }
     pub fn body(mut self, body: impl Into<SharedString>) -> Self {
         self.body = Some(body.into());
@@ -75,8 +83,11 @@ impl RenderOnce for Alert {
             Some(body) => format!("{}. {body}", self.title).into(),
             None => self.title.clone(),
         };
+        let id = self
+            .id
+            .unwrap_or_else(|| ElementId::Name(format!("alert-{}", self.title).into()));
         div()
-            .id("alert")
+            .id(id)
             .role(match self.kind {
                 AlertTone::Warning | AlertTone::Error => Role::Alert,
                 _ => Role::Status,
