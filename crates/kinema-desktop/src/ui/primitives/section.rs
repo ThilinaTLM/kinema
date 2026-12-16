@@ -3,12 +3,13 @@ use gpui::{prelude::*, *};
 
 use crate::{
     ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{palette, size, space},
+    ui::theme::{Metrics, metrics, palette, space},
 };
 
 /// Heading row shared by [`Section`] and `Carousel`.
 pub(super) fn header(
     palette: &crate::ui::theme::Palette,
+    metrics: &Metrics,
     title: SharedString,
     count: Option<usize>,
     trailing: Vec<AnyElement>,
@@ -17,7 +18,7 @@ pub(super) fn header(
         .flex()
         .items_center()
         .gap(space::S8)
-        .min_h(size::CONTROL_SM)
+        .min_h(metrics.control(crate::ui::theme::ControlSize::Sm))
         .child(
             div()
                 .flex_1()
@@ -95,6 +96,7 @@ impl RenderOnce for Section {
         self.base
             .child(header(
                 &p,
+                &metrics(cx),
                 self.title,
                 self.count,
                 self.trailing.into_iter().collect(),

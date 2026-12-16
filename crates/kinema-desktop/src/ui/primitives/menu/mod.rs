@@ -25,7 +25,7 @@ use crate::{
     ui::primitives::icon::{Icon, IconName},
     ui::primitives::tooltip::tooltip,
     ui::theme::typography::{TextSize, TypeExt},
-    ui::theme::{elevation, palette, radius, size, space},
+    ui::theme::{ControlSize, elevation, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 use std::{rc::Rc, time::Instant};
@@ -361,6 +361,7 @@ impl Menu {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let p = *palette(cx);
+        let m = metrics(cx);
         let (scroll, wheel) = if child {
             (&self.child_scroll, &self.child_wheel)
         } else {
@@ -372,7 +373,7 @@ impl Menu {
             .id(if child { "submenu-panel" } else { "menu-panel" })
             .min_w(controls::MENU_MIN_WIDTH)
             .max_w(window.viewport_size().width - space::S16)
-            .max_h((window.viewport_size().height - space::S16).max(size::ROW))
+            .max_h((window.viewport_size().height - space::S16).max(m.row))
             .overflow_y_scroll()
             .track_scroll(scroll)
             .on_scroll_wheel(wheel)
@@ -422,7 +423,7 @@ impl Menu {
                 .when_some(item.disabled_text(), |el, reason| {
                     el.aria_description(reason)
                 })
-                .h(size::ROW)
+                .h(m.row)
                 .flex()
                 .items_center()
                 .gap(space::S8)
@@ -469,7 +470,7 @@ impl Menu {
                     ..
                 } => {
                     row = row
-                        .child(div().w(size::ICON).when(*checked || icon.is_some(), |d| {
+                        .child(div().w(m.icon).when(*checked || icon.is_some(), |d| {
                             d.child(
                                 Icon::new(if *checked {
                                     IconName::Check
@@ -500,7 +501,7 @@ impl Menu {
                 }
                 MenuItem::Submenu { label, .. } => {
                     row = row
-                        .child(div().w(size::ICON))
+                        .child(div().w(m.icon))
                         .child(div().flex_1().child(label.clone()))
                         .child(Icon::new(IconName::ChevronRight));
                 }

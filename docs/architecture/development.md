@@ -106,11 +106,11 @@ starts a real player.
 
 ```sh
 cargo run -p kinema-desktop --bin ui-probe --features ui-probe --locked -- --lab --scene browse
-# Options: --light, --reduce-motion, --size WxH
+# Options: --light, --reduce-motion, --size WxH, --density pointer|touch|tv
 ```
 
 The scenes include `components`, `browse`, `menus`, `sheet`, `detail`,
-`series`, `series-streams`, `states`, `tokens` and `motion`, plus `detail-live-*`
+`series`, `series-streams`, `states`, `tokens`, `density` and `motion`, plus `detail-live-*`
 fixtures, `player-subtitles` (drop hint and subtitle notice held on screen),
 `player-tracks` (subtitle menu over messy real-world track metadata),
 `player-search*` (online subtitle sheet: results, loading, empty, quota, no key, key rejected, typed title),

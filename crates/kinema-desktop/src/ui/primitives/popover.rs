@@ -11,7 +11,7 @@ use crate::{
         Presence,
         transition::{POPUP_IN, POPUP_OUT},
     },
-    ui::theme::{elevation, palette, radius, size, space},
+    ui::theme::{elevation, metrics, palette, radius, space},
 };
 use gpui::{prelude::*, *};
 
@@ -170,6 +170,7 @@ impl RenderOnce for Popover {
             callback(PopoverHandle(state.clone()));
         }
         let p = *palette(cx);
+        let m = metrics(cx);
         let click_state = state.clone();
         let key_state = state.clone();
         let presence = state.read(cx).presence.clone();
@@ -185,7 +186,7 @@ impl RenderOnce for Popover {
                 .aria_expanded(open)
                 .when_some(self.label, |el, label| el.aria_label(label))
                 .rounded(radius::LG)
-                .focus_visible(move |s| s.border(size::FOCUS_RING).border_color(p.ring))
+                .focus_visible(move |s| s.border(m.focus_ring).border_color(p.ring))
                 .on_click(move |_, window, cx| {
                     click_state.update(cx, |this, cx| {
                         if this.is_open(cx) {
@@ -221,7 +222,7 @@ impl RenderOnce for Popover {
                 .border_color(p.border)
                 .shadow(elevation::lg(&p))
                 .text_color(p.foreground)
-                .max_h((window.viewport_size().height - space::S16).max(size::ROW))
+                .max_h((window.viewport_size().height - space::S16).max(m.row))
                 .overflow_y_scroll()
                 .p(space::S12)
                 .on_mouse_down_out(move |_, window, cx| {

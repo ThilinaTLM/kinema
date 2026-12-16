@@ -1364,7 +1364,7 @@ impl Render for PlayerWindow {
             })
             .children(self.up_next_card(visible, cx))
             .when(self.help_focus.is_some(), |el| el.child(self.shortcut_help(window, cx)))
-            .children(self.drop_hint())
+            .children(self.drop_hint(cx))
             .children(self.search_sheet(window, cx))
             // Opt-in diagnostics only: no handlers, id or focus, so it never takes input.
             .when_some(self.cadence_text.clone(), |el, text| {

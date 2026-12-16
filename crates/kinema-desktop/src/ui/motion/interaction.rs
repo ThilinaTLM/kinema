@@ -6,7 +6,7 @@ use std::time::Duration;
 use gpui::{prelude::*, *};
 
 use super::{resolve, transition::Transition};
-use crate::ui::theme::{Palette, size};
+use crate::ui::theme::{Metrics, Palette};
 
 /// Critically damped spring used by hover/press fills (same curve as `Button`).
 pub(crate) fn spring(duration: Duration) -> SpringConfig {
@@ -78,10 +78,11 @@ pub(crate) fn lerp_shadows(from: &[BoxShadow], to: &[BoxShadow], t: f32) -> Vec<
         .collect()
 }
 
-/// Inset focus ring that follows the host's radius and never shifts layout.
-pub(crate) fn focus_ring(palette: &Palette) -> BoxShadow {
+/// Inset focus ring that follows the host's radius and never shifts layout;
+/// `width` is the density's `Metrics::focus_ring`.
+pub(crate) fn focus_ring(palette: &Palette, width: Pixels) -> BoxShadow {
     BoxShadow::new(Pixels::ZERO, Pixels::ZERO, palette.ring)
-        .spread_radius(size::FOCUS_RING)
+        .spread_radius(width)
         .inset()
 }
 
@@ -99,12 +100,19 @@ pub struct StateStyle {
 }
 
 impl StateStyle {
-    pub fn new(palette: &Palette, rest: Hsla, hover: Hsla, pressed: Hsla, ink: Hsla) -> Self {
+    pub fn new(
+        palette: &Palette,
+        metrics: &Metrics,
+        rest: Hsla,
+        hover: Hsla,
+        pressed: Hsla,
+        ink: Hsla,
+    ) -> Self {
         Self {
             rest,
             hover,
             pressed,
-            ring: focus_ring(palette),
+            ring: focus_ring(palette, metrics.focus_ring),
             ink,
             disabled_ink: palette.subtle_foreground,
         }

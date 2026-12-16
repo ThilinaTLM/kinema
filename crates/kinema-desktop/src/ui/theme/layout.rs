@@ -97,6 +97,10 @@ pub mod settings {
     pub const WINDOW_HEIGHT: Pixels = px(600.);
     pub const MIN_WIDTH: Pixels = px(720.);
     pub const MIN_HEIGHT: Pixels = px(480.);
+    /// Control column of a form row (selects, secret fields).
+    pub const CONTROL_WIDTH: Pixels = px(280.);
+    /// Reorderable priority list (metadata providers, subtitle languages).
+    pub const LIST_WIDTH: Pixels = px(392.);
 }
 
 pub mod transfers {
@@ -163,6 +167,10 @@ pub mod controls {
     pub const TOAST_LOG_LIMIT: usize = 50;
     /// Unread-count badge on a toolbar icon: height and minimum width.
     pub const COUNT_BADGE: Pixels = px(14.);
+    /// Switch track. Its knob (`space::S12`) travels `space::S12` inside it,
+    /// so the track is fixed geometry rather than a density metric.
+    pub const SWITCH_WIDTH: Pixels = px(28.);
+    pub const SWITCH_HEIGHT: Pixels = px(16.);
     /// Height of the notification list before it scrolls.
     pub const NOTIFICATION_LIST_MAX_HEIGHT: Pixels = px(420.);
 }

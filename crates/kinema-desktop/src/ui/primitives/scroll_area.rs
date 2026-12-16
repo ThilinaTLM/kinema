@@ -9,7 +9,7 @@ use crate::ui::theme::layout::controls;
 use crate::ui::theme::opacity;
 use crate::{
     ui::motion::{self, transition::CROSSFADE},
-    ui::theme::{palette, size, space},
+    ui::theme::{metrics, palette, size, space},
 };
 use gpui::{prelude::*, *};
 use std::{cell::Cell, rc::Rc, time::Instant};
@@ -82,6 +82,7 @@ impl ScrollArea {
 impl RenderOnce for ScrollArea {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
+        let ring = metrics(cx).focus_ring;
         let keys = self.handle.clone();
         let paint_handle = self.handle.clone();
         let pointer = self.handle.clone();
@@ -146,7 +147,7 @@ impl RenderOnce for ScrollArea {
                     .on_scroll_wheel(wheel)
                     .focusable()
                     .tab_stop(true)
-                    .focus_visible(move |s| s.border(size::FOCUS_RING).border_color(p.ring))
+                    .focus_visible(move |s| s.border(ring).border_color(p.ring))
                     .on_key_down(move |event, window, cx| {
                         let mut offset = keys.offset();
                         let Some(y) = key_target(

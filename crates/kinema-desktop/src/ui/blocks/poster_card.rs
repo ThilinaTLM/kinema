@@ -7,7 +7,7 @@ use crate::{
     ui::primitives::badge::{self, Badge},
     ui::primitives::menu::{ContextMenuExt, MenuItem},
     ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{self, Palette, radius, size, space as s},
+    ui::theme::{self, Palette, radius, space as s},
 };
 use gpui::{prelude::*, *};
 use std::{sync::Arc, time::Instant};
@@ -331,7 +331,7 @@ impl Render for PosterCard {
                         .absolute()
                         .inset_0()
                         .rounded(radius::LG)
-                        .border(size::FOCUS_RING)
+                        .border(theme::metrics(cx).focus_ring)
                         .border_color(p.ring),
                 )
             });

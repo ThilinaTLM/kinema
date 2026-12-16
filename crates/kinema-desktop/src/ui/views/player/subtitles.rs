@@ -367,7 +367,7 @@ impl PlayerWindow {
     }
 
     /// Full-window hint while files are dragged over the player.
-    pub(super) fn drop_hint(&self) -> Option<AnyElement> {
+    pub(super) fn drop_hint(&self, cx: &App) -> Option<AnyElement> {
         let subtitles = self.drop_hover?;
         let p = Palette::cinema();
         let ready = self.subtitles_ready();
@@ -404,7 +404,7 @@ impl PlayerWindow {
                         .justify_center()
                         .gap(s::S8)
                         .rounded(radius::LG)
-                        .border(size::FOCUS_RING)
+                        .border(metrics(cx).focus_ring)
                         .border_color(if subtitles { p.primary } else { p.warning })
                         .child(
                             div()

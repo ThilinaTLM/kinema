@@ -1,7 +1,7 @@
 //! Pure presentation policies.
 
 use super::{
-    GUTTER, GridFit, Quality, StreamBadges, age_label, air_date, choose_season, content_width,
+    GridFit, Quality, StreamBadges, age_label, air_date, choose_season, content_width,
     default_season, fit_grid, layout::hero_layout, page_inset, quality, rating_label,
     stream_badges, stream_summary,
 };
@@ -120,14 +120,15 @@ fn grids_fill_the_width_with_bounded_tiles() {
 #[test]
 fn hero_and_body_share_one_frame() {
     use gpui::px;
+    let gutter = crate::ui::theme::Metrics::pointer().page_inset.x;
     for w in [640., 960., 1280., 1530., 1920., 2560., 3840.] {
         let v = px(w);
-        let content = content_width(v);
-        assert!(content + GUTTER * 2. <= v.max(px(1.)));
-        assert!(content <= px(2400.) - GUTTER * 2.);
-        assert_eq!(page_inset(v), (v - content) / 2.);
+        let content = content_width(v, gutter);
+        assert!(content + gutter * 2. <= v.max(px(1.)));
+        assert!(content <= px(2400.) - gutter * 2.);
+        assert_eq!(page_inset(v, gutter), (v - content) / 2.);
         assert!(hero_layout(v).poster >= px(160.));
     }
     // Detail pages share the browse page inset.
-    assert_eq!(page_inset(px(1280.)), crate::ui::theme::size::PAGE_INSET);
+    assert_eq!(page_inset(px(1280.), gutter), px(20.));
 }

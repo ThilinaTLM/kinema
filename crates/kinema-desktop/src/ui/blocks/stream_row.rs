@@ -13,7 +13,7 @@ use crate::{
     ui::primitives::Icon,
     ui::primitives::IconName,
     ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{palette, radius, size, space},
+    ui::theme::{metrics, palette, radius, space},
 };
 
 use crate::ui::motion::interaction::focus_ring;
@@ -70,6 +70,7 @@ impl StreamRow {
     /// The styled, focusable row; callers add listeners and `track_focus`.
     pub fn build(self, cx: &App) -> Stateful<Div> {
         let p = *palette(cx);
+        let m = metrics(cx);
         let numeric = |value: AnyElement, caption: &'static str, width: Pixels| {
             div()
                 .w(width)
@@ -119,7 +120,7 @@ impl StreamRow {
             .id(self.id)
             .relative()
             .w_full()
-            .min_h(size::ROW_TALL)
+            .min_h(m.row_tall)
             .px(space::S12 + space::S2)
             .py(space::S12 - space::S2)
             .flex()
@@ -132,7 +133,7 @@ impl StreamRow {
             .cursor_pointer()
             .when(selected, |el| el.bg(p.selection))
             .when(!selected, |el| el.hover(move |s| s.bg(p.surface)))
-            .focus_visible(move |s| s.shadow(vec![focus_ring(&p)]))
+            .focus_visible(move |s| s.shadow(vec![focus_ring(&p, m.focus_ring)]))
             .when(selected, |el| {
                 el.child(
                     div()

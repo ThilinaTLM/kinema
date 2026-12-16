@@ -8,12 +8,12 @@ use crate::{
     ui::motion::interaction::focus_ring,
     ui::primitives::tooltip::tooltip,
     ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{Palette, palette, radius, size, space},
+    ui::theme::{ControlSize, Palette, metrics, palette, radius, space},
 };
 use gpui::{prelude::*, *};
 use std::rc::Rc;
 
-/// A 20 px label chip, e.g. "Next up".
+/// A `Metrics::chip`-tall label chip, e.g. "Next up".
 #[derive(IntoElement)]
 pub struct OverlayBadge {
     text: SharedString,
@@ -44,7 +44,7 @@ impl RenderOnce for OverlayBadge {
             (dark.chip_on_art, dark.muted_foreground)
         };
         div()
-            .h(size::CHIP)
+            .h(metrics(cx).chip)
             .px(space::S6)
             .flex()
             .items_center()
@@ -59,7 +59,7 @@ impl RenderOnce for OverlayBadge {
 
 type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
-/// A 28 px icon button. Pointer events are consumed so a host card never also
+/// A `ControlSize::Sm` square icon button. Pointer events are consumed so a host card never also
 /// activates. `name` is both tooltip and accessible name.
 #[derive(IntoElement)]
 pub struct OverlayButton {
@@ -110,12 +110,13 @@ impl RenderOnce for OverlayButton {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let dark = Palette::dark();
         let p = *palette(cx);
+        let m = metrics(cx);
         let hover = dark.popover.opacity(opacity::OVERLAY_HOVER);
         let mut button = div()
             .id(self.id)
             .role(Role::Button)
             .aria_label(self.accessible.unwrap_or_else(|| self.name.clone()))
-            .size(size::CONTROL_SM)
+            .size(m.control(ControlSize::Sm))
             .flex_none()
             .flex()
             .items_center()
@@ -136,7 +137,7 @@ impl RenderOnce for OverlayButton {
                 .focusable()
                 .tab_stop(true)
                 .hover(move |el| el.bg(hover))
-                .focus_visible(move |el| el.shadow(vec![focus_ring(&p)]))
+                .focus_visible(move |el| el.shadow(vec![focus_ring(&p, m.focus_ring)]))
                 .on_click(move |event, window, cx| {
                     cx.stop_propagation();
                     if let Some(handler) = &handler {

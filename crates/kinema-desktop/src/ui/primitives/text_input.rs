@@ -11,7 +11,7 @@
 // (Zed Industries contributors, Apache-2.0).
 use crate::{
     ui::theme::typography::{TextSize, TypeExt},
-    ui::theme::{palette, radius, size, space},
+    ui::theme::{ControlSize, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 use std::ops::Range;
@@ -788,6 +788,7 @@ impl Focusable for TextInput {
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *palette(cx);
+        let m = metrics(cx);
         let focus = self.focus_handle.clone();
         let disabled = self.disabled;
         let chromeless = self.chromeless;
@@ -811,7 +812,7 @@ impl Render for TextInput {
             .track_focus(&self.focus_handle)
             .w_full()
             .min_w(Pixels::ZERO)
-            .h(size::CONTROL_SM)
+            .h(m.control(ControlSize::Sm))
             .px(space::S6)
             .flex()
             .items_center()
@@ -938,12 +939,12 @@ impl Render for TextInput {
                         {
                             window.paint_quad(
                                 outline(
-                                    bounds.dilate(size::FOCUS_RING * 2.),
+                                    bounds.dilate(space::S2 + m.focus_ring),
                                     p.ring,
                                     BorderStyle::Solid,
                                 )
-                                .corner_radii(radius::MD + size::FOCUS_RING * 2.)
-                                .border_widths(size::FOCUS_RING),
+                                .corner_radii(radius::MD + space::S2 + m.focus_ring)
+                                .border_widths(m.focus_ring),
                             );
                         }
                     },

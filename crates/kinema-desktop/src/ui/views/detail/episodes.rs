@@ -544,6 +544,7 @@ impl Detail {
         .flatten()
         .collect::<Vec<_>>()
         .join(", ");
+        let ring = theme::metrics(cx).focus_ring;
         let poster = Thumb::new(
             self.season_thumb_state(n, tile.poster.as_deref(), cx),
             POSTER_RATIO,
@@ -595,7 +596,7 @@ impl Detail {
             })
             .cursor_pointer()
             .hover(move |el| if selected { el } else { el.bg(hover) })
-            .focus_visible(move |el| el.shadow(vec![focus_ring(&p)]))
+            .focus_visible(move |el| el.shadow(vec![focus_ring(&p, ring)]))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 click_focus.focus(window, cx)
             })
@@ -721,6 +722,7 @@ impl Detail {
             toggle = toggle.unavailable("Watched status for this season isn\u{2019}t known yet.");
         }
         let poster = self.season_poster_cached(season, cx);
+        let ring = theme::metrics(cx).focus_ring;
         let poster = Thumb::new(
             self.season_thumb_state(season, poster.as_deref(), cx),
             POSTER_RATIO,
@@ -782,7 +784,7 @@ impl Detail {
                                 .pt(s::S4)
                                 .text(TextSize::Sm)
                                 .text_color(p.primary_text)
-                                .focus_visible(move |el| el.shadow(vec![focus_ring(&p)]))
+                                .focus_visible(move |el| el.shadow(vec![focus_ring(&p, ring)]))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.season_overview_open = (!open).then_some(season);
                                     cx.notify();
@@ -1037,8 +1039,8 @@ impl Detail {
                     .children(overview),
             );
         let progress_items = self.progress_menu(Some((ep.season, ep.number)), cx);
-        let ring =
-            BoxShadow::new(Pixels::ZERO, Pixels::ZERO, p.ring).spread_radius(size::FOCUS_RING);
+        let ring = BoxShadow::new(Pixels::ZERO, Pixels::ZERO, p.ring)
+            .spread_radius(theme::metrics(cx).focus_ring);
         let card = div()
             .id(("episode", id))
             .debug_selector(|| format!("episode-{id}"))

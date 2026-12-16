@@ -22,6 +22,7 @@ impl PlayerWindow {
     }
     pub(super) fn shortcut_help(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = Palette::cinema();
+        let chip = metrics(cx).chip;
         let groups = shortcuts::reference_groups();
         let width = window.viewport_size().width;
         let columns = if width >= HELP_COLUMN * 3. + s::S24 * 2. + s::S48 * 2. {
@@ -37,7 +38,7 @@ impl PlayerWindow {
             div()
                 .flex_none()
                 .px(s::S6)
-                .h(size::CHIP)
+                .h(chip)
                 .flex()
                 .items_center()
                 .rounded(radius::MD)

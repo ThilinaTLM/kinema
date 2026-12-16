@@ -56,6 +56,7 @@ impl PlayerWindow {
     }
     pub(super) fn timeline(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = Palette::cinema();
+        let ring = metrics(cx).focus_ring;
         let entity = cx.entity();
         let seekable = self.can_seek();
         let duration = self.state.duration.filter(|d| *d > 0.).unwrap_or(0.);
@@ -142,7 +143,7 @@ impl PlayerWindow {
             } else {
                 CursorStyle::Arrow
             })
-            .focus_visible(|style| style.border(size::FOCUS_RING).border_color(p.ring))
+            .focus_visible(move |style| style.border(ring).border_color(p.ring))
             .child(track)
             .when(seekable, |el| {
                 let size = if active {

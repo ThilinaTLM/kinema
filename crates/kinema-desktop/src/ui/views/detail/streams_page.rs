@@ -358,7 +358,7 @@ impl Detail {
         self.prepare_stream_page(window, cx);
         let p = self.tinted_palette(cx);
         let viewport = window.viewport_size();
-        let frame = content_width(viewport.width);
+        let frame = content_width(viewport.width, gutter(cx));
         self.stream_page.wide = frame >= geometry::STREAMS_INSPECTOR_MIN_FRAME;
         let wide = self.stream_page.wide;
         let title = self.display_title(cx);
@@ -469,7 +469,7 @@ impl Detail {
         );
         let weak = cx.entity().downgrade();
         let mut view = state_view("streams", sel)
-            .skeleton(stream_skeleton())
+            .skeleton(stream_skeleton(theme::metrics(cx).row_tall))
             .message(format!("Couldn’t load streams from {provider}"))
             .empty(
                 IconName::Search,
@@ -530,7 +530,7 @@ impl Detail {
                 ),
             );
         }
-        let gutter = GUTTER;
+        let gutter = gutter(cx);
         let dock = (!wide)
             .then_some(selected.as_ref())
             .flatten()
@@ -605,8 +605,8 @@ impl Detail {
             .poster(poster)
             .fade_into(p.background)
             .min_height(Pixels::ZERO)
-            .top_inset(size::TOOLBAR_HEIGHT)
-            .frame(GUTTER, geometry::PAGE_MAX_WIDTH)
+            .top_inset(theme::metrics(cx).toolbar_height())
+            .frame(gutter(cx), geometry::PAGE_MAX_WIDTH)
             .sizing(
                 if wide {
                     geometry::STREAMS_POSTER_WIDTH

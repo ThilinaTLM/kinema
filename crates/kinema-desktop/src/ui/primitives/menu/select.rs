@@ -121,6 +121,7 @@ impl<T: Clone + PartialEq + 'static> Focusable for Select<T> {
 impl<T: Clone + PartialEq + 'static> Render for Select<T> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
+        let m = metrics(cx);
         let label = self
             .options
             .iter()
@@ -134,7 +135,7 @@ impl<T: Clone + PartialEq + 'static> Render for Select<T> {
             .aria_value(label.clone())
             .aria_expanded(self.menu.is_some())
             .track_focus(&self.focus)
-            .focus_visible(move |s| s.border(size::FOCUS_RING).border_color(p.ring))
+            .focus_visible(move |s| s.border(m.focus_ring).border_color(p.ring))
             .tab_stop(true)
             .relative()
             .rounded(if self.toolbar { radius::LG } else { radius::MD })
@@ -157,7 +158,7 @@ impl<T: Clone + PartialEq + 'static> Render for Select<T> {
                     .child(Icon::new(IconName::ChevronDown).color(p.muted_foreground));
                 if self.toolbar {
                     let (fill, hover, edge) = p.glass();
-                    face.h(size::TOOLBAR_CONTROL)
+                    face.h(m.toolbar_control())
                         .rounded(radius::LG)
                         .px(space::S12)
                         .bg(fill)
@@ -167,7 +168,7 @@ impl<T: Clone + PartialEq + 'static> Render for Select<T> {
                         .weight(Weight::Medium)
                         .hover(move |s| s.bg(hover))
                 } else {
-                    face.h(size::CONTROL_SM)
+                    face.h(m.control(ControlSize::Sm))
                         .rounded(radius::MD)
                         .px(space::S8)
                         .bg(p.secondary)

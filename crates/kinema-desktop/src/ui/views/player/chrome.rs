@@ -170,6 +170,7 @@ impl PlayerWindow {
             .chain(transfer_items(&self.state, &self.transfer))
             .chain(requested.map(StatusItem::text))
             .collect();
+        let icon_sm = metrics(cx).icon_sm;
         let status = div()
             .id("player-status")
             .flex_1()
@@ -196,7 +197,7 @@ impl PlayerWindow {
                     .gap(s::S4)
                     .text_color(color)
                     .when_some(item.icon, |el, icon| {
-                        el.child(Icon::new(icon).size(size::ICON_SM).color(color))
+                        el.child(Icon::new(icon).size(icon_sm).color(color))
                     })
                     .child(item.text)
             }))

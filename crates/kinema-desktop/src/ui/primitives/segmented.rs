@@ -11,7 +11,7 @@ use crate::{
     ui::primitives::Icon,
     ui::primitives::IconName,
     ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{elevation, opacity, palette, radius, size, space},
+    ui::theme::{ControlSize, elevation, metrics, opacity, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 use std::rc::Rc;
@@ -87,6 +87,7 @@ impl<T: Clone + PartialEq + 'static> Segmented<T> {
 impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
+        let m = metrics(cx);
         let selected = self
             .options
             .iter()
@@ -102,12 +103,12 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
         let count = self.options.len();
         let (track, track_edge, height, outer, inner) = if in_toolbar {
             let (fill, _, edge) = p.glass();
-            (fill, edge, size::TOOLBAR_CONTROL, radius::LG, radius::MD)
+            (fill, edge, m.toolbar_control(), radius::LG, radius::MD)
         } else {
             (
                 p.secondary,
                 p.border,
-                size::CONTROL_SM,
+                m.control(ControlSize::Sm),
                 radius::MD,
                 radius::SM,
             )
@@ -120,7 +121,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                 .children(
                     icons
                         .get(index)
-                        .map(|icon| Icon::new(*icon).size(space::S12 + space::S2).color(ink)),
+                        .map(|icon| Icon::new(*icon).size(m.icon_sm).color(ink)),
                 )
                 .child(label)
                 .children(counts.get(index).copied().flatten().map(|count| {
@@ -139,11 +140,11 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
         div()
             .id(self.id)
             .flex()
-            .border(size::FOCUS_RING)
+            .border(m.focus_ring)
             .border_color(transparent_black())
             .p(space::S2)
-            .m(-space::S4)
-            .rounded(outer + space::S4)
+            .m(-(m.focus_ring + space::S2))
+            .rounded(outer + space::S2 + m.focus_ring)
             .focusable()
             .tab_stop(true)
             .role(Role::TabList)

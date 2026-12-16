@@ -13,7 +13,7 @@ use crate::{
     ui::primitives::Icon,
     ui::primitives::IconName,
     ui::theme::typography::{TextSize, TypeExt},
-    ui::theme::{palette, radius, size, space},
+    ui::theme::{ControlSize, layout::controls, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 use std::rc::Rc;
@@ -50,60 +50,61 @@ impl Checkbox {
 impl RenderOnce for Checkbox {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
-        let indicator =
-            match self.role {
-                Role::Switch => switch_indicator(self.checked, self.disabled, cx),
-                Role::RadioButton => {
-                    div()
-                        .size(size::ICON_SM)
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(radius::FULL)
-                        .border(size::HAIRLINE)
-                        .border_color(if self.checked && !self.disabled {
-                            p.primary
-                        } else {
-                            p.input
-                        })
-                        .when(self.checked, |el| {
-                            el.child(div().size(space::S6).rounded(radius::FULL).bg(
-                                if self.disabled {
-                                    p.subtle_foreground
-                                } else {
-                                    p.primary
-                                },
-                            ))
-                        })
-                        .into_any_element()
-                }
-                _ => div()
-                    .size(size::ICON)
-                    .flex_none()
-                    .rounded(radius::SM)
-                    .border(size::HAIRLINE)
-                    .border_color(if self.checked && !self.disabled {
-                        p.primary
-                    } else {
-                        p.input
-                    })
-                    .bg(if self.checked {
-                        p.selection
-                    } else {
-                        p.secondary
-                    })
-                    .when(self.checked, |el| {
-                        el.child(Icon::new(IconName::Check).size(space::S12).color(
-                            if self.disabled {
+        let m = metrics(cx);
+        let indicator = match self.role {
+            Role::Switch => switch_indicator(self.checked, self.disabled, cx),
+            Role::RadioButton => div()
+                .size(m.icon_sm)
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(radius::FULL)
+                .border(size::HAIRLINE)
+                .border_color(if self.checked && !self.disabled {
+                    p.primary
+                } else {
+                    p.input
+                })
+                .when(self.checked, |el| {
+                    el.child(
+                        div()
+                            .size(space::S6)
+                            .rounded(radius::FULL)
+                            .bg(if self.disabled {
                                 p.subtle_foreground
                             } else {
-                                p.primary_text
-                            },
-                        ))
-                    })
-                    .into_any_element(),
-            };
+                                p.primary
+                            }),
+                    )
+                })
+                .into_any_element(),
+            _ => div()
+                .size(m.icon)
+                .flex_none()
+                .rounded(radius::SM)
+                .border(size::HAIRLINE)
+                .border_color(if self.checked && !self.disabled {
+                    p.primary
+                } else {
+                    p.input
+                })
+                .bg(if self.checked {
+                    p.selection
+                } else {
+                    p.secondary
+                })
+                .when(self.checked, |el| {
+                    el.child(Icon::new(IconName::Check).size(m.icon - space::S4).color(
+                        if self.disabled {
+                            p.subtle_foreground
+                        } else {
+                            p.primary_text
+                        },
+                    ))
+                })
+                .into_any_element(),
+        };
         let ink = if self.disabled {
             p.subtle_foreground
         } else {
@@ -114,12 +115,12 @@ impl RenderOnce for Checkbox {
             .flex()
             .items_center()
             .gap(space::S8)
-            .h(size::CONTROL_SM + space::S8)
-            .border(size::FOCUS_RING)
+            .h(m.control(ControlSize::Sm) + space::S8)
+            .border(m.focus_ring)
             .border_color(transparent_black())
             .p(space::S2)
-            .m(-space::S4)
-            .rounded(radius::MD + space::S4)
+            .m(-(m.focus_ring + space::S2))
+            .rounded(radius::MD + space::S2 + m.focus_ring)
             .role(self.role)
             .aria_label(self.label.clone())
             .aria_toggled(toggled_state(self.checked))
@@ -164,8 +165,8 @@ fn switch_indicator(checked: bool, disabled: bool, cx: &App) -> AnyElement {
     });
     div()
         .relative()
-        .w(size::CONTROL_SM)
-        .h(size::ICON)
+        .w(controls::SWITCH_WIDTH)
+        .h(controls::SWITCH_HEIGHT)
         .flex()
         .items_center()
         .flex_none()

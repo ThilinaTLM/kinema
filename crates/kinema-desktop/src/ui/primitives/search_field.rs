@@ -9,7 +9,7 @@ use crate::{
     ui::primitives::icon::{Icon, IconName},
     ui::primitives::text_input::{TextInput, TextInputEvent},
     ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{palette, radius, size, space},
+    ui::theme::{ControlSize, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 
@@ -119,6 +119,7 @@ impl Focusable for SearchField {
 impl Render for SearchField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *palette(cx);
+        let m = metrics(cx);
         let (fill, hover, edge) = if self.toolbar {
             p.glass()
         } else {
@@ -137,9 +138,9 @@ impl Render for SearchField {
             .items_center()
             .gap(space::S4)
             .h(if self.toolbar {
-                size::TOOLBAR_CONTROL
+                m.toolbar_control()
             } else {
-                size::CONTROL_SM
+                m.control(ControlSize::Sm)
             })
             .w_full()
             .pl(if self.toolbar { space::S12 } else { space::S8 })
@@ -151,11 +152,11 @@ impl Render for SearchField {
             })
             .border(size::HAIRLINE)
             .border_color(if focused { p.primary } else { edge })
-            // Keyboard focus ring follows the host radius: 2 px gap, then 2 px ring.
+            // Keyboard focus ring follows the host radius: 2 px gap, then the ring.
             .when(ring, |el| {
                 el.shadow(vec![
-                    gap_ring(p.background, size::FOCUS_RING),
-                    gap_ring(p.ring, size::FOCUS_RING * 2.),
+                    gap_ring(p.background, space::S2),
+                    gap_ring(p.ring, space::S2 + m.focus_ring),
                 ])
             })
             .child(Icon::new(IconName::Search).color(p.muted_foreground))
@@ -168,7 +169,7 @@ impl Render for SearchField {
                             .flex_none()
                             .mr(space::S6)
                             .px(space::S6)
-                            .h(size::CHIP)
+                            .h(m.chip)
                             .flex()
                             .items_center()
                             .rounded(radius::SM)
@@ -197,7 +198,7 @@ impl Render for SearchField {
                                 cx.stop_propagation();
                             }
                         }))
-                        .size(size::ICON_TARGET - space::S4)
+                        .size(m.icon_target - space::S4)
                         .flex()
                         .items_center()
                         .justify_center()

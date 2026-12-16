@@ -8,12 +8,12 @@ use crate::ui::theme::typography::{TextSize, TypeExt, Weight};
 
 /// Wraps a page section in the shared frame: the same side gutters and
 /// maximum width as the hero content, centred only beyond that width.
-pub(super) fn body_shell(child: impl IntoElement) -> Div {
+pub(super) fn body_shell(child: impl IntoElement, gutter: Pixels) -> Div {
     div().w_full().flex().justify_center().child(
         div()
             .w_full()
             .max_w(geometry::PAGE_MAX_WIDTH)
-            .px(GUTTER)
+            .px(gutter)
             .child(child),
     )
 }
@@ -160,8 +160,8 @@ impl Detail {
             .poster(poster)
             .fade_into(p.background)
             .min_height(Pixels::ZERO)
-            .top_inset(size::TOOLBAR_HEIGHT)
-            .frame(GUTTER, geometry::PAGE_MAX_WIDTH)
+            .top_inset(theme::metrics(cx).toolbar_height())
+            .frame(gutter(cx), geometry::PAGE_MAX_WIDTH)
             .sizing(hero_layout.poster, hero_layout.overview_max)
             .overview_loading(status.busy && !status.loaded)
             .primary(self.primary_button(cx));
@@ -255,7 +255,8 @@ impl Detail {
         let status = self.meta_status(cx);
         let p = self.tinted_palette(cx);
         let viewport = window.viewport_size().width;
-        let width = content_width(viewport);
+        let gutter = gutter(cx);
+        let width = content_width(viewport, gutter);
         #[cfg(all(test, feature = "ui-probe-test"))]
         let _hero_watch = super::work::stopwatch(super::work::Timed::Hero);
         let hero = self.hero(&title, &status, viewport, cx);
@@ -271,14 +272,20 @@ impl Detail {
             #[cfg(all(test, feature = "ui-probe-test"))]
             let _watch = super::work::stopwatch(super::work::Timed::EpisodesSection);
             let episodes = self.episodes_section(width, cx);
-            scroll = scroll.child(body_shell(episodes)).child(body_shell(facts));
+            scroll = scroll
+                .child(body_shell(episodes, gutter))
+                .child(body_shell(facts, gutter));
         } else {
-            scroll = scroll.child(body_shell(facts));
+            scroll = scroll.child(body_shell(facts, gutter));
         }
         div()
             .size_full()
             .bg(p.background)
-            .child(scroll.child(body_shell(similar)).child(body_shell(footer)))
+            .child(
+                scroll
+                    .child(body_shell(similar, gutter))
+                    .child(body_shell(footer, gutter)),
+            )
             .into_any_element()
     }
 }

@@ -46,7 +46,7 @@ use crate::{
 
 actions!(design_lab, [NextFocus, PreviousFocus]);
 
-const SCENES: [&str; 59] = [
+const SCENES: [&str; 60] = [
     "patterns",
     "patterns-states",
     "detail-live-tmdb-movie",
@@ -110,6 +110,8 @@ const SCENES: [&str; 59] = [
     "library",
     "states",
     "tokens",
+    // Metrics of the active `--density` and controls sized by them.
+    "density",
     "motion",
 ];
 
@@ -128,6 +130,16 @@ pub fn run_native() {
         .unwrap_or_else(|| "components".into());
     let light = args.iter().any(|a| a == "--light");
     let reduce = args.iter().any(|a| a == "--reduce-motion");
+    // `--density pointer|touch|tv` picks the component metrics (default pointer).
+    let density = args
+        .iter()
+        .position(|a| a == "--density")
+        .map(|i| {
+            args.get(i + 1)
+                .and_then(|name| theme::Density::from_name(name))
+                .unwrap_or_else(|| panic!("--density requires one of pointer, touch, tv"))
+        })
+        .unwrap_or_default();
     // `--size WxH` opens the lab window at that logical size (default 1280x800).
     let window_size = args
         .iter()
@@ -154,6 +166,7 @@ pub fn run_native() {
             ]);
             theme::set_mode(if light { Mode::Light } else { Mode::Dark }, cx);
             theme::set_reduce_motion(reduce, cx);
+            theme::set_density(density, cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
@@ -523,8 +536,8 @@ fn art(index: usize, width: u32, height: u32) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
 }
 
-fn grid(width: f32) -> (usize, f32) {
-    let available = (width - 2. * f32::from(size::PAGE_INSET)).max(1.);
+fn grid(width: f32, inset: Pixels) -> (usize, f32) {
+    let available = (width - 2. * f32::from(inset)).max(1.);
     let gap = f32::from(layout::GRID_GAP);
     let columns = ((available + gap) / (172. + gap)).floor().max(2.) as usize;
     (
@@ -881,37 +894,45 @@ impl Lab {
             this.kind = *value;
             cx.notify();
         }));
-        div().relative().flex_none().h(size::TOOLBAR_HEIGHT).child(
-            Toolbar::new()
-                .leading(scope)
-                .leading(kind)
-                .center(self.search.clone())
-                .trailing(
-                    ToolbarChip::new(IconName::Filters, "Filters").count(usize::from(library)),
-                )
-                .trailing(
-                    ToolbarGroup::new()
-                        .child(
-                            Button::icon_button("transfers", IconName::Transfers, "Transfers")
-                                .badge(2),
-                        )
-                        .divider()
-                        .child(Button::icon_button(
-                            "settings",
-                            IconName::Settings,
-                            "Settings",
-                        ))
-                        .child(Button::icon_button(
-                            "overflow",
-                            IconName::MoreHorizontal,
-                            "More",
-                        )),
-                ),
-        )
+        div()
+            .relative()
+            .flex_none()
+            .h(theme::metrics(cx).toolbar_height())
+            .child(
+                Toolbar::new()
+                    .leading(scope)
+                    .leading(kind)
+                    .center(self.search.clone())
+                    .trailing(
+                        ToolbarChip::new(IconName::Filters, "Filters").count(usize::from(library)),
+                    )
+                    .trailing(
+                        ToolbarGroup::new()
+                            .child(
+                                Button::icon_button("transfers", IconName::Transfers, "Transfers")
+                                    .badge(2),
+                            )
+                            .divider()
+                            .child(Button::icon_button(
+                                "settings",
+                                IconName::Settings,
+                                "Settings",
+                            ))
+                            .child(Button::icon_button(
+                                "overflow",
+                                IconName::MoreHorizontal,
+                                "More",
+                            )),
+                    ),
+            )
     }
     fn browse(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let (columns, width) = grid(f32::from(window.viewport_size().width));
-        let mut rows = col().gap(layout::GRID_GAP).p(size::PAGE_INSET);
+        let m = theme::metrics(cx);
+        let (columns, width) = grid(f32::from(window.viewport_size().width), m.page_inset.x);
+        let mut rows = col()
+            .gap(layout::GRID_GAP)
+            .px(m.page_inset.x)
+            .py(m.page_inset.y);
         for chunk in self.cards.chunks(columns) {
             for card in chunk {
                 card.update(cx, |card, _| card.width = width);
@@ -945,7 +966,7 @@ impl Lab {
                 row()
                     .id(("file-choice", i))
                     .w_full()
-                    .h(size::ROW_TALL)
+                    .h(theme::metrics(cx).row_tall)
                     .justify_between()
                     .border_b_1()
                     .border_color(p.border)
@@ -1049,6 +1070,168 @@ impl Lab {
                 });
             })
     }
+    /// The active density's metrics, every density's values side by side, and
+    /// the controls they size. Compare with `--density pointer|touch|tv`.
+    fn density(&self, cx: &mut Context<Self>) -> Div {
+        use crate::ui::theme::{ControlSize, Density, Metrics};
+        let p = *theme::palette(cx);
+        let m = theme::metrics(cx);
+        let cell = |text: String, w: Pixels| div().w(w).tabular().child(text);
+        let column = s::S48 * 2.;
+        let mut table = col().gap(s::S4).text(TextSize::Sm).child(
+            row()
+                .text_color(p.muted_foreground)
+                .child(cell("metric".into(), column))
+                .children(Density::ALL.map(|d| cell(d.name().into(), column))),
+        );
+        type Row = (&'static str, fn(&Metrics) -> String);
+        let rows: [Row; 13] = [
+            ("control Sm", |m| {
+                format!("{}", f32::from(m.control(ControlSize::Sm)))
+            }),
+            ("control Md", |m| {
+                format!("{}", f32::from(m.control(ControlSize::Md)))
+            }),
+            ("row", |m| format!("{}", f32::from(m.row))),
+            ("row_tall", |m| format!("{}", f32::from(m.row_tall))),
+            ("chip", |m| format!("{}", f32::from(m.chip))),
+            ("icon / icon_sm", |m| {
+                format!("{} / {}", f32::from(m.icon), f32::from(m.icon_sm))
+            }),
+            ("icon_target", |m| format!("{}", f32::from(m.icon_target))),
+            ("min_target", |m| format!("{}", f32::from(m.min_target))),
+            ("page_inset x / y", |m| {
+                format!(
+                    "{} / {}",
+                    f32::from(m.page_inset.x),
+                    f32::from(m.page_inset.y)
+                )
+            }),
+            ("toolbar_height", |m| {
+                format!("{}", f32::from(m.toolbar_height()))
+            }),
+            ("page_top", |m| format!("{}", f32::from(m.page_top()))),
+            ("focus_ring", |m| format!("{}", f32::from(m.focus_ring))),
+            ("type_step", |m| m.type_step.to_string()),
+        ];
+        for (name, read) in rows {
+            table = table.child(
+                row()
+                    .child(cell(name.into(), column).text_color(p.muted_foreground))
+                    .children(Density::ALL.map(|d| {
+                        let text = read(&Metrics::for_density(d));
+                        if d == m.density {
+                            cell(text, column).weight(Weight::Semibold)
+                        } else {
+                            cell(text, column)
+                        }
+                    })),
+            );
+        }
+        let header = div().relative().flex_none().h(m.toolbar_height()).child(
+            Toolbar::new()
+                .leading(ToolbarChip::new(IconName::Filters, "Filters").count(2))
+                .leading(
+                    Segmented::new("den-kind", [(0, "Movies".into()), (1, "Series".into())], 0)
+                        .toolbar(),
+                )
+                .center(self.search.clone())
+                .trailing(
+                    ToolbarGroup::new()
+                        .child(Button::icon_button(
+                            "den-transfers",
+                            IconName::Transfers,
+                            "Transfers",
+                        ))
+                        .divider()
+                        .child(Button::icon_button(
+                            "den-settings",
+                            IconName::Settings,
+                            "Settings",
+                        )),
+                ),
+        );
+        let controls = col()
+            .gap(s::S12)
+            .child(heading("Controls"))
+            .child(
+                row()
+                    .child(Button::new("den-sm", "Small").size(ButtonSize::Sm))
+                    .child(
+                        Button::new("den-md", "Medium")
+                            .size(ButtonSize::Md)
+                            .variant(ButtonVariant::Primary)
+                            .icon(IconName::Play),
+                    )
+                    .child(Button::icon_button(
+                        "den-icon",
+                        IconName::Info,
+                        "Information",
+                    ))
+                    .child(Segmented::new(
+                        "den-view",
+                        [(0, "Grid".into()), (1, "List".into())],
+                        1,
+                    )),
+            )
+            .child(
+                row()
+                    .child(
+                        div()
+                            .w(m.control(ControlSize::Md) * 6.)
+                            .child(self.select.clone()),
+                    )
+                    .child(
+                        div()
+                            .w(m.control(ControlSize::Md) * 6.)
+                            .child(self.inputs[1].clone()),
+                    ),
+            )
+            .child(
+                row()
+                    .gap(s::S16)
+                    .child(Switch::new("den-switch", "Switch", true))
+                    .child(Checkbox::new("den-check", "Checkbox", true))
+                    .child(Radio::new("den-radio", "Radio", true)),
+            )
+            .child(
+                row()
+                    .child(Badge::rating(Some(8.1)))
+                    .child(Badge::series())
+                    .child(Badge::new("Ready").tone(BadgeTone::Success)),
+            )
+            .child(
+                Card::new()
+                    .raised(true)
+                    .py(s::S4)
+                    .child(ListRow::new("den-row", "One-line row").on_click(|_, _, _| {}))
+                    .child(
+                        ListRow::new("den-row-tall", "Two-line row")
+                            .subtitle("Subtitle line")
+                            .on_click(|_, _, _| {}),
+                    ),
+            );
+        col().child(header).child(
+            col()
+                .gap(layout::GRID_GAP)
+                .px(m.page_inset.x)
+                .py(m.page_inset.y)
+                .child(
+                    div()
+                        .text(TextSize::Xl)
+                        .weight(Weight::Semibold)
+                        .child(format!("Density · {}", m.density.name())),
+                )
+                .child(
+                    row()
+                        .items_start()
+                        .gap(s::S48)
+                        .child(controls)
+                        .child(col().child(heading("Metrics (px)")).child(table)),
+                ),
+        )
+    }
+
     fn components(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let p = *theme::palette(cx);
         let weak = cx.entity().downgrade();
@@ -1398,12 +1581,12 @@ impl Lab {
             .tab_stop(true)
             .flex()
             .items_center()
-            .h(size::CONTROL_SM)
+            .h(theme::metrics(cx).control(theme::ControlSize::Sm))
             .px(s::S12)
             .gap(s::S6)
             .text(TextSize::Base)
             .weight(Weight::Semibold)
-            .border(size::FOCUS_RING)
+            .border(theme::metrics(cx).focus_ring)
             .border_color(dark.background.opacity(0.))
             .text_color(dark.muted_foreground)
             .cursor_pointer()
@@ -1673,7 +1856,7 @@ impl Lab {
                 col()
                     .id(("stream", i))
                     .relative()
-                    .h(size::ROW_TALL)
+                    .h(theme::metrics(cx).row_tall)
                     .gap(s::S4)
                     .px(s::S12)
                     .py(s::S8)
@@ -1742,7 +1925,7 @@ impl Lab {
                 row()
                     .id(("episode", i))
                     .relative()
-                    .h(size::ROW_TALL)
+                    .h(theme::metrics(cx).row_tall)
                     .px(s::S16)
                     .gap(s::S12)
                     .border_b_1()
@@ -1834,7 +2017,7 @@ impl Lab {
             .gap_0()
             .child(
                 row()
-                    .h(size::TOOLBAR_HEIGHT)
+                    .h(theme::metrics(cx).toolbar_height())
                     .flex_none()
                     .px(s::S20)
                     .bg(p.surface)
@@ -1871,12 +2054,13 @@ impl Lab {
 
     fn states(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let p = *theme::palette(cx);
+        let m = theme::metrics(cx);
         let width = (f32::from(window.viewport_size().width)
-            - 2. * f32::from(size::PAGE_INSET)
+            - 2. * f32::from(m.page_inset.x)
             - f32::from(layout::GRID_GAP))
             / 2.;
-        let height = (f32::from(window.viewport_size().height - size::TOOLBAR_HEIGHT)
-            - 2. * f32::from(size::PAGE_INSET)
+        let height = (f32::from(window.viewport_size().height - m.toolbar_height())
+            - 2. * f32::from(m.page_inset.y)
             - 2. * f32::from(layout::GRID_GAP))
             / 3.;
         let fixtures = [
@@ -1911,7 +2095,10 @@ impl Lab {
             ),
             ("Stale · loaded titles stay visible", None, "", "", ""),
         ];
-        let mut specimens = col().p(size::PAGE_INSET).gap(layout::GRID_GAP);
+        let mut specimens = col()
+            .px(m.page_inset.x)
+            .py(m.page_inset.y)
+            .gap(layout::GRID_GAP);
         for (row_index, pair) in fixtures.chunks(2).enumerate() {
             let mut cells = row().items_start().gap(layout::GRID_GAP);
             for (j, &(label, icon, title, body, action_label)) in pair.iter().enumerate() {
@@ -2300,7 +2487,8 @@ impl Lab {
                 .into_any_element()
         };
         col()
-            .p(size::PAGE_INSET)
+            .px(theme::metrics(cx).page_inset.x)
+            .py(theme::metrics(cx).page_inset.y)
             .gap(layout::GRID_GAP)
             .child(
                 div()
@@ -2347,6 +2535,9 @@ impl Render for Lab {
             "states" => self.states(window, cx).into_any_element(),
             "tokens" => ScrollArea::new("tokens-scroll", self.scroll.clone())
                 .child(tokens_scene::render(p, theme::theme(cx).mode))
+                .into_any_element(),
+            "density" => ScrollArea::new("density-scroll", self.scroll.clone())
+                .child(self.density(cx))
                 .into_any_element(),
             "motion" => match &self.motion {
                 Some(motion) => ScrollArea::new("motion-scroll", self.scroll.clone())
@@ -2792,7 +2983,7 @@ impl Render for ProductionScene {
             .when(self.transfers, |el| {
                 el.child(
                     div()
-                        .h(size::TOOLBAR_HEIGHT)
+                        .h(theme::metrics(cx).toolbar_height())
                         .w_full()
                         .flex()
                         .justify_end()
@@ -2827,6 +3018,8 @@ mod tests {
     use super::grid;
     #[test]
     fn grid_matches_spec_and_stretches() {
+        let inset = crate::ui::theme::Metrics::pointer().page_inset.x;
+        let grid = |width| grid(width, inset);
         let (columns, width) = grid(1280.);
         assert_eq!(columns, 6);
         assert!((width * 6. + 5. * 12. + 40. - 1280.).abs() < 0.001);

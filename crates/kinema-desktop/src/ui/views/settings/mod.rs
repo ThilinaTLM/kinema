@@ -709,7 +709,12 @@ fn row(label: &'static str, control: impl IntoElement) -> AnyElement {
         .items_center()
         .gap(s::S16)
         .child(div().w(s::S48 * 2. + s::S16).flex_none().child(label))
-        .child(div().w(size::CONTROL_SM * 10.).flex_none().child(control))
+        .child(
+            div()
+                .w(theme::layout::settings::CONTROL_WIDTH)
+                .flex_none()
+                .child(control),
+        )
         .into_any_element()
 }
 impl Render for SettingsWindow {
@@ -718,6 +723,7 @@ impl Render for SettingsWindow {
             return self.welcome_sheet(cx);
         }
         let p = *theme::palette(cx);
+        let m = theme::metrics(cx);
         let sidebar_focus = self.sidebar.is_focused(window) && window.last_input_was_keyboard();
         let _ = self.subscriptions.len(); // Own all subscriptions for the view lifetime.
         let selected = self.section;
@@ -759,7 +765,7 @@ impl Render for SettingsWindow {
                             .id(("settings-section", section as usize))
                             .role(Role::Tab)
                             .aria_selected(section == selected)
-                            .h(size::ROW)
+                            .h(m.row)
                             .px(s::S16)
                             .flex()
                             .items_center()
@@ -773,7 +779,7 @@ impl Render for SettingsWindow {
                                 el.bg(p.selection).text_color(p.primary_text)
                             })
                             .when(section == selected && sidebar_focus, |el| {
-                                el.border(size::FOCUS_RING).border_color(p.ring)
+                                el.border(m.focus_ring).border_color(p.ring)
                             })
                             .hover(|el| el.bg(p.accent))
                             .child(section.label())

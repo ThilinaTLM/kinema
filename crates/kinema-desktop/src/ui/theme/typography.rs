@@ -44,6 +44,12 @@ impl TextSize {
         Self::Xxl,
     ];
 
+    /// The size `steps` places up the scale, saturating at [`TextSize::Xxl`].
+    pub fn stepped(self, steps: u8) -> Self {
+        let index = Self::ALL.iter().position(|size| *size == self).unwrap_or(0);
+        Self::ALL[(index + usize::from(steps)).min(Self::ALL.len() - 1)]
+    }
+
     pub const fn size(self) -> Pixels {
         px(match self {
             Self::Xs => 11.0,
@@ -146,6 +152,13 @@ mod tests {
             assert_eq!(size.line_height(), px(line));
         }
         assert_eq!(Weight::Semibold.value(), FontWeight(600.0));
+    }
+
+    #[test]
+    fn stepping_moves_up_the_scale_and_saturates() {
+        assert_eq!(TextSize::Xs.stepped(0), TextSize::Xs);
+        assert_eq!(TextSize::Base.stepped(1), TextSize::Md);
+        assert_eq!(TextSize::Xl.stepped(3), TextSize::Xxl);
     }
 
     #[test]

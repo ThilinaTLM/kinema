@@ -10,7 +10,7 @@ use crate::{
         transition::HOVER,
     },
     ui::primitives::button::ClickHandler,
-    ui::theme::{elevation, palette, radius, size},
+    ui::theme::{elevation, metrics, palette, radius, size},
 };
 
 #[derive(IntoElement)]
@@ -76,6 +76,7 @@ impl Styled for Card {
 impl RenderOnce for Card {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
+        let ring = metrics(cx).focus_ring;
         let rest_fill = if self.raised { p.card } else { p.surface };
         let hover_fill = p.popover;
         let rest_shadow = if self.raised {
@@ -102,7 +103,7 @@ impl RenderOnce for Card {
             .focusable()
             .tab_stop(true)
             .cursor_pointer()
-            .focus_visible(move |s| s.shadow(vec![focus_ring(&p)]))
+            .focus_visible(move |s| s.shadow(vec![focus_ring(&p, ring)]))
             .on_hover(move |value, _, cx| {
                 hovered.update(cx, |state, cx| {
                     *state = *value;

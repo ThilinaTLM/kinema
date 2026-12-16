@@ -16,7 +16,7 @@ use crate::{
     ui::primitives::Icon,
     ui::primitives::IconName,
     ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{palette, radius, size, space},
+    ui::theme::{ControlSize, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 use std::rc::Rc;
@@ -60,6 +60,7 @@ impl ChoiceCard {
 impl RenderOnce for ChoiceCard {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
+        let m = metrics(cx);
         let selected = self.selected;
         let handler = self.on_click;
         let label: SharedString = match &self.subtitle {
@@ -97,7 +98,7 @@ impl RenderOnce for ChoiceCard {
             .aria_label(label)
             .aria_selected(selected)
             .when(!selected, |el| el.hover(move |s| s.bg(p.accent)))
-            .focus_visible(move |s| s.shadow(vec![focus_ring(&p)]))
+            .focus_visible(move |s| s.shadow(vec![focus_ring(&p, m.focus_ring)]))
             .child(mark)
             .child(
                 div()
@@ -176,6 +177,7 @@ impl ChoiceChip {
 impl RenderOnce for ChoiceChip {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
+        let m = metrics(cx);
         let selected = self.selected;
         let handler = self.on_click;
         let label: SharedString = match self.count {
@@ -184,7 +186,7 @@ impl RenderOnce for ChoiceChip {
         };
         div()
             .id(self.id)
-            .h(size::CONTROL_SM)
+            .h(m.control(ControlSize::Sm))
             .px(space::S12)
             .flex()
             .items_center()
@@ -205,7 +207,7 @@ impl RenderOnce for ChoiceChip {
             .aria_label(label)
             .aria_selected(selected)
             .when(!selected, |el| el.hover(move |s| s.bg(p.accent)))
-            .focus_visible(move |s| s.shadow(vec![focus_ring(&p)]))
+            .focus_visible(move |s| s.shadow(vec![focus_ring(&p, m.focus_ring)]))
             .when(self.multi && selected, |el| {
                 el.pl(space::S8).child(
                     Icon::new(IconName::Check)
@@ -290,11 +292,12 @@ impl ChoiceTile {
 impl RenderOnce for ChoiceTile {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
+        let m = metrics(cx);
         let selected = self.selected;
         let handler = self.on_click;
         let label: SharedString = format!("{}, {}", self.title, self.description).into();
         let glyph = div()
-            .size(size::TOOLBAR_CONTROL)
+            .size(m.toolbar_control())
             .flex_none()
             .flex()
             .items_center()
@@ -324,7 +327,7 @@ impl RenderOnce for ChoiceTile {
             .aria_label(label)
             .aria_selected(selected)
             .when(!selected, |el| el.hover(move |s| s.bg(p.accent)))
-            .focus_visible(move |s| s.shadow(vec![focus_ring(&p)]))
+            .focus_visible(move |s| s.shadow(vec![focus_ring(&p, m.focus_ring)]))
             .child(
                 div()
                     .flex()

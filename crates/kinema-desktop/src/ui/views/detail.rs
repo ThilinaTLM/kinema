@@ -269,15 +269,18 @@ fn fit_grid(available: Pixels, min: Pixels, max: Pixels, gap: Pixels) -> GridFit
         tile: px(tile),
     }
 }
-/// Side gutter of the page frame: the same inset as every main-window page.
-const GUTTER: Pixels = size::PAGE_INSET;
+/// Side gutter of the page frame: the same horizontal inset as every
+/// main-window page, for the active density.
+fn gutter(cx: &App) -> Pixels {
+    theme::metrics(cx).page_inset.x
+}
 /// Left edge shared by the detail content and its floating toolbar.
-pub(super) fn page_inset(viewport: Pixels) -> Pixels {
-    (viewport - viewport.min(geometry::PAGE_MAX_WIDTH)) / 2. + GUTTER
+pub(super) fn page_inset(viewport: Pixels, gutter: Pixels) -> Pixels {
+    (viewport - viewport.min(geometry::PAGE_MAX_WIDTH)) / 2. + gutter
 }
 /// Width of page content inside the shared frame for a window of `viewport`.
-fn content_width(viewport: Pixels) -> Pixels {
-    viewport.min(geometry::PAGE_MAX_WIDTH) - GUTTER * 2.
+fn content_width(viewport: Pixels, gutter: Pixels) -> Pixels {
+    viewport.min(geometry::PAGE_MAX_WIDTH) - gutter * 2.
 }
 
 pub(crate) struct Detail {

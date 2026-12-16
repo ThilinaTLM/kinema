@@ -17,7 +17,7 @@ use crate::{
     },
     ui::primitives::button::ClickHandler,
     ui::theme::typography::{TextSize, TypeExt},
-    ui::theme::{opacity, palette, radius, size, space},
+    ui::theme::{metrics, opacity, palette, radius, space},
 };
 
 /// Gap between the row highlight and the container edge.
@@ -86,6 +86,7 @@ impl ListRow {
 impl RenderOnce for ListRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
+        let m = metrics(cx);
         let interactive = self.on_click.is_some();
         let hovered = window.use_keyed_state(self.id.clone(), cx, |_, _| false);
         let active = interactive && *hovered.read(cx);
@@ -97,12 +98,12 @@ impl RenderOnce for ListRow {
         } else {
             (transparent_black(), p.accent)
         };
-        let state = StateStyle::new(&p, rest, hover, hover, p.foreground);
+        let state = StateStyle::new(&p, &m, rest, hover, hover, p.foreground);
         // The focus ring is an inset shadow: no border, so focus never shifts layout.
         let min_height = if self.subtitle.is_some() {
-            size::ROW_TALL
+            m.row_tall
         } else {
-            size::ROW
+            m.row
         };
         let lines = self.subtitle_lines;
         let face = div()

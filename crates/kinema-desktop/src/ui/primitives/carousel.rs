@@ -16,7 +16,7 @@ use crate::{
     ui::motion::{self, transition::COLUMN},
     ui::primitives::IconName,
     ui::primitives::button::Button,
-    ui::theme::{layout, palette, size, space},
+    ui::theme::{layout, metrics, palette, size, space},
 };
 
 use super::section::header;
@@ -34,7 +34,8 @@ pub struct Carousel {
     trailing: Option<AnyElement>,
     items: Vec<AnyElement>,
     gap: Pixels,
-    inset: Pixels,
+    /// `None` is the density's horizontal page inset.
+    inset: Option<Pixels>,
     edge: Option<Hsla>,
     handle: Option<ScrollHandle>,
     paging: bool,
@@ -50,7 +51,7 @@ impl Carousel {
             trailing: None,
             items: Vec::new(),
             gap: layout::GRID_GAP,
-            inset: size::PAGE_INSET,
+            inset: None,
             edge: None,
             handle: None,
             paging: true,
@@ -84,7 +85,7 @@ impl Carousel {
     }
     /// Leading/trailing padding of the strip (default: grid inset).
     pub fn inset(mut self, inset: Pixels) -> Self {
-        self.inset = inset;
+        self.inset = Some(inset);
         self
     }
     /// Color the edge fades blend into (default: canvas).
@@ -201,6 +202,8 @@ fn page_name(action: &str, title: Option<&SharedString>) -> SharedString {
 impl RenderOnce for Carousel {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
+        let m = metrics(cx);
+        let inset = self.inset.unwrap_or(m.page_inset.x);
         let handle = self.handle.unwrap_or_else(|| {
             window
                 .use_keyed_state((self.id.clone(), "scroll"), cx, |_, _| ScrollHandle::new())
@@ -285,8 +288,8 @@ impl RenderOnce for Carousel {
                 el.child(
                     div()
                         .w_full()
-                        .px(self.inset)
-                        .child(header(&p, title, self.count, trailing)),
+                        .px(inset)
+                        .child(header(&p, &m, title, self.count, trailing)),
                 )
             })
             .child(
@@ -304,7 +307,7 @@ impl RenderOnce for Carousel {
                             .min_w_0()
                             .flex()
                             .gap(self.gap)
-                            .px(self.inset)
+                            .px(inset)
                             // Room for focus rings and card shadows inside the clip.
                             .py(space::S8)
                             .overflow_x_scroll()

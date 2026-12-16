@@ -19,7 +19,7 @@ use crate::{
     ui::primitives::menu::MenuItem,
     ui::primitives::toast::ToastSpec,
     ui::theme::typography::{TextSize, TypeExt},
-    ui::theme::{self, Mode, opacity, size, theme},
+    ui::theme::{self, Mode, opacity, theme},
 };
 use gpui::{prelude::*, *};
 use kinema_core::{
@@ -58,8 +58,9 @@ pub(crate) fn rating_order(a: Option<f32>, b: Option<f32>) -> Ordering {
         _ => Ordering::Equal,
     }
 }
-pub(crate) fn columns(width: f32, preferred: f32) -> (usize, f32) {
-    let available = (width - 2. * f32::from(size::PAGE_INSET)).max(0.);
+/// Poster columns and their width for a `width` px page with `inset` px sides.
+pub(crate) fn columns(width: f32, preferred: f32, inset: Pixels) -> (usize, f32) {
+    let available = (width - 2. * f32::from(inset)).max(0.);
     let gap = f32::from(theme::layout::GRID_GAP);
     let count = ((available + gap) / (preferred + gap)).floor().max(2.) as usize;
     (
@@ -837,6 +838,7 @@ impl Browse {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (AnyElement, bool) {
+        let m = theme::metrics(cx);
         let state = self.coordinator.read(cx);
         let query = state.query.trim().to_owned();
         let errors =
@@ -1083,9 +1085,9 @@ impl Browse {
             .on_scroll_wheel(wheel)
             // Rows scroll under the transparent header; the inset keeps the
             // first header clear of it at scroll top.
-            .pt(size::PAGE_TOP)
-            .pb(size::PAGE_INSET)
-            .px(size::PAGE_INSET)
+            .pt(m.page_top())
+            .pb(m.page_inset.y)
+            .px(m.page_inset.x)
             .flex()
             .flex_col()
             .gap(theme::layout::GRID_GAP)
@@ -1099,6 +1101,7 @@ impl Render for Browse {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync(window, cx);
         let p = *theme::palette(cx);
+        let m = theme::metrics(cx);
         let preferred = self
             .coordinator
             .read(cx)
@@ -1106,7 +1109,11 @@ impl Render for Browse {
             .as_ref()
             .map(|s| s.poster_size.preferred_width())
             .unwrap_or(172.);
-        let (cols, width) = columns(f32::from(window.viewport_size().width), preferred);
+        let (cols, width) = columns(
+            f32::from(window.viewport_size().width),
+            preferred,
+            m.page_inset.x,
+        );
         if cols != self.cols {
             let anchor = self.scroll.0.borrow().base_handle.logical_scroll_top().0 * self.cols;
             self.cols = cols;
@@ -1141,7 +1148,7 @@ impl Render for Browse {
         };
         let filtered = library && self.library.is_filtered(&query);
         let mut is_list = !(count == 0 && !busy);
-        let top_inset = size::PAGE_TOP;
+        let top_inset = m.page_top();
         let content = if let Some((content, list)) = search {
             is_list = list;
             content
@@ -1374,8 +1381,8 @@ impl Render for Browse {
             // Rows scroll under the transparent header; the inset keeps the
             // first row clear of it at scroll top.
             .pt(top_inset)
-            .pb(size::PAGE_INSET)
-            .px(size::PAGE_INSET)
+            .pb(m.page_inset.y)
+            .px(m.page_inset.x)
             .size_full()
             .into_any_element()
         };
@@ -1386,9 +1393,9 @@ impl Render for Browse {
         } else {
             div()
                 .size_full()
-                .px(size::PAGE_INSET)
-                .pb(size::PAGE_INSET)
-                .pt(size::PAGE_TOP)
+                .px(m.page_inset.x)
+                .pb(m.page_inset.y)
+                .pt(m.page_top())
                 .child(content)
                 .into_any_element()
         };
@@ -1469,10 +1476,11 @@ mod tests {
     use super::*;
     #[::core::prelude::v1::test]
     fn grid_fills_width() {
-        let (n, w) = columns(1280., 172.);
+        let inset = theme::Metrics::pointer().page_inset.x;
+        let (n, w) = columns(1280., 172., inset);
         assert_eq!(n, 6);
         assert!((n as f32 * w + (n - 1) as f32 * 12. + 40. - 1280.).abs() < 0.01);
-        assert_eq!(columns(100., 172.).0, 2);
+        assert_eq!(columns(100., 172., inset).0, 2);
     }
     #[::core::prelude::v1::test]
     fn brand_wash_is_faint_and_dimmer_in_light() {

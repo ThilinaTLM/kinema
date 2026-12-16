@@ -89,7 +89,7 @@ use crate::{
     ui::primitives::icon::{Icon, IconName},
     ui::primitives::menu::{Menu, MenuItem},
     ui::theme::typography::{self, TextSize, TypeExt, Weight},
-    ui::theme::{Palette, radius, size, space as s},
+    ui::theme::{Palette, metrics, radius, size, space as s},
 };
 use controls::{
     PointerHide, PointerScene, Scrub, VOLUME_STEP, chapter_index, chapter_label, chapter_ticks,

@@ -69,7 +69,7 @@ accessible names.
   or focus lifts the card and reveals the title, facts, genres and two lines of
   synopsis over a scrim. The artwork never zooms.
 - Poster width is S/M/L = 140/172/212. The gap is `GRID_GAP`, the inset is
-  `PAGE_INSET` and the aspect is 2:3. Columns are
+  the horizontal `Metrics::page_inset` and the aspect is 2:3. Columns are
   `max(2, floor((W+g)/(P+g)))`.
 - The grid is **virtualized by row** with 2 rows of overscan. Stable media keys
   own focus and selection, so a resize keeps the anchor title.

@@ -51,7 +51,7 @@ a token. Test code (`#[cfg(test)]` modules, `*tests.rs`, `fixtures.rs`) is exemp
 
 ```mermaid
 flowchart TD
-  T["ui/theme<br/>tokens: color, type, space, size, radius,<br/>elevation, opacity, layout, motion values"] --> M["ui/motion<br/>presets, AnimateExt, Presence, Tween, springs"]
+  T["ui/theme<br/>tokens: color, type, space, size, metrics, radius,<br/>elevation, opacity, layout, motion values"] --> M["ui/motion<br/>presets, AnimateExt, Presence, Tween, springs"]
   T --> P
   M --> P["ui/primitives<br/>generic, accessible, animated"]
   P --> B["ui/blocks<br/>media/app compositions"]
@@ -185,21 +185,62 @@ size, line height and family, and **resets the weight to Regular**, so call
 - Use uppercase only for `SERIES` and quality chips.
 - Never shrink text to fit. Wrap it, truncate it with a tooltip, or scroll.
 
-### Space, size, radius
+### Space and size
 
 - `theme::space`: `NONE`, `S2`, `S4`, `S6`, `S8`, `S12`, `S16`, `S20`, `S24`,
   `S32`, `S48`. The number is the px value. Use only this scale for padding and
   gaps.
-- `theme::size`: component dimensions.
+- `theme::size`: dimensions that do not depend on density.
 
 | Group | Constants |
 | --- | --- |
-| Controls | `CONTROL_SM` 28, `CONTROL` 32, `TOOLBAR_CONTROL` 32 |
-| Icons | `ICON` 16, `ICON_SM` 14, `ICON_TARGET` 28 |
-| Rows, chips | `ROW` 32, `ROW_TALL` 56, `CHIP` 20 |
-| Lines | `HAIRLINE` 1, `FOCUS_RING` 2, `SUBPIXEL` 0.5 |
-| Page | `PAGE_INSET` 20, `TOOLBAR_TOP` (= `PAGE_INSET`), `TOOLBAR_HEIGHT` 52, `PAGE_TOP` 72 |
+| Lines | `HAIRLINE` 1, `SUBPIXEL` 0.5 |
 | Panels | `SHEET_WIDTH` 560, `POPOVER_WIDTH` 380, `ACTION_COLUMN` 400 |
+
+- `theme::metrics`: everything that sizes interactive or page chrome (see
+  below).
+
+### Metrics and density: `theme::metrics`
+
+`Density` (`Pointer`, `Touch`, `Tv`) is how the user points. It is chosen at
+runtime, never by compile target, and selects one `Metrics` value. Read it with
+`theme::metrics(cx)` (a `Copy`; never cache it across renders) and change it
+with `theme::set_density(density, cx)`, which refreshes every window. The
+shipped app always uses `Pointer`; the design lab takes `--density`.
+
+**Sizes of controls, rows, chips, icons, targets, the focus ring and the page
+and header insets come from `Metrics` only.** Pure helpers take the value as a
+parameter (`browse::columns`, `detail::page_inset`); builders whose size the
+caller may override store `Option<Pixels>` and resolve `None` at render
+(`Icon::size`, `Carousel::inset`, `Toolbar::inset`, `MediaHero::frame`).
+
+| Metric | Pointer | Touch | TV | Use |
+| --- | --- | --- | --- | --- |
+| `control(ControlSize::Sm)` | 28 | 48 | 48 | Inline and form controls |
+| `control(ControlSize::Md)`, `toolbar_control()` | 32 | 48 | 56 | Prominent and header controls |
+| `row` / `row_tall` | 32 / 56 | 48 / 72 | 56 / 80 | Menu and list rows; two-line rows |
+| `chip` | 20 | 24 | 24 | Chips and badges (not targets) |
+| `icon` / `icon_sm` | 16 / 14 | 20 / 16 | 24 / 20 | Glyphs |
+| `icon_target` | 28 | 48 | 48 | Icon-only buttons and cells |
+| `min_target` | 24 | 48 | 48 | Smallest hit target |
+| `page_inset` (x / y) | 20 / 20 | 20 / 20 | 48 / 27 | Page sides / top and bottom; TV is the overscan-safe area |
+| `toolbar_top()` = inset y; `toolbar_height()` = top + control Md; `page_top()` = height + inset y | 20, 52, 72 | 20, 68, 88 | 27, 83, 110 | Floating header |
+| `focus_ring` | 2 | 2 | 3 | Ring width |
+| `type_step` | 0 | 0 | 1 | `TextSize` steps added on TV |
+
+- `ControlSize` is the height step of sizable controls (`Sm`, `Md`). Add a
+  variant only when a component needs one.
+- Touch `Sm` equals `Md` until hit areas can exceed the visual control.
+- Rings drawn outside a host (`Button`, `Segmented`, `Switch`, `TextInput`) sit
+  `space::S2 + focus_ring` out, so they stay layout-neutral at every density.
+- **The type step is not applied yet.** `TypeExt::text` has no context;
+  `Metrics::text(TextSize)` (`TextSize::stepped`) resolves it and will be used
+  when TV layouts ship.
+- Size classes (window width and height) are a separate axis and own page
+  margins and structure; density owns targets.
+- `Metrics::pointer()` is pinned by a test to the values above.
+
+### Radius
 
 - `theme::radius`: the base `RADIUS` is 8.
 
@@ -254,9 +295,9 @@ are not allowed. Write derived values as arithmetic of other tokens, for example
 | `layout::breakpoints` | `COMPACT` 900, `INSPECTOR` 1040, `WIDE` 1100 |
 | `layout::detail` | Page max width, hero, facts, episodes, seasons, similar, cast, Streams and stream-row metrics |
 | `layout::browse` | Search widths, scrim ramp, compact breakpoint |
-| `layout::settings`, `layout::transfers` | Window and popover sizes |
+| `layout::settings`, `layout::transfers` | Window and popover sizes; Settings form control and list widths |
 | `layout::player` | Window, dock, top bar, timeline, volume, help and diagnostics metrics |
-| `layout::controls` | Primitive metrics that are not component sizes (choice tile, carousel slop, scrollbar, menu min width, indicator, toast width, accent, visible and log limits, count badge, notification list height) |
+| `layout::controls` | Primitive metrics that are not component sizes (choice tile, carousel slop, scrollbar, menu min width, indicator, toast width, accent, visible and log limits, count badge, switch track, notification list height) |
 
 ### Motion values: `theme::motion`
 
@@ -357,7 +398,7 @@ preset to the test's `ALL` list.**
 
 | Component | Variants |
 | --- | --- |
-| `Button` | `Primary`, `Secondary`, `Ghost`, `Outline`, `Destructive`; sizes `Sm` (28), `Md` (32), `Icon`; `.square(true)` gives the icon form; `.selected(bool)` gives the toggled state (`selection`); busy keeps its width and label and blocks repeats |
+| `Button` | `Primary`, `Secondary`, `Ghost`, `Outline`, `Destructive`; sizes `Sm`, `Md` (`ControlSize` heights), `Icon`; `.square(true)` gives the icon form; `.selected(bool)` gives the toggled state (`selection`); busy keeps its width and label and blocks repeats |
 | `Badge` | `Neutral`, `Primary`, `Success`, `Warning`, `Destructive`, `OnArt`; `.strong(true)` gives the info look |
 | `Alert` | `Info`, `Success`, `Warning`, `Error`, `Empty`; each tone is paired with a distinct icon; at most one action. Inline only, for content that belongs on the page (confirmations, workflow phases) |
 | `Toast` | `AlertTone` tones on a `popover` card (radius `XL`, `lg` elevation, like the header panels): the tone icon on a `BADGE_WASH` circle, a semibold label, a muted description clamped to three lines, at most one action under the text, and a close button. The notification panel reuses the same tone mark. `ToastHost` (one per window) takes derived `ToastSpec`s, enters with `POPUP_IN`, leaves with `POPUP_OUT`, and keeps the session's activity log (`log`, `unread_count`, `open_log`). The header `NotificationBell` block shows the unread badge. Product rules are in [UI › Toasts](ui.md#toasts) |
@@ -410,7 +451,8 @@ This checklist is not a screen-reader certification.
 2. For a color, add the `Palette` field, set it in `dark()` and `light()`, add it
    to the hex-pinning tests, and add contrast assertions if it carries text.
 3. Update this page. If the token is visual, add it to the `tokens` scene in the
-   [design lab](development.md#ui-probe-and-design-lab).
+   [design lab](development.md#ui-probe-and-design-lab); a metric goes into
+   every `Metrics` constructor and the `density` scene.
 
 **Adding a motion preset**
 

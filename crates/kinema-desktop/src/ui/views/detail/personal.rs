@@ -376,6 +376,7 @@ impl Detail {
                     .pt(s::S12)
                     .children(confirm)
                     .children(direct),
+                super::gutter(cx),
             )
             .into_any_element(),
         )

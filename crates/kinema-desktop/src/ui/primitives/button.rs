@@ -24,7 +24,7 @@ use crate::{
     ui::primitives::IconName,
     ui::theme::motion::timing,
     ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{Palette, opacity, palette, radius, size, space},
+    ui::theme::{ControlSize, Palette, metrics, opacity, palette, radius, size, space},
 };
 
 pub type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -46,20 +46,21 @@ pub enum ButtonVariant {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonSize {
-    /// 28 px tall (was `Compact`).
+    /// [`ControlSize::Sm`] tall (28 px at pointer density).
     #[default]
     Sm,
-    /// 32 px tall (was `Large`).
+    /// [`ControlSize::Md`] tall (32 px at pointer density).
     Md,
-    /// 28 × 28 px square, glyph only; the name comes from tooltip/name.
+    /// `Sm` tall and `Metrics::icon_target` wide, glyph only; the name comes
+    /// from tooltip/name.
     Icon,
 }
 
 impl ButtonSize {
-    const fn height(self) -> Pixels {
+    const fn control(self) -> ControlSize {
         match self {
-            Self::Sm | Self::Icon => size::CONTROL_SM,
-            Self::Md => size::CONTROL,
+            Self::Sm | Self::Icon => ControlSize::Sm,
+            Self::Md => ControlSize::Md,
         }
     }
 }
@@ -154,8 +155,8 @@ impl Button {
         self.size = size;
         self
     }
-    /// Glyph-only 28 px wide box at the chosen height; the label becomes the
-    /// accessible name and default tooltip.
+    /// Glyph-only box `Metrics::icon_target` wide at the chosen height; the
+    /// label becomes the accessible name and default tooltip.
     pub fn square(mut self, square: bool) -> Self {
         self.square = square;
         self
@@ -313,6 +314,7 @@ fn busy_bar(ink: Hsla, cx: &App) -> AnyElement {
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = surface_palette(self.over_art, *palette(cx));
+        let m = metrics(cx);
         let blocked = self.is_blocked();
         let square = self.is_square();
         let selected = self.selected && !self.disabled;
@@ -390,7 +392,7 @@ impl RenderOnce for Button {
             } else {
                 space::S6
             })
-            .h(self.size.height())
+            .h(m.control(self.size.control()))
             .px(space::S12)
             .rounded(radius::MD)
             .border(size::HAIRLINE)
@@ -400,10 +402,10 @@ impl RenderOnce for Button {
             .text(TextSize::Base)
             .weight(Weight::Semibold)
             .when(square && self.badge.is_none(), |el| {
-                el.w(size::ICON_TARGET).px(space::NONE)
+                el.w(m.icon_target).px(space::NONE)
             })
             .when(square && self.badge.is_some(), |el| {
-                el.min_w(size::ICON_TARGET).px(space::S6).gap(space::S4)
+                el.min_w(m.icon_target).px(space::S6).gap(space::S4)
             })
             .when(!blocked, |el| {
                 el.group_active("button", move |s| s.bg(pressed))
@@ -441,18 +443,18 @@ impl RenderOnce for Button {
             state_fill(button, "button-feedback", target, rest, hover, FEEDBACK, cx)
         };
         // Transparent, out-of-flow ring geometry avoids layout shifts on focus.
-        // 2 px ring, 2 px gap, offset outwards by 4 px on each side.
+        // Ring, then a 2 px gap, offset outwards by ring + gap on each side.
         div()
             .id(self.id)
             .group("button")
             .relative()
             .flex_none()
-            .border(size::FOCUS_RING)
+            .border(m.focus_ring)
             .border_color(transparent_black())
             .p(space::S2)
-            .m(-space::S4)
+            .m(-(m.focus_ring + space::S2))
             // Ring follows the host radius: face radius + gap + ring width.
-            .rounded(radius::MD + space::S4)
+            .rounded(radius::MD + space::S2 + m.focus_ring)
             .role(Role::Button)
             .aria_label(name)
             .when_some(toggled, |el, toggled| el.aria_toggled(toggled))

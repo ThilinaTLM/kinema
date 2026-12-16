@@ -436,7 +436,8 @@ fn one_filters_chip_per_scope_collapses_to_icon_at_960(cx: &mut TestAppContext) 
                 .expect("each scope shows exactly one Filters control");
             // Single 48px toolbar row, fully inside the window.
             assert!(
-                bounds.top() >= Pixels::ZERO && bounds.bottom() <= size::TOOLBAR_HEIGHT,
+                bounds.top() >= Pixels::ZERO
+                    && bounds.bottom() <= crate::ui::theme::Metrics::pointer().toolbar_height(),
                 "{bounds:?}"
             );
             assert!(bounds.right() <= px(width), "{bounds:?}");
@@ -472,10 +473,16 @@ fn header_tools_and_global_group_fit_inside_the_row(cx: &mut TestAppContext) {
         let filters = visual.debug_bounds("discover-filters").unwrap();
         let global = visual.debug_bounds("toolbar-global").unwrap();
         // Transfers, divider, Settings and overflow: three icon targets at least.
-        assert!(global.size.width >= size::ICON_TARGET * 3., "{global:?}");
+        assert!(
+            global.size.width >= crate::ui::theme::Metrics::pointer().icon_target * 3.,
+            "{global:?}"
+        );
         assert!(filters.right() <= global.left(), "{filters:?} {global:?}");
         assert!(global.right() <= px(width) - s::S20 + px(0.5), "{global:?}");
-        assert!(global.bottom() <= size::TOOLBAR_HEIGHT, "{global:?}");
+        assert!(
+            global.bottom() <= crate::ui::theme::Metrics::pointer().toolbar_height(),
+            "{global:?}"
+        );
     }
 }
 

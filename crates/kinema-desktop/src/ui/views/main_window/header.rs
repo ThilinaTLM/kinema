@@ -6,8 +6,9 @@ use super::*;
 pub(super) fn scroll_scrim(
     scrolled: Rc<dyn Fn(&App) -> Pixels>,
     canvas_color: Hsla,
+    toolbar_height: Pixels,
 ) -> impl IntoElement {
-    let height = size::TOOLBAR_HEIGHT + s::S24;
+    let height = toolbar_height + s::S24;
     canvas(
         |_, _, _| (),
         move |bounds, _, window, cx| {
@@ -59,6 +60,7 @@ impl MainWindow {
         let next = other_scope(scope);
         let hint: SharedString = format!("Switch to {}", scope_face(next).1).into();
         let p = *theme::palette(cx);
+        let ring = theme::metrics(cx).focus_ring;
         div()
             .id("scope-toggle")
             .debug_selector(|| "scope-toggle".into())
@@ -68,7 +70,7 @@ impl MainWindow {
             .aria_label(SharedString::from(format!("{label}. {hint}")))
             .focusable()
             .tab_stop(true)
-            .focus_visible(move |s| s.border(size::FOCUS_RING).border_color(p.ring))
+            .focus_visible(move |s| s.border(ring).border_color(p.ring))
             .tooltip(crate::ui::primitives::tooltip::tooltip(hint))
             .on_click(cx.listener(move |this, _, window, cx| this.switch_scope(next, window, cx)))
             .child(
@@ -205,6 +207,7 @@ impl MainWindow {
     /// Open local file and Refresh, the Transfers status, then Settings and the
     /// app menu: same capsule, same place, every view.
     pub(super) fn global_group(&self, window: &Window, cx: &mut Context<Self>) -> ToolbarGroup {
+        let m = theme::metrics(cx);
         let coordinator = self.coordinator.read(cx);
         let summary = coordinator.transfer_summary();
         let speed = coordinator.transfer_bytes_per_second();
@@ -241,7 +244,7 @@ impl MainWindow {
                         let handle = self.transfers_popover.clone();
                         move |popover| *handle.borrow_mut() = Some(popover)
                     })
-                    .trigger(icon_cell(transfer_trigger))
+                    .trigger(icon_cell(transfer_trigger, &m))
                     .content(self.transfers.clone()),
             )
             .divider()

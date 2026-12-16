@@ -4,7 +4,7 @@
 
 use gpui::{App, Hsla, IntoElement, Pixels, RenderOnce, Styled, Window, svg};
 
-use crate::ui::theme::size;
+use crate::ui::theme;
 
 /// Every icon used by v3 screens. Add a variant only together with its SVG.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -194,7 +194,8 @@ impl IconName {
 #[derive(IntoElement)]
 pub struct Icon {
     name: IconName,
-    size: Pixels,
+    /// `None` is the density's `Metrics::icon`.
+    size: Option<Pixels>,
     color: Option<Hsla>,
 }
 
@@ -202,13 +203,13 @@ impl Icon {
     pub fn new(name: IconName) -> Self {
         Self {
             name,
-            size: size::ICON,
+            size: None,
             color: None,
         }
     }
 
     pub fn size(mut self, size: Pixels) -> Self {
-        self.size = size;
+        self.size = Some(size);
         self
     }
 
@@ -222,10 +223,11 @@ impl RenderOnce for Icon {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let color = self
             .color
-            .unwrap_or_else(|| crate::ui::theme::palette(cx).muted_foreground);
+            .unwrap_or_else(|| theme::palette(cx).muted_foreground);
+        let size = self.size.unwrap_or_else(|| theme::metrics(cx).icon);
         svg()
             .path(self.name.path())
-            .size(self.size)
+            .size(size)
             .flex_none()
             .text_color(color)
     }

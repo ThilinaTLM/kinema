@@ -20,7 +20,8 @@ use crate::{
 };
 use kinema_core::sources::{DebridKind, InfoHash, parse_release_tags};
 
-pub(super) fn stream_skeleton() -> AnyElement {
+/// Placeholder rows `row_height` tall (the density's `Metrics::row_tall`).
+pub(super) fn stream_skeleton(row_height: Pixels) -> AnyElement {
     div()
         .w_full()
         .flex()
@@ -29,7 +30,7 @@ pub(super) fn stream_skeleton() -> AnyElement {
         .children((0..geometry::STREAM_SKELETON_ROWS).map(|_| {
             div()
                 .w_full()
-                .h(size::ROW_TALL)
+                .h(row_height)
                 .px(s::S12)
                 .flex()
                 .items_center()
@@ -374,6 +375,7 @@ impl Detail {
     /// Ready-state footer: service, primary Play/Resume, quiet restart.
     fn ready_actions(&self, i: usize, cx: &mut Context<Self>) -> Div {
         let p = *theme::palette(cx);
+        let m = theme::metrics(cx);
         let episode = self.episode.as_ref().map(|e| (e.season, e.number));
         let saved = self.visible_progress(episode, cx);
         let resume = self.resume_offered(episode, cx);
@@ -383,7 +385,7 @@ impl Detail {
             .flex_col()
             .gap(s::S8)
             .child(button_slot(
-                size::CONTROL + s::S4,
+                m.control(theme::ControlSize::Md) + s::S4,
                 Button::new(
                     "streams-drawer-play",
                     match resume {
@@ -400,7 +402,7 @@ impl Detail {
             ));
         if resume.is_some() {
             actions = actions.child(button_slot(
-                size::CONTROL_SM,
+                m.control(theme::ControlSize::Sm),
                 Button::new("streams-drawer-restart", "Play from beginning")
                     .variant(ButtonVariant::Ghost)
                     .on_click(
@@ -510,6 +512,7 @@ impl Detail {
         cx: &mut Context<Self>,
     ) -> Div {
         let p = *theme::palette(cx);
+        let m = theme::metrics(cx);
         let tags = parse_release_tags(&candidate.name);
         let badges = stream_badges(candidate);
         let section = |title: &'static str| {
@@ -604,7 +607,7 @@ impl Detail {
                 };
                 accounts = accounts.child(
                     div()
-                        .h(size::CONTROL_SM)
+                        .h(m.control(theme::ControlSize::Sm))
                         .flex()
                         .items_center()
                         .justify_between()
@@ -630,26 +633,30 @@ impl Detail {
         if let Some(file) = &candidate.torrent.filename {
             let open = self.stream_page.file_detail_open;
             let mut files = div().flex().flex_col().gap(s::S6).child(
-                div().h(size::CONTROL_SM).flex_none().flex().child(
-                    Button::new(
-                        "streams-drawer-file",
-                        if open {
-                            "Hide file name"
+                div()
+                    .h(m.control(theme::ControlSize::Sm))
+                    .flex_none()
+                    .flex()
+                    .child(
+                        Button::new(
+                            "streams-drawer-file",
+                            if open {
+                                "Hide file name"
+                            } else {
+                                "Show file name"
+                            },
+                        )
+                        .variant(ButtonVariant::Ghost)
+                        .icon(if open {
+                            IconName::ChevronUp
                         } else {
-                            "Show file name"
-                        },
-                    )
-                    .variant(ButtonVariant::Ghost)
-                    .icon(if open {
-                        IconName::ChevronUp
-                    } else {
-                        IconName::ChevronDown
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.stream_page.file_detail_open = !this.stream_page.file_detail_open;
-                        cx.notify();
-                    })),
-                ),
+                            IconName::ChevronDown
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.stream_page.file_detail_open = !this.stream_page.file_detail_open;
+                            cx.notify();
+                        })),
+                    ),
             );
             if open {
                 files = files.child(

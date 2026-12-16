@@ -701,8 +701,9 @@ impl PlayerWindow {
         let sheet = self.search.as_ref()?;
         let model = &sheet.model;
         let busy = model.adding.is_some();
+        let row_tall = metrics(cx).row_tall;
         let list_max = (window.viewport_size().height - player::SEARCH_SHEET_RESERVE)
-            .max(size::ROW_TALL * 2.)
+            .max(row_tall * 2.)
             .min(player::SEARCH_LIST_MAX);
         let mut out = Sheet::new("subtitle-search", "Search subtitles").on_dismiss({
             let weak = weak.clone();
@@ -824,7 +825,7 @@ impl PlayerWindow {
                     }
                     list = list.child(row);
                 }
-                let height = (size::ROW_TALL * results.len() as f32).min(list_max);
+                let height = (row_tall * results.len() as f32).min(list_max);
                 div()
                     .h(height)
                     .child(

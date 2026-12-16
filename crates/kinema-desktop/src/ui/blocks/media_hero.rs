@@ -21,7 +21,7 @@ use crate::{
     ui::motion::{self, AnimateExt, transition::CROSSFADE},
     ui::primitives::{Badge, SkeletonText},
     ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{Mode, elevation, palette, radius, size, space, theme},
+    ui::theme::{Mode, elevation, metrics, palette, radius, size, space, theme},
 };
 
 /// Poster height / width (2:3).
@@ -72,7 +72,8 @@ pub struct MediaHero {
     veil: f32,
     side_scrim: f32,
     overview_loading: bool,
-    gutter: Pixels,
+    /// `None` is the density's horizontal page inset.
+    gutter: Option<Pixels>,
     top_inset: Pixels,
     max_width: Option<Pixels>,
     poster_width: Pixels,
@@ -101,7 +102,7 @@ impl MediaHero {
             veil: opacity::HERO_VEIL,
             side_scrim: opacity::HERO_SIDE_SCRIM,
             overview_loading: false,
-            gutter: size::PAGE_INSET,
+            gutter: None,
             top_inset: Pixels::ZERO,
             max_width: None,
             poster_width: HERO_POSTER_WIDTH,
@@ -192,7 +193,7 @@ impl MediaHero {
     /// Align the content with a page frame: side gutter and a maximum content
     /// width (the backdrop itself stays full-bleed).
     pub fn frame(mut self, gutter: Pixels, max_width: Pixels) -> Self {
-        self.gutter = gutter;
+        self.gutter = Some(gutter);
         self.max_width = Some(max_width);
         self
     }
@@ -236,6 +237,7 @@ impl MediaHero {
 impl RenderOnce for MediaHero {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
+        let page_inset = metrics(cx).page_inset;
         let fade = motion::duration(CROSSFADE, cx);
 
         // Remember the previous image so a change crossfades image-to-image.
@@ -364,8 +366,8 @@ impl RenderOnce for MediaHero {
                         .w_full()
                         .when_some(self.max_width, |el, w| el.max_w(w))
                         .flex()
-                        .px(self.gutter)
-                        .pt(size::PAGE_INSET + self.top_inset)
+                        .px(self.gutter.unwrap_or(page_inset.x))
+                        .pt(page_inset.y + self.top_inset)
                         .pb(space::S24)
                         .child(
                             div()

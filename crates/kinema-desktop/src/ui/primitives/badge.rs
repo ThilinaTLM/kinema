@@ -16,7 +16,7 @@ use crate::{
     ui::primitives::Icon,
     ui::primitives::IconName,
     ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{Palette, opacity, palette, radius, size, space},
+    ui::theme::{Palette, metrics, opacity, palette, radius, space},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -150,7 +150,7 @@ impl RenderOnce for Badge {
             }
         };
         div()
-            .h(size::CHIP)
+            .h(metrics(cx).chip)
             .flex_none()
             .flex()
             .items_center()

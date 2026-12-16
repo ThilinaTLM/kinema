@@ -138,7 +138,8 @@ These steps run in dependency order. Each one is small, keeps desktop
 pixel-identical (checked with `diff` of lab screenshots), and ships on its
 own.
 
-1. **`Metrics` and `Density` in `ui/theme`.**
+1. **`Metrics` and `Density` in `ui/theme`.** Shipped; the rules are in
+   [design system › Metrics and density](../architecture/design-system.md#metrics-and-density-thememetrics).
    - A global next to `Theme`, read with `theme::metrics(cx)`.
    - It holds `control(ControlSize)`, `row`, `row_tall`, `chip`,
      `icon_target`, `min_target`, `page_inset`, `toolbar_height` and

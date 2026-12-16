@@ -465,7 +465,7 @@ impl SettingsWindow {
             .flex()
             .flex_col()
             .gap(s::S4)
-            .w(size::CONTROL_SM * 14.)
+            .w(theme::layout::settings::LIST_WIDTH)
             .child(
                 div()
                     .text(TextSize::Sm)
@@ -491,7 +491,7 @@ impl SettingsWindow {
                     .gap(s::S8)
                     .px(s::S12)
                     .py(s::S4)
-                    .min_h(size::CONTROL_SM * 1.5)
+                    .min_h(theme::metrics(cx).control(theme::ControlSize::Sm) * 1.5)
                     .bg(p.card)
                     .border(size::HAIRLINE)
                     .border_color(p.border)
@@ -700,11 +700,15 @@ impl SettingsWindow {
                 .when(account == Account::OpenSubtitlesLogin, |el| {
                     el.child(
                         div()
-                            .w(size::CONTROL_SM * 10.)
+                            .w(theme::layout::settings::CONTROL_WIDTH)
                             .child(self.secret_user.clone()),
                     )
                 })
-                .child(div().w(size::CONTROL_SM * 10.).child(self.secret.clone()))
+                .child(
+                    div()
+                        .w(theme::layout::settings::CONTROL_WIDTH)
+                        .child(self.secret.clone()),
+                )
                 .child(
                     div()
                         .flex()

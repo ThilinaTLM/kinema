@@ -14,7 +14,7 @@
 //!   optional count and chevron — that collapses to icon-only when narrow.
 //! - [`NotificationBell`]: the bell trigger face with an unread-count badge.
 //!
-//! Every control is [`size::TOOLBAR_CONTROL`] tall with [`radius::LG`] corners.
+//! Every control is [`Metrics::toolbar_control`] tall with [`radius::LG`] corners.
 use crate::ui::theme::layout::{
     browse::{SEARCH_MIN_WIDTH, SEARCH_WIDTH},
     controls,
@@ -23,14 +23,14 @@ use crate::{
     ui::primitives::Icon,
     ui::primitives::IconName,
     ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{Palette, palette, radius, size, space},
+    ui::theme::{Metrics, Palette, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 
 /// Apply the header material and geometry to a control surface.
-pub fn glass_surface<E: Styled>(el: E, p: &Palette) -> E {
+pub fn glass_surface<E: Styled>(el: E, p: &Palette, m: &Metrics) -> E {
     let (fill, _, edge) = p.glass();
-    el.h(size::TOOLBAR_CONTROL)
+    el.h(m.toolbar_control())
         .rounded(radius::LG)
         .bg(fill)
         .border(size::HAIRLINE)
@@ -44,7 +44,8 @@ pub struct Toolbar {
     leading: Vec<AnyElement>,
     center: Option<AnyElement>,
     trailing: Vec<AnyElement>,
-    inset: Pixels,
+    /// `None` is the density's horizontal page inset.
+    inset: Option<Pixels>,
     center_width: Pixels,
     center_min_width: Pixels,
 }
@@ -59,14 +60,14 @@ impl Toolbar {
             leading: Vec::new(),
             center: None,
             trailing: Vec::new(),
-            inset: size::PAGE_INSET,
+            inset: None,
             center_width: SEARCH_WIDTH,
             center_min_width: SEARCH_MIN_WIDTH,
         }
     }
     /// Horizontal inset so the row lines up with the page content beneath.
     pub fn inset(mut self, inset: Pixels) -> Self {
-        self.inset = inset;
+        self.inset = Some(inset);
         self
     }
     pub fn leading(mut self, child: impl IntoElement) -> Self {
@@ -89,7 +90,8 @@ impl Toolbar {
     }
 }
 impl RenderOnce for Toolbar {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let m = metrics(cx);
         let side = || {
             div()
                 .flex_1()
@@ -105,15 +107,15 @@ impl RenderOnce for Toolbar {
             .top_0()
             .left_0()
             .right_0()
-            .h(size::TOOLBAR_HEIGHT)
-            .pt(size::TOOLBAR_TOP)
+            .h(m.toolbar_height())
+            .pt(m.toolbar_top())
             // The row floats over scrolling content: it must own clicks and
             // hover across its full height, but let the wheel scroll the page.
             .block_mouse_except_scroll()
             .flex()
             .items_center()
             .gap(space::S12)
-            .px(self.inset)
+            .px(self.inset.unwrap_or(m.page_inset.x))
             .child(side().children(self.leading))
             .when_some(self.center, |el, center| {
                 el.child(
@@ -171,7 +173,8 @@ impl ParentElement for ToolbarGroup {
 impl RenderOnce for ToolbarGroup {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
-        glass_surface(div(), &p)
+        let m = metrics(cx);
+        glass_surface(div(), &p, &m)
             .when_some(self.selector, |el, selector| {
                 el.debug_selector(move || selector.into())
             })
@@ -181,18 +184,18 @@ impl RenderOnce for ToolbarGroup {
             .gap(space::S2)
             .px(space::S2)
             .children(self.children.into_iter().map(|item| match item {
-                GroupItem::Control(child) => icon_cell(child).into_any_element(),
+                GroupItem::Control(child) => icon_cell(child, &m).into_any_element(),
                 GroupItem::Divider => ToolbarDivider.into_any_element(),
             }))
     }
 }
 
 /// Equal, centered icon-target cell.
-pub fn icon_cell(child: impl IntoElement) -> Div {
+pub fn icon_cell(child: impl IntoElement, m: &Metrics) -> Div {
     div()
         .flex_none()
-        .min_w(size::ICON_TARGET)
-        .h(size::ICON_TARGET)
+        .min_w(m.icon_target)
+        .h(m.icon_target)
         .flex()
         .items_center()
         .justify_center()
@@ -260,15 +263,14 @@ impl RenderOnce for ToolbarChip {
         let (_, hover, _) = p.glass();
         let active = self.count > 0;
         let ink = if active { p.primary_text } else { p.foreground };
-        glass_surface(div(), &p)
+        let m = metrics(cx);
+        glass_surface(div(), &p, &m)
             .flex_none()
             .flex()
             .items_center()
             .gap(space::S6)
             .when(self.compact, |el| {
-                el.min_w(size::TOOLBAR_CONTROL)
-                    .px(space::S6)
-                    .justify_center()
+                el.min_w(m.toolbar_control()).px(space::S6).justify_center()
             })
             .when(!self.compact, |el| {
                 el.pl(space::S8)
@@ -359,7 +361,7 @@ impl RenderOnce for NotificationBell {
         div()
             .id("notifications-bell")
             .relative()
-            .size(size::ICON_TARGET)
+            .size(metrics(cx).icon_target)
             .flex_none()
             .flex()
             .items_center()
@@ -489,7 +491,7 @@ impl RenderOnce for TransferStatus {
         let mut face = div()
             .id("transfers-status")
             .relative()
-            .h(size::ICON_TARGET)
+            .h(metrics(cx).icon_target)
             .flex_none()
             .flex()
             .items_center()

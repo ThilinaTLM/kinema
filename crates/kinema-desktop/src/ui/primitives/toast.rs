@@ -50,7 +50,7 @@ use crate::{
     ui::primitives::{Icon, IconName},
     ui::theme::layout::controls::{TOAST_LOG_LIMIT, TOAST_MAX_VISIBLE, TOAST_WIDTH},
     ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{elevation, opacity, palette, radius, size, space},
+    ui::theme::{elevation, metrics, opacity, palette, radius, size, space},
 };
 
 type Run = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -546,13 +546,13 @@ impl Toast {
 /// notification panel so a logged entry looks like its toast.
 pub fn tone_mark_for(tone: AlertTone, cx: &App) -> Div {
     let (icon, ink) = tone_style(tone, palette(cx));
-    tone_mark(icon, ink)
+    tone_mark(icon, ink, metrics(cx).icon_target)
 }
 
-fn tone_mark(icon: IconName, ink: Hsla) -> Div {
+fn tone_mark(icon: IconName, ink: Hsla, size: Pixels) -> Div {
     div()
         .flex_none()
-        .size(size::ICON_TARGET)
+        .size(size)
         .flex()
         .items_center()
         .justify_center()
@@ -602,7 +602,7 @@ impl RenderOnce for Toast {
             .border(size::HAIRLINE)
             .border_color(p.border)
             .shadow(elevation::lg(&p))
-            .child(tone_mark(icon, ink))
+            .child(tone_mark(icon, ink, metrics(cx).icon_target))
             .child(
                 div()
                     .flex()

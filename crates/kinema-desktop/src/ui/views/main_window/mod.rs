@@ -257,13 +257,14 @@ impl MainWindow {
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *theme::palette(cx);
+        let m = theme::metrics(cx);
         let scope = self.browse.read(cx).scope();
         self.sync_toasts(cx);
         let in_detail = matches!(self.route, Route::Detail(_));
         let inset = if in_detail {
-            super::detail::page_inset(window.viewport_size().width)
+            super::detail::page_inset(window.viewport_size().width, m.page_inset.x)
         } else {
-            size::PAGE_INSET
+            m.page_inset.x
         };
         let compact = window.viewport_size().width < theme::layout::browse::COMPACT_BELOW;
         let toolbar = if in_detail {
@@ -277,7 +278,7 @@ impl Render for MainWindow {
             Toolbar::new()
                 .inset(inset)
                 .leading({
-                    // Same glass chip face and 32 px height as the other header
+                    // Same glass chip face and height as the other header
                     // controls; the visible label is the destination, the
                     // accessible name and tooltip keep the plain Back wording.
                     let p = *theme::palette(cx);
@@ -290,7 +291,7 @@ impl Render for MainWindow {
                         .aria_label(SharedString::from(back_name))
                         .focusable()
                         .tab_stop(true)
-                        .focus_visible(move |s| s.border(size::FOCUS_RING).border_color(p.ring))
+                        .focus_visible(move |s| s.border(m.focus_ring).border_color(p.ring))
                         .tooltip(crate::ui::primitives::tooltip::tooltip(back_name))
                         .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
                         .child(ToolbarChip::new(IconName::ArrowLeft, back_label).chevron(false))
@@ -401,7 +402,7 @@ impl Render for MainWindow {
             .text_color(p.foreground)
             .text(TextSize::Base)
             .child(div().flex_1().min_h_0().child(body))
-            .child(scroll_scrim(scrolled, p.background))
+            .child(scroll_scrim(scrolled, p.background, m.toolbar_height()))
             .child(toolbar)
             .child({
                 // One toast region per window: top-right, just below the header
@@ -409,7 +410,7 @@ impl Render for MainWindow {
                 let right = inset;
                 div()
                     .absolute()
-                    .top(size::PAGE_TOP + s::S8)
+                    .top(m.page_top() + s::S8)
                     .right(right)
                     .child(self.toasts.clone())
             })
@@ -420,7 +421,7 @@ impl Render for MainWindow {
                             .anchor(Anchor::TopRight)
                             .position(point(
                                 window.viewport_size().width - inset,
-                                size::TOOLBAR_HEIGHT + s::S8,
+                                m.toolbar_height() + s::S8,
                             ))
                             .child(menu),
                     )

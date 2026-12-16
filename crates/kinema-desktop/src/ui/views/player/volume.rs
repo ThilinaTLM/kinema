@@ -28,6 +28,7 @@ impl PlayerWindow {
     }
     pub(super) fn volume_panel(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = Palette::cinema();
+        let ring = metrics(cx).focus_ring;
         let viewport = window.viewport_size().height;
         let rail = px(volume_rail_height(f32::from(viewport)));
         let dock = if self.dock_height > Pixels::default() {
@@ -71,7 +72,7 @@ impl PlayerWindow {
             } else {
                 CursorStyle::Arrow
             })
-            .focus_visible(|style| style.border(size::FOCUS_RING).border_color(p.ring))
+            .focus_visible(move |style| style.border(ring).border_color(p.ring))
             .child(
                 div()
                     .relative()
