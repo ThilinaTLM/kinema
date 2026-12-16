@@ -139,8 +139,9 @@ render API.
    handling and the shared playback code. That means two players to maintain.
 
 Option 1 reopens the settled direction "embedded playback uses the
-GPU-surface renderer only" **for Android only**. It has to be decided here
-explicitly, and it then belongs in [playback](../../architecture/playback.md).
+GPU-surface renderer only" **for Android only**. It was **decided on 2026-12-16**
+(D8): option 1, on Android only. When it ships, the rule moves into
+[playback](../../architecture/playback.md).
 HDR on Android is out of scope, as on desktop.
 
 ## libmpv and licensing

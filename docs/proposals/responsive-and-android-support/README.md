@@ -111,7 +111,7 @@ Each one is discussed on its page. The recommendations are summarized here.
 | D5 | D-pad navigation | **Spatial focus navigation** as a fallback below each view's own arrow handling | [input](input.md#d-pad-and-spatial-focus) |
 | D6 | Where the backend lives | A **first-party workspace crate** (`gpui-android`) with no Kinema knowledge. The app calls `Application::with_platform` on Android, so `gpui_platform` needs no patch | [android](android.md#backend-location) |
 | D7 | Activity model | **GameActivity** via `android-activity`, for IME support | [android](android.md#app-shell) |
-| D8 | Embedded playback on Android | **libmpv rendering into an Android `SurfaceView`** under a transparent GPUI surface, with `hwdec=mediacodec`. Android only: Linux, Windows and macOS keep the GPU-surface renderer unchanged. Awaiting confirmation | [android](android.md#embedded-playback) |
+| D8 | Embedded playback on Android | **Decided (2026-12-16):** libmpv renders into an Android `SurfaceView` under a transparent GPUI surface, with `hwdec=mediacodec`. Android only: Linux, Windows and macOS keep the GPU-surface renderer unchanged | [android](android.md#embedded-playback) |
 | D10 | `unsafe` in `gpui-android` | **Decided (2026-12-16):** allowed, with the same rules as `kinema-mpv` | [android](android.md#backend-location) |
 | D11 | Desktop main-window minimum | **Decided (2026-12-16):** lower it from 960×600 to about 360×480 | [responsive](responsive.md#desktop-window-minimum) |
 | D9 | Shipping libmpv | Android has no system libmpv, so the APK must bundle it. **Blocked on the licensing review** in [desktop releases](../desktop-releases.md) | [android](android.md#libmpv-and-licensing) |
