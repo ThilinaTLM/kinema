@@ -435,7 +435,8 @@ class Session:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         home = Path(tempfile.mkdtemp(prefix=f"kinema-uidriver-{name}-"))
         home.chmod(0o700)
-        env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TERM", "RUST_LOG", "RUST_BACKTRACE", "WGPU_VALIDATION")}
+        env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TERM", "RUST_LOG", "RUST_BACKTRACE", "WGPU_VALIDATION",
+                                                          "KINEMA_LAB_FRAMES")}
         env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / "config"), XDG_CACHE_HOME=str(home / "cache"),
                    XDG_DATA_HOME=str(home / "data"), XDG_RUNTIME_DIR=str(home), XDG_SESSION_TYPE="x11",
                    # Software Vulkan keeps Xvfb rendering independent of the host GPU when present.

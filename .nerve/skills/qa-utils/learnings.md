@@ -18,6 +18,21 @@ that no longer matches what you see.
   Later selectors for main-window elements then fail with `no element
   matches`. Run `window main`. (confirmed 2026-12-16)
 
+- **Measuring frame cost:** start with `KINEMA_LAB_FRAMES=1` in the
+  environment (the driver passes it through) and the lab prints
+  `lab-frames: N frames in 2.0 s, cpu median/p95/max` to stderr every two
+  seconds, in `/tmp/kinema-uidriver-<session>-*/app.log`. CPU is render to
+  paint of the `Lab` view only. Use 1024x640 so Xvfb does not cap the rate.
+  (confirmed 2026-12-17)
+
+## `components` (the Lamp gallery)
+
+- **The open menu is a pinned specimen** (`Menu::pinned`): it ignores Esc and
+  outside clicks and its rows report `hidden not-focusable` until scrolled
+  into view. Each section is a cached view of fixed height: a section that
+  outgrows its height overlaps the next one, so adjust the `*_HEIGHT`
+  constants in `design_lab/gallery.rs`. (confirmed 2026-12-17)
+
 ## Lab scenes without `-live` (`browse`, `detail`, `components`, …)
 
 - **The header's Settings button opens nothing** in these scenes; only its

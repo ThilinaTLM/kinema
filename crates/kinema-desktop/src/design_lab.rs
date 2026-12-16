@@ -1,11 +1,13 @@
 //! Offline v3 native design lab. No application services or legacy presentation.
 use crate::{app_state::Resource, ui, ui::views::settings};
+mod frame_probe;
+mod gallery;
 mod layout_scene;
 mod motion_scene;
 mod overlays_scene;
 mod tokens_scene;
 
-use std::{rc::Rc, sync::Arc};
+use std::sync::Arc;
 
 use gpui::{prelude::*, *};
 
@@ -16,7 +18,6 @@ use crate::{
     ui::blocks::ViewState,
     ui::blocks::poster_card::{CardOpened, MembershipRequested, PosterCard},
     ui::blocks::state_toggle::{StateToggle, ToggleKind, ToggleStatus},
-    ui::blocks::toolbar::NotificationBell,
     ui::blocks::toolbar::{Toolbar, ToolbarChip, ToolbarGroup},
     ui::primitives::Badge,
     ui::primitives::BadgeTone,
@@ -26,11 +27,11 @@ use crate::{
     ui::primitives::Section,
     ui::primitives::Skeleton,
     ui::primitives::SkeletonText,
-    ui::primitives::alert::{Alert, AlertTone},
+    ui::primitives::alert::AlertTone,
     ui::primitives::button::{Button, ButtonSize, ButtonVariant},
     ui::primitives::choice_card::ChoiceTile,
     ui::primitives::icon::{Icon, IconName},
-    ui::primitives::menu::{ContextMenuExt, Menu, MenuItem, Select},
+    ui::primitives::menu::{Menu, MenuItem, Select},
     ui::primitives::popover::Popover,
     ui::primitives::progress::Progress,
     ui::primitives::scroll_area::ScrollArea,
@@ -41,7 +42,6 @@ use crate::{
     ui::primitives::text_input::TextInput,
     ui::primitives::toast::Toast,
     ui::primitives::tooltip::tooltip,
-    ui::theme::layout::controls::TOAST_WIDTH,
     ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{self, Mode, Palette, layout, size, space as s},
 };
@@ -563,14 +563,7 @@ fn heading(label: &'static str) -> Div {
         .child(label)
 }
 fn action(label: &'static str, checked: bool) -> MenuItem {
-    MenuItem::Action {
-        label: label.into(),
-        shortcut: None,
-        icon: None,
-        disabled_reason: None,
-        checked,
-        handler: Rc::new(|_, _| {}),
-    }
+    MenuItem::action(label, |_, _| {}).checked(checked)
 }
 fn card_menu() -> Vec<MenuItem> {
     vec![
@@ -670,13 +663,14 @@ struct Lab {
     movie_watched: bool,
     show_saved: bool,
     episode_watched: [bool; 8],
-    checked: bool,
     scroll: ScrollHandle,
     motion: Option<Entity<motion_scene::MotionScene>>,
     overlays: Option<Entity<overlays_scene::OverlayScene>>,
+    gallery: Option<Entity<gallery::Gallery>>,
     context: Option<Entity<Menu>>,
     _startup: Option<Task<()>>,
     focus: FocusHandle,
+    probe: Option<frame_probe::FrameProbe>,
 }
 impl Lab {
     fn new(scene: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -864,8 +858,12 @@ impl Lab {
         });
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        let gallery = (!SCENES.contains(&scene.as_str()) || scene == "components")
+            .then(|| cx.new(|cx| gallery::Gallery::new(window, cx)));
         Self {
+            gallery,
             focus,
+            probe: frame_probe::FrameProbe::from_env(),
             _startup: startup,
             sheet: matches!(scene.as_str(), "sheet" | "sheet-ready"),
             selected_file: (scene == "sheet-ready").then_some(0),
@@ -888,7 +886,6 @@ impl Lab {
             movie_watched: true,
             show_saved: true,
             episode_watched: [true, true, false, false, true, false, false, false],
-            checked: true,
             scroll: ScrollHandle::new(),
             motion,
             overlays,
@@ -966,7 +963,7 @@ impl Lab {
             )
             .icons([IconName::Film, IconName::Tv])
         }
-        .toolbar()
+        .size(crate::ui::theme::ControlSize::Md)
         .on_change(cx.listener(|this, value, _, cx| {
             this.kind = *value;
             cx.notify();
@@ -1219,7 +1216,7 @@ impl Lab {
                 .leading(ToolbarChip::new(IconName::Filters, "Filters").count(2))
                 .leading(
                     Segmented::new("den-kind", [(0, "Movies".into()), (1, "Series".into())], 0)
-                        .toolbar(),
+                        .size(crate::ui::theme::ControlSize::Md),
                 )
                 .center(self.search.clone())
                 .trailing(
@@ -1353,296 +1350,6 @@ impl Lab {
         )
     }
 
-    fn components(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let p = *theme::palette(cx);
-        let weak = cx.entity().downgrade();
-        let mut buttons = col().child(heading("Buttons · rest / disabled / busy"));
-        for (i, (name, variant)) in [
-            ("Primary", ButtonVariant::Primary),
-            ("Secondary", ButtonVariant::Secondary),
-            ("Ghost", ButtonVariant::Ghost),
-            ("Destructive", ButtonVariant::Destructive),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            buttons = buttons.child(
-                row()
-                    .child(Button::new(("rest", i), name).variant(variant))
-                    .child(
-                        Button::new(("disabled", i), name)
-                            .variant(variant)
-                            .disabled(true),
-                    )
-                    .child(Button::new(("busy", i), name).variant(variant).busy(true)),
-            );
-        }
-        let controls = col()
-            .child(buttons)
-            .child(
-                row()
-                    .child(Button::icon_button("icon", IconName::Play, "Play"))
-                    .child(Button::icon_button("badge", IconName::Transfers, "Transfers").badge(2))
-                    .child(
-                        Button::icon_button(
-                            "icon-disabled",
-                            IconName::Settings,
-                            "Settings unavailable",
-                        )
-                        .disabled(true),
-                    )
-                    .child(
-                        Button::icon_button("icon-busy", IconName::Refresh, "Refreshing")
-                            .busy(true),
-                    )
-                    .child(
-                        Button::icon_button("icon-toggled", IconName::Info, "Information")
-                            .selected(true)
-                            .toggled(true),
-                    ),
-            )
-            .child(
-                Segmented::new(
-                    "specimen-kind",
-                    [(0, "Movies".into()), (1, "Series".into())],
-                    self.kind,
-                )
-                .on_change(cx.listener(|this, value, _, cx| {
-                    this.kind = *value;
-                    cx.notify();
-                })),
-            )
-            .child(
-                row()
-                    .child(
-                        Switch::new("switch", "Live search", self.checked).on_change(
-                            move |value, _, cx| {
-                                let _ = weak.update(cx, |this, cx| {
-                                    this.checked = value;
-                                    cx.notify();
-                                });
-                            },
-                        ),
-                    )
-                    .child(Checkbox::new("checkbox", "Remember", true)),
-            )
-            .child(
-                row()
-                    .child(Switch::new("switch-off", "Off", false))
-                    .child(Checkbox::new("check-disabled", "Disabled", true).disabled(true)),
-            )
-            .child(heading("Chips · unknown rating is absent"))
-            .child(
-                row()
-                    .child(Badge::rating(Some(8.1)))
-                    .child(Badge::rating(Some(0.)))
-                    .child(Badge::rating(None))
-                    .child(Badge::series())
-                    .child(Badge::quality("2160P"))
-                    .child(Badge::quality("HDR")),
-            )
-            .child(
-                row().children(
-                    [
-                        (BadgeTone::Neutral, "Info"),
-                        (BadgeTone::Success, "Ready"),
-                        (BadgeTone::Warning, "Stale"),
-                        (BadgeTone::Destructive, "Failed"),
-                    ]
-                    .into_iter()
-                    .map(|(tone, text)| Badge::new(text).tone(tone)),
-                ),
-            )
-            .child(heading("Progress · 42% / indeterminate"))
-            .child(Progress::new("determinate", 0.42))
-            .child(Progress::indeterminate("indeterminate"))
-            .child(
-                row()
-                    .child(
-                        Button::new("open-sheet", "Open Play sheet").on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.selected_file = None;
-                                this.sheet = true;
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .child(
-                        Popover::new("specimen-popover")
-                            .trigger(Button::new("popover-button", "Transfers"))
-                            .content(
-                                col()
-                                    .child(heading("Transfers"))
-                                    .child("Nothing playing or downloading")
-                                    .child("Cache 8.1 of 20 GiB"),
-                            ),
-                    ),
-            )
-            .child(
-                row()
-                    .child(
-                        div()
-                            .id("context-target")
-                            .p(s::S8)
-                            .bg(p.surface_3)
-                            .child("Right-click / Shift+F10")
-                            .context_menu("specimen-context", |_, _| card_menu()),
-                    )
-                    .child(
-                        div()
-                            .id("tooltip-target")
-                            .child("Hover for tooltip")
-                            .tooltip(tooltip("Bundled Mona Sans · native GPUI tooltip")),
-                    ),
-            );
-        let mut editors = col().child(heading("TextInput · editable states"));
-        for (i, label) in [
-            "Empty / placeholder",
-            "Filled",
-            "Invalid",
-            "Disabled",
-            "Secret",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            editors = editors.child(
-                col()
-                    .gap(s::S2)
-                    .child(
-                        div()
-                            .text(TextRole::BodySm)
-                            .text_color(p.ink_2)
-                            .child(label),
-                    )
-                    .child(self.inputs[i].clone()),
-            );
-        }
-        editors = editors
-            .child(heading("SearchField / Select"))
-            .child(self.search.clone())
-            .child(self.select.clone())
-            .child(heading("Notices"));
-        for (kind, label) in [
-            (AlertTone::Info, "Fixture information"),
-            (AlertTone::Success, "Ready to launch"),
-            (AlertTone::Warning, "Saved results · refresh failed"),
-            (AlertTone::Error, "Couldn't reach provider"),
-            (AlertTone::Empty, "No matching titles"),
-        ] {
-            editors = editors.child(Alert::new(kind, label));
-        }
-        editors = editors.child(heading("Toasts"));
-        for (i, (kind, title, body, action)) in [
-            (
-                AlertTone::Success,
-                "Added to Library",
-                Some("Dune: Part Two"),
-                None,
-            ),
-            (
-                AlertTone::Info,
-                "Removed from Library",
-                Some("Dune"),
-                Some("Undo"),
-            ),
-            (
-                AlertTone::Warning,
-                "Showing previous results",
-                Some("TMDB request timed out."),
-                Some("Retry"),
-            ),
-            (
-                AlertTone::Error,
-                "Cleanup failed",
-                Some("Application service unavailable or busy. Retry."),
-                None,
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let mut toast = Toast::new(("lab-toast", i), kind, title).on_close(|_, _, _| {});
-            if let Some(body) = body {
-                toast = toast.body(body);
-            }
-            if let Some(action) = action {
-                toast = toast.action(Button::new(("lab-toast-action", i), action));
-            }
-            editors = editors.child(div().w(TOAST_WIDTH).child(toast));
-        }
-        editors = editors.child(heading("Notification bell")).child(
-            div()
-                .flex()
-                .gap(s::S8)
-                .child(NotificationBell::new(0, false))
-                .child(NotificationBell::new(3, false))
-                .child(NotificationBell::new(12, true)),
-        );
-        let mut typography = col().child(heading("Type scale"));
-        typography = typography
-            .child(
-                div()
-                    .text(TextRole::Display)
-                    .weight(Weight::Bold)
-                    .child("DISPLAY · Quiet Orbit"),
-            )
-            .child(
-                div()
-                    .text(TextRole::Headline)
-                    .weight(Weight::Semibold)
-                    .child("TITLE · Play"),
-            )
-            .child(
-                div()
-                    .text(TextRole::Title)
-                    .weight(Weight::Semibold)
-                    .child("HEADING · North Harbor"),
-            )
-            .child(div().text(TextRole::Body).child("BODY · A distant shore"))
-            .child(
-                div()
-                    .text(TextRole::Body)
-                    .weight(Weight::Semibold)
-                    .child("BODY STRONG · Open"),
-            )
-            .child(div().text(TextRole::BodySm).child("SMALL · 2024 · 118 min"))
-            .child(
-                div()
-                    .text(TextRole::Caption)
-                    .weight(Weight::Semibold)
-                    .child("CAPTION · 2160P"),
-            )
-            .child(
-                div()
-                    .text(TextRole::BodySm)
-                    .mono()
-                    .child("MONO · release.1080p.mkv"),
-            );
-        col()
-            .p(s::S20)
-            .gap(s::S16)
-            .child(
-                row()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text(TextRole::Headline)
-                            .weight(Weight::Semibold)
-                            .child("Kinema / native design lab"),
-                    )
-                    .child("v3 · fixture only · no services"),
-            )
-            .child(
-                row()
-                    .items_start()
-                    .gap(s::S24)
-                    .child(div().flex_1().min_w_0().child(controls))
-                    .child(div().flex_1().min_w_0().child(editors))
-                    .child(div().flex_1().min_w_0().child(typography)),
-            )
-            .child(self.patterns(window, cx))
-    }
     fn menus(&self, cx: &mut Context<Self>) -> Div {
         let p = *theme::palette(cx);
         col()
@@ -2345,10 +2052,10 @@ impl Lab {
             )
             .child(
                 row().flex_wrap().children([
-                    Badge::new("4k").tone(BadgeTone::Primary).uppercase(true),
-                    Badge::new("hdr10").strong(true).uppercase(true),
+                    Badge::new("4k").tone(BadgeTone::Primary),
+                    Badge::new("hdr10").strong(true),
                     Badge::new("Dolby Vision").strong(true),
-                    Badge::new("HEVC").uppercase(true),
+                    Badge::new("HEVC"),
                     Badge::new("Cached")
                         .tone(BadgeTone::Success)
                         .icon(IconName::Check),
@@ -2391,7 +2098,7 @@ impl Lab {
                                     .rounded(theme::radius::CONTROL)
                                     .object_fit(ObjectFit::Cover),
                             )
-                            .trailing(Badge::new("1080p").uppercase(true))
+                            .trailing(Badge::new("1080p"))
                             .on_click(|_, _, _| {}),
                     )
                     .child(
@@ -2443,8 +2150,8 @@ impl Lab {
                 div().child("2024").into_any_element(),
                 div().child("118 min").into_any_element(),
             ])
-            .meta_badge(Badge::new("4k").tone(BadgeTone::Primary).uppercase(true))
-            .meta_badge(Badge::new("hdr10").strong(true).uppercase(true))
+            .meta_badge(Badge::new("4k").tone(BadgeTone::Primary))
+            .meta_badge(Badge::new("hdr10").strong(true))
             .overview(
                 "A visitor uncovers a secret by the distant shore, and the harbor town that \
                  has kept it for generations is not ready to let it go. Across one long \
@@ -2639,6 +2346,9 @@ impl Lab {
 
 impl Render for Lab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(probe) = &self.probe {
+            probe.begin();
+        }
         let p = *theme::palette(cx);
         let content = match self.scene.as_str() {
             "browse" | "library" | "sheet" | "sheet-ready" => {
@@ -2680,7 +2390,7 @@ impl Render for Lab {
                 )
                 .into_any_element(),
             _ => ScrollArea::new("components-scroll", self.scroll.clone())
-                .child(self.components(window, cx))
+                .children(self.gallery.clone())
                 .into_any_element(),
         };
         div()
@@ -2696,6 +2406,7 @@ impl Render for Lab {
             .text(TextRole::Body)
             .child(content)
             .when(self.sheet, |el| el.child(self.play_sheet(cx)))
+            .children(self.probe.as_ref().map(frame_probe::FrameProbe::end))
     }
 }
 

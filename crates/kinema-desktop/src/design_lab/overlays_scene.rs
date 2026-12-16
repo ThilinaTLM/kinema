@@ -31,13 +31,10 @@ pub struct OverlayScene {
 }
 
 fn item(label: &'static str, shortcut: Option<&'static str>, checked: bool) -> MenuItem {
-    MenuItem::Action {
-        label: label.into(),
-        shortcut: shortcut.map(Into::into),
-        icon: None,
-        disabled_reason: None,
-        checked,
-        handler: Rc::new(|_, _| {}),
+    let item = MenuItem::action(label, |_, _| {}).checked(checked);
+    match shortcut {
+        Some(keys) => item.shortcut(keys),
+        None => item,
     }
 }
 
@@ -51,14 +48,8 @@ fn sort_menu() -> Vec<MenuItem> {
             label: "Group by".into(),
             items: vec![item("Kind", None, false), item("Year", None, false)],
         },
-        MenuItem::Action {
-            label: "Rating".into(),
-            shortcut: None,
-            icon: None,
-            disabled_reason: Some("No ratings in this collection".into()),
-            checked: false,
-            handler: Rc::new(|_, _| {}),
-        },
+        MenuItem::action("Rating", |_, _| {})
+            .disabled_because(Some("No ratings in this collection".into())),
     ]
 }
 
