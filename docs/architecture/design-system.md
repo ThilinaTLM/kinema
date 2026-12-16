@@ -372,6 +372,35 @@ preset to the test's `ALL` list.**
   keyboard focus and semantic selection independent.
 - **Status is never shown by color alone.** Pair the tone with an icon or label.
 
+### Layout primitives: `ui::primitives::layout`
+
+Use these instead of hand-built flex `div`s when they say what the layout is.
+Gaps, widths and bounds are inputs from the tokens; the primitives hold no
+sizes of their own.
+
+| Builder | Lays out | Inputs |
+| --- | --- | --- |
+| `Stack::vertical(gap)` / `::horizontal(gap)` | A flex line | `.align(Align)`, `.justify(Justify)` |
+| `Cluster::new(gap)` | A wrapping row (chips, facts, headings with notes) | `.row_gap(gap)`, `.align`, `.justify` |
+| `Split::new(side_width)` | Children in a main pane that takes the free width, `.side(..)` beside it | `.placement(Start/End)`, `.collapsed(bool)` stacks the side panel below (above for `Start`); `.gap(..)` spaces the panes |
+| `ResponsiveGrid::new(width, GridSpec)` | A wrapping row of equal-width items | `.row_gap(gap)`; read `.columns()` and `.item_width()` to size items and limit rows |
+
+- `Stack`, `Cluster` and `ResponsiveGrid` forward `Element` to their `div`:
+  they take `.id`, `.role`, listeners, `Styled` calls and children like a
+  `div`, add no element to the tree, and carry no role. Call their own
+  setters (`row_gap`, `align`) before `.id(..)`.
+- **All column math is `grid_columns(width, GridSpec)`**: the fewest columns
+  whose items are at most `max` wide, never so many that they get narrower
+  than `min`, never fewer than `min_columns`, items sharing the width minus
+  gaps (whole px unless `.fractional()`). Browse posters use
+  `GridSpec::preferred(width, GRID_GAP).min_columns(2).fractional()`; the
+  Detail grids use `GridSpec::new(min, max, gap)`. Do not write another
+  column formula.
+- The grid width and the `Split` collapse rule are caller inputs for now:
+  `container_query` cannot size to content, so a grid cannot measure itself.
+
+The `layout` lab scene shows each builder and the grid rule at several widths.
+
 ## Accessibility checklist
 
 This applies to every interactive primitive. Record deviations in the component's

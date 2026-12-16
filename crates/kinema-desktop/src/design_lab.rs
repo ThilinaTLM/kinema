@@ -1,5 +1,6 @@
 //! Offline v3 native design lab. No application services or legacy presentation.
 use crate::{app_state::Resource, ui, ui::views::settings};
+mod layout_scene;
 mod motion_scene;
 mod tokens_scene;
 
@@ -46,7 +47,7 @@ use crate::{
 
 actions!(design_lab, [NextFocus, PreviousFocus]);
 
-const SCENES: [&str; 59] = [
+const SCENES: [&str; 60] = [
     "patterns",
     "patterns-states",
     "detail-live-tmdb-movie",
@@ -111,6 +112,8 @@ const SCENES: [&str; 59] = [
     "states",
     "tokens",
     "motion",
+    // Layout primitives: Stack, Cluster, Split, ResponsiveGrid.
+    "layout",
 ];
 
 /// Entry point deliberately branches before any Kit initialization.
@@ -523,14 +526,9 @@ fn art(index: usize, width: u32, height: u32) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
 }
 
+/// The Browse poster grid at the Medium poster size.
 fn grid(width: f32) -> (usize, f32) {
-    let available = (width - 2. * f32::from(size::PAGE_INSET)).max(1.);
-    let gap = f32::from(layout::GRID_GAP);
-    let columns = ((available + gap) / (172. + gap)).floor().max(2.) as usize;
-    (
-        columns,
-        (available - (columns - 1) as f32 * gap) / columns as f32,
-    )
+    crate::ui::views::browse::columns(width, 172.)
 }
 
 fn action_column(window: &Window) -> Pixels {
@@ -2347,6 +2345,9 @@ impl Render for Lab {
             "states" => self.states(window, cx).into_any_element(),
             "tokens" => ScrollArea::new("tokens-scroll", self.scroll.clone())
                 .child(tokens_scene::render(p, theme::theme(cx).mode))
+                .into_any_element(),
+            "layout" => ScrollArea::new("layout-scroll", self.scroll.clone())
+                .child(layout_scene::render(p))
                 .into_any_element(),
             "motion" => match &self.motion {
                 Some(motion) => ScrollArea::new("motion-scroll", self.scroll.clone())

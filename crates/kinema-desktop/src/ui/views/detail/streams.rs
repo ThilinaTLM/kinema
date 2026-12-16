@@ -521,7 +521,7 @@ impl Detail {
         };
 
         // Identity: quality badges, the cleaned release name, then its origin.
-        let mut chips = div().flex().flex_wrap().gap(s::S6);
+        let mut chips = Cluster::new(s::S6);
         if let Some(resolution) = badges.resolution {
             chips = chips.child(Badge::new(resolution).tone(if resolution == "4K" {
                 BadgeTone::Primary
@@ -543,10 +543,7 @@ impl Detail {
         let mut origin = vec![provider.to_owned()];
         origin.extend(tags.tracker.clone());
         origin.extend(tags.languages.iter().cloned());
-        let identity = div()
-            .flex()
-            .flex_col()
-            .gap(s::S8)
+        let identity = Stack::vertical(s::S8)
             .child(chips)
             .child(
                 div()
