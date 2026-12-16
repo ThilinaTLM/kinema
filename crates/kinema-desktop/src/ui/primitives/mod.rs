@@ -4,6 +4,7 @@
 //! they carry no screen, controller or media-domain types. Callers pass slots
 //! (`AnyElement`), plain values and callbacks.
 
+pub mod adaptive;
 pub mod alert;
 pub mod assets;
 pub mod badge;
@@ -29,6 +30,7 @@ mod list_row;
 mod section;
 mod skeleton;
 
+pub use adaptive::{Container, adaptive};
 pub use badge::{Badge, BadgeTone};
 pub use card::Card;
 pub use carousel::Carousel;

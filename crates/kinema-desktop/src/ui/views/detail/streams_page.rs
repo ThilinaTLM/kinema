@@ -3,7 +3,7 @@
 use super::streams::stream_skeleton;
 use super::*;
 use crate::ui::blocks::MediaHero;
-use crate::ui::theme::layout::detail as layout_detail;
+use crate::ui::theme::layout::{detail as layout_detail, thresholds};
 use crate::ui::theme::typography::{TextSize, TypeExt, Weight};
 use crate::{
     app::{AppAction, CredentialState},
@@ -350,16 +350,19 @@ impl Detail {
         }
         rows
     }
+    /// The page for a container `width` wide: the inspector beside the list
+    /// when the content frame is wide enough, the play dock otherwise. Built
+    /// inside [`adaptive`](crate::ui::primitives::adaptive) by `Detail::render`.
     pub(super) fn streams_page(
         &mut self,
+        width: Pixels,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.prepare_stream_page(window, cx);
         let p = self.tinted_palette(cx);
-        let viewport = window.viewport_size();
-        let frame = content_width(viewport.width);
-        self.stream_page.wide = frame >= geometry::STREAMS_INSPECTOR_MIN_FRAME;
+        let frame = content_width(width);
+        self.stream_page.wide = frame >= thresholds::STREAMS_INSPECTOR_MIN_FRAME;
         let wide = self.stream_page.wide;
         let title = self.display_title(cx);
         let (sources, busy, error, prefs) = {

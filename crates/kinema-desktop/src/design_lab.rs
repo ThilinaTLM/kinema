@@ -46,7 +46,7 @@ use crate::{
 
 actions!(design_lab, [NextFocus, PreviousFocus]);
 
-const SCENES: [&str; 59] = [
+const SCENES: [&str; 60] = [
     "patterns",
     "patterns-states",
     "detail-live-tmdb-movie",
@@ -111,6 +111,8 @@ const SCENES: [&str; 59] = [
     "states",
     "tokens",
     "motion",
+    // Size classes: the window class, and `adaptive` panes of fixed widths.
+    "adaptive",
 ];
 
 /// Entry point deliberately branches before any Kit initialization.
@@ -467,6 +469,71 @@ fn row() -> Div {
 fn col() -> Div {
     div().flex().flex_col().gap(s::S8)
 }
+/// `adaptive` scene: the window's size class, then panes of fixed widths
+/// whose content is built by `adaptive` for the pane's own class (actions
+/// stack when compact, sit in a row otherwise).
+fn adaptive_scene(window: &Window, p: Palette) -> Div {
+    let describe = |class: layout::SizeClass, size: Size<Pixels>| {
+        let width = match class.width {
+            layout::WidthClass::Compact => "Compact",
+            layout::WidthClass::Medium => "Medium",
+            layout::WidthClass::Expanded => "Expanded",
+        };
+        let height = if class.compact_height {
+            " · compact height"
+        } else {
+            ""
+        };
+        format!(
+            "{width}{height} · {:.0} × {:.0}",
+            f32::from(size.width),
+            f32::from(size.height)
+        )
+    };
+    let viewport = window.viewport_size();
+    let mut page = col()
+        .p(size::PAGE_INSET)
+        .gap(layout::GRID_GAP)
+        .child(heading("Size classes · window and adaptive panes"))
+        .child(div().text_color(p.muted_foreground).child(format!(
+            "Window: {}",
+            describe(layout::window_class(window), viewport)
+        )));
+    for (i, width) in [360., 720., 960.].into_iter().enumerate() {
+        page = page.child(
+            div()
+                .w(px(width))
+                .h(px(140.))
+                .bg(p.surface)
+                .border_1()
+                .border_color(p.border)
+                .rounded(theme::radius::LG)
+                .child(ui::primitives::adaptive(move |container, _, _| {
+                    let actions = div()
+                        .flex()
+                        .gap(s::S8)
+                        .when(container.class.is_compact(), |el| el.flex_col())
+                        .child(Button::new(("adaptive-primary", i), "Primary action"))
+                        .child(
+                            Button::new(("adaptive-secondary", i), "Secondary action")
+                                .variant(ButtonVariant::Secondary),
+                        );
+                    col()
+                        .size_full()
+                        .p(s::S12)
+                        .child(
+                            div()
+                                .text(TextSize::Sm)
+                                .text_color(p.muted_foreground)
+                                .child(describe(container.class, container.size)),
+                        )
+                        .child(actions)
+                })),
+        );
+    }
+    page
+}
+
 fn heading(label: &'static str) -> Div {
     div()
         .text(TextSize::Lg)
@@ -2345,6 +2412,9 @@ impl Render for Lab {
             "menus" => self.menus(cx).into_any_element(),
             "detail" | "series" | "series-streams" => self.detail(window, cx).into_any_element(),
             "states" => self.states(window, cx).into_any_element(),
+            "adaptive" => ScrollArea::new("adaptive-scroll", self.scroll.clone())
+                .child(adaptive_scene(window, p))
+                .into_any_element(),
             "tokens" => ScrollArea::new("tokens-scroll", self.scroll.clone())
                 .child(tokens_scene::render(p, theme::theme(cx).mode))
                 .into_any_element(),

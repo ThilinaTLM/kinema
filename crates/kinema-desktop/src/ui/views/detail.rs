@@ -16,6 +16,7 @@ use crate::{
     ui::primitives::BadgeTone,
     ui::primitives::Section,
     ui::primitives::Skeleton,
+    ui::primitives::adaptive,
     ui::primitives::button::{Button, ButtonSize, ButtonVariant},
     ui::primitives::icon::{Icon, IconName},
     ui::primitives::menu::{ContextMenuExt, Select, SelectEvent},
@@ -64,8 +65,8 @@ use std::{cell::Cell, collections::HashMap, rc::Rc};
 mod geometry {
     pub use crate::ui::theme::layout::detail::{
         CAST_MAX, CAST_MIN, EPISODE_CARD_MAX, EPISODE_CARD_MIN, EPISODE_GRID_GAP, FACT_LABEL_WIDTH,
-        PAGE_MAX_WIDTH, SIMILAR_GAP, SIMILAR_MAX, SIMILAR_MIN, STREAMS_INSPECTOR_MIN_FRAME,
-        STREAMS_POSTER_WIDTH, STREAMS_POSTER_WIDTH_NARROW,
+        PAGE_MAX_WIDTH, SIMILAR_GAP, SIMILAR_MAX, SIMILAR_MIN, STREAMS_POSTER_WIDTH,
+        STREAMS_POSTER_WIDTH_NARROW,
     };
     /// Skeleton row counts, roughly one screenful.
     pub const STREAM_SKELETON_ROWS: usize = 6;
@@ -1184,10 +1185,27 @@ impl Render for Detail {
         let ambient = self.ambient_palette(cx);
         let mode = theme::theme(cx).mode;
         let page = match self.page {
-            Page::Overview => self.overview_page(window, cx),
-            Page::Streams => self.streams_page(window, cx),
+            Page::Overview => {
+                let page = self.overview_page(window, cx);
+                self.apply_pending_focus(window, cx);
+                page
+            }
+            // Inspector versus dock is a pane decision: the page is built for
+            // the width it is given. Built in prepaint, so the focus that
+            // targets its rows is applied there too.
+            Page::Streams => {
+                let this = cx.entity().downgrade();
+                adaptive(move |container, window, cx| {
+                    this.update(cx, |this, cx| {
+                        let page = this.streams_page(container.size.width, window, cx);
+                        this.apply_pending_focus(window, cx);
+                        page
+                    })
+                    .unwrap_or_else(|_| div().into_any_element())
+                })
+                .into_any_element()
+            }
         };
-        self.apply_pending_focus(window, cx);
         let direction = self.page_direction;
         // Overview content runs under the transparent header (hero art reaches
         // the window top). The Streams page paints its own background to y=0 and
