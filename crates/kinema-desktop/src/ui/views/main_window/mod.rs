@@ -265,7 +265,8 @@ impl Render for MainWindow {
         } else {
             size::PAGE_INSET
         };
-        let compact = window.viewport_size().width < theme::layout::browse::COMPACT_BELOW;
+        let compact =
+            window.viewport_size().width < theme::layout::thresholds::HEADER_COMPACT_BELOW;
         let toolbar = if in_detail {
             let on_streams =
                 matches!(&self.route, Route::Detail(d) if d.read(cx).on_streams_page());

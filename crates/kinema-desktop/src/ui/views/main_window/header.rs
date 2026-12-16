@@ -208,7 +208,8 @@ impl MainWindow {
         let coordinator = self.coordinator.read(cx);
         let summary = coordinator.transfer_summary();
         let speed = coordinator.transfer_bytes_per_second();
-        let compact = window.viewport_size().width < theme::layout::breakpoints::WIDE;
+        let compact =
+            window.viewport_size().width < theme::layout::thresholds::HEADER_COMPACT_BELOW;
         let transfer_trigger = div().child(TransferStatus::new(summary, speed, compact));
         let transfer_trigger = if self.launch_pulse > 0 {
             transfer_trigger.animate_with(
