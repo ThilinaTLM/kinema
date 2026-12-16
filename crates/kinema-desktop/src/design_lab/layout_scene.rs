@@ -8,7 +8,7 @@ use crate::ui::primitives::{
 };
 use crate::ui::theme::{
     Palette, radius, size, space as s,
-    typography::{TextSize, TypeExt, Weight},
+    typography::{TextRole, TypeExt, Weight},
 };
 
 fn section(title: &'static str, p: Palette) -> Stack {
@@ -16,17 +16,17 @@ fn section(title: &'static str, p: Palette) -> Stack {
         div()
             .pb(s::S4)
             .border_b(size::HAIRLINE)
-            .border_color(p.border)
-            .text(TextSize::Lg)
+            .border_color(p.separator)
+            .text(TextRole::Title)
             .weight(Weight::Semibold)
             .child(title),
     )
 }
 fn caption(text: impl Into<SharedString>, p: Palette) -> Div {
     div()
-        .text(TextSize::Sm)
+        .text(TextRole::BodySm)
         .mono()
-        .text_color(p.muted_foreground)
+        .text_color(p.ink_2)
         .child(text.into())
 }
 /// A sample item: a labelled box on the secondary fill.
@@ -34,20 +34,20 @@ fn item(text: impl Into<SharedString>, p: Palette) -> Div {
     div()
         .px(s::S12)
         .py(s::S8)
-        .rounded(radius::MD)
-        .bg(p.secondary)
+        .rounded(radius::CONTROL)
+        .bg(p.surface_3)
         .border(size::HAIRLINE)
-        .border_color(p.input)
+        .border_color(p.ink_4)
         .child(text.into())
 }
 /// The area a sample lays out in, outlined so its edges show.
 fn frame(p: Palette) -> Div {
     div()
         .p(s::S8)
-        .rounded(radius::LG)
+        .rounded(radius::POSTER)
         .border(size::HAIRLINE)
-        .border_color(p.border)
-        .bg(p.surface)
+        .border_color(p.separator)
+        .bg(p.surface_1)
 }
 
 fn stacks(p: Palette) -> Stack {
@@ -116,14 +116,10 @@ fn clusters(p: Palette) -> Stack {
                 Cluster::new(s::S16)
                     .row_gap(s::S4)
                     .align(Align::Baseline)
-                    .child(div().text(TextSize::Lg).child("Heading"))
+                    .child(div().text(TextRole::Title).child("Heading"))
                     .children(
-                        ["12 of 40", "Closest matches first", "Remembered"].map(|t| {
-                            div()
-                                .text(TextSize::Sm)
-                                .text_color(p.subtle_foreground)
-                                .child(t)
-                        }),
+                        ["12 of 40", "Closest matches first", "Remembered"]
+                            .map(|t| div().text(TextRole::BodySm).text_color(p.ink_3).child(t)),
                     ),
             ),
         )

@@ -18,7 +18,7 @@ use crate::ui::{
     },
     theme::{
         self, radius, space as s,
-        typography::{TextSize, TypeExt, Weight},
+        typography::{TextRole, TypeExt, Weight},
     },
 };
 
@@ -111,21 +111,21 @@ fn specimen(
     let tag = div()
         .px(s::S8)
         .py(s::S4)
-        .rounded(radius::SM)
-        .bg(p.popover)
+        .rounded(radius::CHIP)
+        .bg(p.surface_3)
         .border(theme::size::HAIRLINE)
-        .border_color(p.input)
-        .text(TextSize::Xs)
-        .text_color(p.muted_foreground)
+        .border_color(p.ink_4)
+        .text(TextRole::Caption)
+        .text_color(p.ink_2)
         .child(label);
     div()
         .relative()
         .w(theme::layout::controls::MENU_MIN_WIDTH / 2.)
         .h(height)
-        .rounded(radius::MD)
-        .bg(p.selection)
+        .rounded(radius::CONTROL)
+        .bg(p.accent_wash)
         .border(theme::size::HAIRLINE)
-        .border_color(p.primary)
+        .border_color(p.accent)
         .child(
             // Below the popover and menu layers, which may cover the window
             // as bottom sheets.
@@ -158,14 +158,14 @@ impl Render for OverlayScene {
                 .gap(s::S24)
                 .px(m.page_inset.x)
                 .py(m.page_inset.y)
-                .child(div().text(TextSize::Lg).weight(Weight::Semibold).child(
+                .child(div().text(TextRole::Title).weight(Weight::Semibold).child(
                     if self.menu_scene {
                         "Overlays · menu"
                     } else {
                         "Overlays · placement and popover"
                     },
                 ))
-                .child(div().text_color(p.muted_foreground).child(note))
+                .child(div().text_color(p.ink_2).child(note))
                 // Bottom-right corner: a bottom placement that does not fit flips
                 // up and slides left into the margin. Before the popover, so it
                 // paints below it.
@@ -267,15 +267,15 @@ impl Render for OverlayScene {
                                     .gap(s::S8)
                                     .child(
                                         div()
-                                            .text(TextSize::Lg)
+                                            .text(TextRole::Title)
                                             .weight(Weight::Semibold)
                                             .child("Transfers"),
                                     )
                                     .child("North Harbor · S01E02")
                                     .child(
                                         div()
-                                            .text(TextSize::Sm)
-                                            .text_color(p.muted_foreground)
+                                            .text(TextRole::BodySm)
+                                            .text_color(p.ink_2)
                                             .child("Downloading 1.4 / 4.2 GiB · serving"),
                                     )
                                     .child(Progress::new("overlays-progress", 0.33))

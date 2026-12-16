@@ -42,7 +42,7 @@ use crate::{
     ui::primitives::toast::Toast,
     ui::primitives::tooltip::tooltip,
     ui::theme::layout::controls::TOAST_WIDTH,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{self, Mode, Palette, layout, size, space as s},
 };
 
@@ -517,7 +517,7 @@ fn adaptive_scene(window: &Window, p: Palette, m: theme::Metrics) -> Div {
         .py(m.page_inset.y)
         .gap(layout::GRID_GAP)
         .child(heading("Size classes · window and adaptive panes"))
-        .child(div().text_color(p.muted_foreground).child(format!(
+        .child(div().text_color(p.ink_2).child(format!(
             "Window: {}",
             describe(layout::window_class(window), viewport)
         )));
@@ -526,10 +526,10 @@ fn adaptive_scene(window: &Window, p: Palette, m: theme::Metrics) -> Div {
             div()
                 .w(px(width))
                 .h(px(140.))
-                .bg(p.surface)
+                .bg(p.surface_1)
                 .border_1()
-                .border_color(p.border)
-                .rounded(theme::radius::LG)
+                .border_color(p.separator)
+                .rounded(theme::radius::POSTER)
                 .child(ui::primitives::adaptive(move |container, _, _| {
                     let actions = div()
                         .flex()
@@ -545,8 +545,8 @@ fn adaptive_scene(window: &Window, p: Palette, m: theme::Metrics) -> Div {
                         .p(s::S12)
                         .child(
                             div()
-                                .text(TextSize::Sm)
-                                .text_color(p.muted_foreground)
+                                .text(TextRole::BodySm)
+                                .text_color(p.ink_2)
                                 .child(describe(container.class, container.size)),
                         )
                         .child(actions)
@@ -558,7 +558,7 @@ fn adaptive_scene(window: &Window, p: Palette, m: theme::Metrics) -> Div {
 
 fn heading(label: &'static str) -> Div {
     div()
-        .text(TextSize::Lg)
+        .text(TextRole::Title)
         .weight(Weight::Semibold)
         .child(label)
 }
@@ -625,14 +625,14 @@ fn action_column(window: &Window) -> Pixels {
     }
 }
 fn selected_row(el: Stateful<Div>, palette: Palette) -> Stateful<Div> {
-    el.bg(palette.selection).child(
+    el.bg(palette.accent_wash).child(
         div()
             .absolute()
             .left_0()
             .top_0()
             .bottom_0()
             .w(s::S2)
-            .bg(palette.primary),
+            .bg(palette.accent),
     )
 }
 const EPISODES: [(&str, &str, &str); 8] = [
@@ -1046,7 +1046,7 @@ impl Lab {
                     .h(theme::metrics(cx).row_tall)
                     .justify_between()
                     .border_b_1()
-                    .border_color(p.border)
+                    .border_color(p.separator)
                     .child(
                         Radio::new(("file-radio", i), name, self.selected_file == Some(i))
                             .on_select(move |_, cx| {
@@ -1058,9 +1058,9 @@ impl Lab {
                     )
                     .child(
                         div()
-                            .text(TextSize::Sm)
+                            .text(TextRole::BodySm)
                             .mono()
-                            .text_color(p.muted_foreground)
+                            .text_color(p.ink_2)
                             .child(size),
                     ),
             );
@@ -1074,7 +1074,7 @@ impl Lab {
                             .gap(s::S4)
                             .child(
                                 div()
-                                    .text(TextSize::Sm)
+                                    .text(TextRole::BodySm)
                                     .mono()
                                     .child("Quiet.Orbit.2024.1080p.WEB-DL"),
                             )
@@ -1084,8 +1084,8 @@ impl Lab {
                                     .child(Badge::quality("HDR"))
                                     .child(
                                         div()
-                                            .text(TextSize::Sm)
-                                            .text_color(p.muted_foreground)
+                                            .text(TextRole::BodySm)
+                                            .text_color(p.ink_2)
                                             .child("via Real-Debrid · fixture"),
                                     ),
                             ),
@@ -1093,14 +1093,14 @@ impl Lab {
                     .child(
                         row()
                             .gap(s::S8)
-                            .text_color(p.success)
+                            .text_color(p.ok)
                             .child(
                                 div()
-                                    .text(TextSize::Base)
+                                    .text(TextRole::Body)
                                     .weight(Weight::Semibold)
                                     .child("① Prepared"),
                             )
-                            .child(Icon::new(IconName::Check).color(p.success)),
+                            .child(Icon::new(IconName::Check).color(p.ok)),
                     )
                     .child(
                         col()
@@ -1110,8 +1110,8 @@ impl Lab {
                     )
                     .child(
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.subtle_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_3)
                             .child("Fixture only · no player will be started"),
                     ),
             )
@@ -1155,14 +1155,14 @@ impl Lab {
         let m = theme::metrics(cx);
         let cell = |text: String, w: Pixels| div().w(w).tabular().child(text);
         let column = s::S48 * 2.;
-        let mut table = col().gap(s::S4).text(TextSize::Sm).child(
+        let mut table = col().gap(s::S4).text(TextRole::BodySm).child(
             row()
-                .text_color(p.muted_foreground)
+                .text_color(p.ink_2)
                 .child(cell("metric".into(), column))
                 .children(Density::ALL.map(|d| cell(d.name().into(), column))),
         );
         type Row = (&'static str, fn(&Metrics) -> String);
-        let rows: [Row; 13] = [
+        let rows: [Row; 16] = [
             ("control Sm", |m| {
                 format!("{}", f32::from(m.control(ControlSize::Sm)))
             }),
@@ -1175,6 +1175,7 @@ impl Lab {
             ("icon / icon_sm", |m| {
                 format!("{} / {}", f32::from(m.icon), f32::from(m.icon_sm))
             }),
+            ("icon_weight", |m| format!("{:?}", m.icon_weight)),
             ("icon_target", |m| format!("{}", f32::from(m.icon_target))),
             ("min_target", |m| format!("{}", f32::from(m.min_target))),
             ("page_inset x / y", |m| {
@@ -1190,11 +1191,19 @@ impl Lab {
             ("page_top", |m| format!("{}", f32::from(m.page_top()))),
             ("focus_ring", |m| format!("{}", f32::from(m.focus_ring))),
             ("type_step", |m| m.type_step.to_string()),
+            ("Body size / line", |m| {
+                let spec = m.text(TextRole::Body);
+                format!("{} / {}", f32::from(spec.size), f32::from(spec.line_height))
+            }),
+            ("Title size / line", |m| {
+                let spec = m.text(TextRole::Title);
+                format!("{} / {}", f32::from(spec.size), f32::from(spec.line_height))
+            }),
         ];
         for (name, read) in rows {
             table = table.child(
                 row()
-                    .child(cell(name.into(), column).text_color(p.muted_foreground))
+                    .child(cell(name.into(), column).text_color(p.ink_2))
                     .children(Density::ALL.map(|d| {
                         let text = read(&Metrics::for_density(d));
                         if d == m.density {
@@ -1228,8 +1237,43 @@ impl Lab {
                         )),
                 ),
         );
+        let glyphs = [
+            IconName::Play,
+            IconName::Search,
+            IconName::Bookmark,
+            IconName::Settings,
+            IconName::Bell,
+            IconName::Download,
+        ];
+        let type_and_icons = col()
+            .gap(s::S8)
+            .child(heading("Type and icons at this density"))
+            .child(
+                row()
+                    .gap(s::S16)
+                    .children(glyphs.map(|name| Icon::new(name).color(p.ink_1)))
+                    .child(
+                        div()
+                            .text_at(TextRole::Caption, &m)
+                            .text_color(p.ink_3)
+                            .child(format!("{} px · {:?}", f32::from(m.icon), m.icon_weight)),
+                    ),
+            )
+            .child(
+                div()
+                    .text_at(TextRole::Title, &m)
+                    .text_color(p.ink_1)
+                    .child("Episode 3 · Low Tide"),
+            )
+            .child(
+                div()
+                    .text_at(TextRole::Body, &m)
+                    .text_color(p.ink_2)
+                    .child("A visitor uncovers a secret by the distant shore."),
+            );
         let controls = col()
             .gap(s::S12)
+            .child(type_and_icons)
             .child(heading("Controls"))
             .child(
                 row()
@@ -1295,7 +1339,7 @@ impl Lab {
                 .py(m.page_inset.y)
                 .child(
                     div()
-                        .text(TextSize::Xl)
+                        .text(TextRole::Headline)
                         .weight(Weight::Semibold)
                         .child(format!("Density · {}", m.density.name())),
                 )
@@ -1440,7 +1484,7 @@ impl Lab {
                         div()
                             .id("context-target")
                             .p(s::S8)
-                            .bg(p.secondary)
+                            .bg(p.surface_3)
                             .child("Right-click / Shift+F10")
                             .context_menu("specimen-context", |_, _| card_menu()),
                     )
@@ -1448,7 +1492,7 @@ impl Lab {
                         div()
                             .id("tooltip-target")
                             .child("Hover for tooltip")
-                            .tooltip(tooltip("Bundled Inter · native GPUI tooltip")),
+                            .tooltip(tooltip("Bundled Mona Sans · native GPUI tooltip")),
                     ),
             );
         let mut editors = col().child(heading("TextInput · editable states"));
@@ -1467,8 +1511,8 @@ impl Lab {
                     .gap(s::S2)
                     .child(
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.muted_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_2)
                             .child(label),
                     )
                     .child(self.inputs[i].clone()),
@@ -1539,39 +1583,39 @@ impl Lab {
         typography = typography
             .child(
                 div()
-                    .text(TextSize::Xxl)
+                    .text(TextRole::Display)
                     .weight(Weight::Bold)
                     .child("DISPLAY · Quiet Orbit"),
             )
             .child(
                 div()
-                    .text(TextSize::Xl)
+                    .text(TextRole::Headline)
                     .weight(Weight::Semibold)
                     .child("TITLE · Play"),
             )
             .child(
                 div()
-                    .text(TextSize::Lg)
+                    .text(TextRole::Title)
                     .weight(Weight::Semibold)
                     .child("HEADING · North Harbor"),
             )
-            .child(div().text(TextSize::Base).child("BODY · A distant shore"))
+            .child(div().text(TextRole::Body).child("BODY · A distant shore"))
             .child(
                 div()
-                    .text(TextSize::Base)
+                    .text(TextRole::Body)
                     .weight(Weight::Semibold)
                     .child("BODY STRONG · Open"),
             )
-            .child(div().text(TextSize::Sm).child("SMALL · 2024 · 118 min"))
+            .child(div().text(TextRole::BodySm).child("SMALL · 2024 · 118 min"))
             .child(
                 div()
-                    .text(TextSize::Xs)
+                    .text(TextRole::Caption)
                     .weight(Weight::Semibold)
                     .child("CAPTION · 2160P"),
             )
             .child(
                 div()
-                    .text(TextSize::Sm)
+                    .text(TextRole::BodySm)
                     .mono()
                     .child("MONO · release.1080p.mkv"),
             );
@@ -1583,7 +1627,7 @@ impl Lab {
                     .justify_between()
                     .child(
                         div()
-                            .text(TextSize::Xl)
+                            .text(TextRole::Headline)
                             .weight(Weight::Semibold)
                             .child("Kinema / native design lab"),
                     )
@@ -1634,7 +1678,7 @@ impl Lab {
                                     .content(
                                         col()
                                             .w(px(352.))
-                                            .bg(p.card)
+                                            .bg(p.surface_2)
                                             .child(heading("Transfers"))
                                             .child("North Harbor · S01E02")
                                             .child("Downloading 1.4 / 4.2 GiB · serving")
@@ -1661,15 +1705,15 @@ impl Lab {
             .h(theme::metrics(cx).control(theme::ControlSize::Sm))
             .px(s::S12)
             .gap(s::S6)
-            .text(TextSize::Base)
+            .text(TextRole::Body)
             .weight(Weight::Semibold)
             .border(theme::metrics(cx).focus_ring)
-            .border_color(dark.background.opacity(0.))
-            .text_color(dark.muted_foreground)
+            .border_color(dark.canvas.opacity(0.))
+            .text_color(dark.ink_2)
             .cursor_pointer()
-            .hover(move |el| el.bg(dark.accent))
-            .focus_visible(move |el| el.border_color(dark.ring))
-            .child(Icon::new(IconName::ChevronDown).color(dark.muted_foreground))
+            .hover(move |el| el.bg(dark.surface_4))
+            .focus_visible(move |el| el.border_color(dark.accent_text))
+            .child(Icon::new(IconName::ChevronDown).color(dark.ink_2))
             .child("Details & provenance")
             .on_click(cx.listener(|this, _, _, cx| {
                 this.provenance_open = !this.provenance_open;
@@ -1760,8 +1804,8 @@ impl Lab {
                     .h(relative(0.40))
                     .bg(linear_gradient(
                         180.,
-                        linear_color_stop(p.background.opacity(0.), 0.),
-                        linear_color_stop(p.background, 1.),
+                        linear_color_stop(p.canvas.opacity(0.), 0.),
+                        linear_color_stop(p.canvas, 1.),
                     )),
             )
             .child(
@@ -1785,29 +1829,31 @@ impl Lab {
                             .min_w_0()
                             .max_w(px(640.))
                             .gap(s::S8)
-                            .text_color(dark.foreground)
-                            .child(div().text(TextSize::Xxl).weight(Weight::Bold).child(title))
+                            .text_color(dark.ink_1)
                             .child(
                                 div()
-                                    .text(TextSize::Sm)
-                                    .text_color(dark.muted_foreground)
-                                    .child(if series {
-                                        "2024 · 3 seasons · Drama · Mystery"
-                                    } else {
-                                        "2024 · 118 min · Drama · Sci-fi"
-                                    }),
+                                    .text(TextRole::Display)
+                                    .weight(Weight::Bold)
+                                    .child(title),
                             )
+                            .child(div().text(TextRole::BodySm).text_color(dark.ink_2).child(
+                                if series {
+                                    "2024 · 3 seasons · Drama · Mystery"
+                                } else {
+                                    "2024 · 118 min · Drama · Sci-fi"
+                                },
+                            ))
                             .child(
                                 row().child(Badge::rating(Some(8.1)).over_art(true)).child(
                                     div()
-                                        .text(TextSize::Sm)
-                                        .text_color(dark.subtle_foreground)
+                                        .text(TextRole::BodySm)
+                                        .text_color(dark.ink_3)
                                         .child("IMDb"),
                                 ),
                             )
                             .child(
                                 div()
-                                    .text(TextSize::Md)
+                                    .text(TextRole::BodyLg)
                                     .w_full()
                                     .max_w(px(640.))
                                     .line_clamp(4)
@@ -1849,19 +1895,19 @@ impl Lab {
                             .gap(s::S4)
                             .child(
                                 div()
-                                    .text(TextSize::Sm)
-                                    .text_color(p.subtle_foreground)
+                                    .text(TextRole::BodySm)
+                                    .text_color(p.ink_3)
                                     .child(label),
                             )
                             .child(
                                 div()
-                                    .text(TextSize::Sm)
-                                    .text_color(p.muted_foreground)
+                                    .text(TextRole::BodySm)
+                                    .text_color(p.ink_2)
                                     .child(value),
                             )
                     }),
                 ),
-        ).when(self.provenance_open, |el| el.child(div().px(s::S32).text(TextSize::Sm).text_color(p.subtle_foreground).child("Metadata: offline fixture · IMDb rating fixture 8.1 · no provider contacted")))
+        ).when(self.provenance_open, |el| el.child(div().px(s::S32).text(TextRole::BodySm).text_color(p.ink_3).child("Metadata: offline fixture · IMDb rating fixture 8.1 · no provider contacted")))
     }
 
     fn streams(&self, window: &Window, series: bool, cx: &mut Context<Self>) -> Div {
@@ -1871,9 +1917,9 @@ impl Lab {
             .w(action_column(window))
             .h_full()
             .flex_none()
-            .bg(p.surface)
+            .bg(p.surface_1)
             .border_l_1()
-            .border_color(p.border);
+            .border_color(p.separator);
         if series {
             streams = streams.child(
                 row()
@@ -1892,7 +1938,7 @@ impl Lab {
                     )
                     .child(
                         div()
-                            .text(TextSize::Base)
+                            .text(TextRole::Body)
                             .weight(Weight::Semibold)
                             .child(format!(
                                 "S01E{:02} · {}",
@@ -1938,11 +1984,11 @@ impl Lab {
                     .px(s::S12)
                     .py(s::S8)
                     .border_b_1()
-                    .border_color(p.border)
+                    .border_color(p.separator)
                     .when(i == 1, |el| selected_row(el, p))
                     .child(
                         div()
-                            .text(TextSize::Sm)
+                            .text(TextRole::BodySm)
                             .mono()
                             .text_ellipsis()
                             .child(release.clone())
@@ -1953,15 +1999,15 @@ impl Lab {
                         row()
                             .child(Badge::quality(quality))
                             .when(i == 0, |el| el.child(Badge::quality("HDR")))
-                            .child(div().text(TextSize::Sm).child(if i == 0 {
+                            .child(div().text(TextRole::BodySm).child(if i == 0 {
                                 "18.2 GiB"
                             } else {
                                 "4.2 GiB"
                             }))
                             .child(
                                 div()
-                                    .text(TextSize::Sm)
-                                    .text_color(p.muted_foreground)
+                                    .text(TextRole::BodySm)
+                                    .text_color(p.ink_2)
                                     .child("412 seeds"),
                             ),
                     )
@@ -1982,9 +2028,9 @@ impl Lab {
             .w(action_column(window))
             .h_full()
             .flex_none()
-            .bg(p.surface)
+            .bg(p.surface_1)
             .border_l_1()
-            .border_color(p.border)
+            .border_color(p.separator)
             .child(
                 row()
                     .p(s::S16)
@@ -1992,8 +2038,8 @@ impl Lab {
                     .child(self.season.clone())
                     .child(
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.subtle_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_3)
                             .child("8 episodes"),
                     ),
             );
@@ -2006,15 +2052,15 @@ impl Lab {
                     .px(s::S16)
                     .gap(s::S12)
                     .border_b_1()
-                    .border_color(p.border)
+                    .border_color(p.separator)
                     .cursor_pointer()
                     .when(i == self.selected_episode, |el| selected_row(el, p))
-                    .hover(move |el| el.bg(p.accent))
+                    .hover(move |el| el.bg(p.surface_4))
                     .child(
                         div()
-                            .text(TextSize::Sm)
+                            .text(TextRole::BodySm)
                             .mono()
-                            .text_color(p.subtle_foreground)
+                            .text_color(p.ink_3)
                             .child(format!("{:02}", i + 1)),
                     )
                     .child(
@@ -2027,7 +2073,7 @@ impl Lab {
                                     .justify_between()
                                     .child(
                                         div()
-                                            .text(TextSize::Base)
+                                            .text(TextRole::Body)
                                             .weight(Weight::Semibold)
                                             .child(title),
                                     )
@@ -2035,8 +2081,8 @@ impl Lab {
                                         row()
                                             .child(
                                                 div()
-                                                    .text(TextSize::Sm)
-                                                    .text_color(p.muted_foreground)
+                                                    .text(TextRole::BodySm)
+                                                    .text_color(p.ink_2)
                                                     .child(runtime),
                                             )
                                             .child({
@@ -2061,8 +2107,8 @@ impl Lab {
                             )
                             .child(
                                 div()
-                                    .text(TextSize::Sm)
-                                    .text_color(p.subtle_foreground)
+                                    .text(TextRole::BodySm)
+                                    .text_color(p.ink_3)
                                     .child(format!("Aired {date}")),
                             ),
                     )
@@ -2097,7 +2143,7 @@ impl Lab {
                     .h(theme::metrics(cx).toolbar_height())
                     .flex_none()
                     .px(s::S20)
-                    .bg(p.surface)
+                    .bg(p.surface_1)
                     .child(
                         Button::icon_button("back", IconName::ArrowLeft, "Back").on_click(
                             cx.listener(|this, _, _, cx| {
@@ -2185,20 +2231,20 @@ impl Lab {
                     .h(px(height))
                     .gap(s::S12)
                     .p(s::S16)
-                    .bg(p.surface)
+                    .bg(p.surface_1)
                     .border_1()
-                    .border_color(p.border)
+                    .border_color(p.separator)
                     .child(
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.subtle_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_3)
                             .child(label),
                     );
                 if let Some(icon) = icon {
                     let ink = match icon {
-                        IconName::Warning => p.warning,
-                        IconName::Error => p.destructive,
-                        _ => p.muted_foreground,
+                        IconName::Warning => p.warn,
+                        IconName::Error => p.err,
+                        _ => p.ink_2,
                     };
                     cell = cell.child(
                         col()
@@ -2210,15 +2256,15 @@ impl Lab {
                             .child(Icon::new(icon).color(ink))
                             .child(
                                 div()
-                                    .text(TextSize::Lg)
+                                    .text(TextRole::Title)
                                     .weight(Weight::Semibold)
                                     .text_center()
                                     .child(title),
                             )
                             .child(
                                 div()
-                                    .text(TextSize::Sm)
-                                    .text_color(p.muted_foreground)
+                                    .text(TextRole::BodySm)
+                                    .text_color(p.ink_2)
                                     .text_center()
                                     .child(body),
                             )
@@ -2235,9 +2281,9 @@ impl Lab {
                                 div()
                                     .w(px(84.))
                                     .h(px(126.))
-                                    .bg(p.muted)
+                                    .bg(p.surface_3)
                                     .border_1()
-                                    .border_color(p.border)
+                                    .border_color(p.separator)
                             })),
                     );
                 } else {
@@ -2278,12 +2324,8 @@ impl Lab {
     /// Skeleton, badge, row, card, carousel and hero specimens (pattern layer).
     fn patterns(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let p = *theme::palette(cx);
-        let label = |text: &'static str| {
-            div()
-                .text(TextSize::Sm)
-                .text_color(p.subtle_foreground)
-                .child(text)
-        };
+        let label =
+            |text: &'static str| div().text(TextRole::BodySm).text_color(p.ink_3).child(text);
         let tones = [
             ("Neutral", BadgeTone::Neutral),
             ("Primary", BadgeTone::Primary),
@@ -2346,7 +2388,7 @@ impl Lab {
                                 img(self.poster.clone())
                                     .w(s::S32)
                                     .h(s::S32)
-                                    .rounded(theme::radius::MD)
+                                    .rounded(theme::radius::CONTROL)
                                     .object_fit(ObjectFit::Cover),
                             )
                             .trailing(Badge::new("1080p").uppercase(true))
@@ -2462,7 +2504,7 @@ impl Lab {
                         Section::new("Section")
                             .count(10)
                             .trailing(Button::new("pat-section-action", "Sort").variant(ButtonVariant::Ghost))
-                            .child(div().text(TextSize::Base).text_color(p.muted_foreground).child(
+                            .child(div().text(TextRole::Body).text_color(p.ink_2).child(
                                 "Body content sits below a heading row with count and trailing action.",
                             )),
                     ),
@@ -2538,16 +2580,11 @@ impl Lab {
                 .min_w_0()
                 .p(s::S12)
                 .gap(s::S8)
-                .bg(p.surface)
+                .bg(p.surface_1)
                 .border_1()
-                .border_color(p.border)
-                .rounded(theme::radius::LG)
-                .child(
-                    div()
-                        .text(TextSize::Sm)
-                        .text_color(p.subtle_foreground)
-                        .child(name),
-                )
+                .border_color(p.separator)
+                .rounded(theme::radius::POSTER)
+                .child(div().text(TextRole::BodySm).text_color(p.ink_3).child(name))
                 .child(body)
         };
         let view = |id: &'static str, resource: &Resource<Vec<&'static str>>| {
@@ -2569,7 +2606,7 @@ impl Lab {
             .gap(layout::GRID_GAP)
             .child(
                 div()
-                    .text(TextSize::Lg)
+                    .text(TextRole::Title)
                     .weight(Weight::Semibold)
                     .child("Pattern states · ResourceView / StateView"),
             )
@@ -2654,9 +2691,9 @@ impl Render for Lab {
             .on_action(|_: &PreviousFocus, window, cx| window.focus_prev(cx))
             .size_full()
             .relative()
-            .bg(p.background)
-            .text_color(p.foreground)
-            .text(TextSize::Base)
+            .bg(p.canvas)
+            .text_color(p.ink_1)
+            .text(TextRole::Body)
             .child(content)
             .when(self.sheet, |el| el.child(self.play_sheet(cx)))
     }
@@ -2812,10 +2849,10 @@ impl Render for LabHost {
         div()
             .size_full()
             .relative()
-            .bg(p.background)
-            .text_color(p.foreground)
+            .bg(p.canvas)
+            .text_color(p.ink_1)
             .font_family(ui::theme::typography::UI_FAMILY)
-            .text(TextSize::Base)
+            .text(TextRole::Body)
             .child(self.0.clone())
     }
 }
@@ -3058,9 +3095,9 @@ impl Render for ProductionScene {
         div()
             .size_full()
             .relative()
-            .bg(p.background)
-            .text_color(p.foreground)
-            .text(TextSize::Base)
+            .bg(p.canvas)
+            .text_color(p.ink_1)
+            .text(TextRole::Body)
             // Keyboard traversal for native focus captures of production scenes.
             .key_context("KinemaLab")
             .track_focus(&self.focus)
@@ -3076,7 +3113,7 @@ impl Render for ProductionScene {
                         .justify_end()
                         .items_center()
                         .px(s::S20)
-                        .bg(p.surface)
+                        .bg(p.surface_1)
                         .child(
                             Popover::new("fixture-transfers")
                                 .trigger(
