@@ -44,6 +44,7 @@ pub(crate) use fixtures::local_fixture_title;
 mod hero;
 #[cfg(all(test, feature = "ui-probe-test"))]
 mod interaction_tests;
+mod labels;
 mod layout;
 mod local;
 mod personal;
@@ -66,8 +67,8 @@ use std::{cell::Cell, collections::HashMap, rc::Rc};
 mod geometry {
     pub use crate::ui::theme::layout::detail::{
         CAST_MAX, CAST_MIN, EPISODE_CARD_MAX, EPISODE_CARD_MIN, EPISODE_GRID_GAP, FACT_LABEL_WIDTH,
-        HERO_TITLE_COMPACT_BELOW, HERO_VIEWPORT_FRACTION, META_DOT, PAGE_MAX_WIDTH, SIMILAR_GAP,
-        SIMILAR_MAX, SIMILAR_MIN, STREAMS_POSTER_WIDTH, STREAMS_POSTER_WIDTH_NARROW,
+        META_DOT, PAGE_MAX_WIDTH, SIMILAR_GAP, SIMILAR_MAX, SIMILAR_MIN, STREAMS_POSTER_WIDTH,
+        STREAMS_POSTER_WIDTH_NARROW,
     };
     /// Skeleton row counts, roughly one screenful.
     pub const STREAM_SKELETON_ROWS: usize = 6;
@@ -334,8 +335,8 @@ pub(crate) struct Detail {
 /// Revision, season and episode list of the last `Detail::episodes` derivation.
 type EpisodesMemo = (u64, Option<u32>, Rc<Vec<CatalogEpisode>>);
 impl Detail {
-    /// How far the overview body has scrolled under the floating header
-    /// (zero on the Streams page, which is inset below the header instead).
+    /// How far the overview body has scrolled beneath the title-bar header
+    /// (it firms up the header's bottom edge; zero on the Streams page).
     pub(crate) fn scrolled_under_header(&self) -> Pixels {
         if self.page == Page::Overview {
             (-self.scroll.offset().y).max(Pixels::ZERO)
@@ -1186,9 +1187,7 @@ impl Render for Detail {
             }
         };
         let direction = self.page_direction;
-        // Overview content runs under the transparent header (hero art reaches
-        // the window top). The Streams page paints its own background to y=0 and
-        // insets its content, so the header blends without a seam.
+        // Both pages are laid out below the title-bar header, never under it.
         let page = div().relative().size_full().child(page);
         let page = if self.page_generation > 0 {
             let travel = COLUMN.effect.distance() * direction;
@@ -1208,7 +1207,7 @@ impl Render for Detail {
             .child(page);
         let content = content.animate_enter("detail-open", CONTENT, cx);
         crate::ui::blocks::ambient_background::AmbientBackground::new(ambient, mode)
-            .corners(crate::ui::blocks::window_frame::frame_corners(window, cx))
+            .corners(crate::ui::blocks::window_frame::page_corners(window, cx))
             .child(div().relative().size_full().child(content))
     }
 }

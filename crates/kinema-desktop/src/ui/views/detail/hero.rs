@@ -107,50 +107,62 @@ impl Detail {
         items
     }
 
-    /// The accent overline above the title: the kind, and where Continue
-    /// will pick up (`Series · Continue S1 E3`).
-    fn overline(&self, cx: &mut Context<Self>) -> SharedString {
-        let kind = if self.is_series() { "Series" } else { "Movie" };
-        match self.primary_action(cx) {
+    /// What the primary button does, as a label request: Resume when the
+    /// embedded player can pick up a saved position.
+    fn primary_label(&self, action: &PrimaryAction, cx: &mut Context<Self>) -> labels::Primary {
+        match action {
+            PrimaryAction::Episodes => labels::Primary::Episodes,
             PrimaryAction::Continue(season, episode) => {
-                format!("{kind} · Continue S{season} E{episode}").into()
+                match self.resume_offered(Some((*season, *episode)), cx) {
+                    Some(point) => labels::Primary::Resume {
+                        episode: Some((*season, *episode)),
+                        at: point.timestamp(),
+                    },
+                    None => labels::Primary::Continue(*season, *episode),
+                }
             }
-            _ => kind.into(),
+            PrimaryAction::Streams => match self.resume_offered(None, cx) {
+                Some(point) => labels::Primary::Resume {
+                    episode: None,
+                    at: point.timestamp(),
+                },
+                None => labels::Primary::Play,
+            },
+            PrimaryAction::Blocked(_) => labels::Primary::Play,
         }
+    }
+
+    /// The accent overline above the title: the kind, and where a saved
+    /// position stops when the primary resumes it.
+    fn overline(&self, cx: &mut Context<Self>) -> SharedString {
+        let action = self.primary_action(cx);
+        let stopped_at = match self.primary_label(&action, cx) {
+            labels::Primary::Resume { at, .. } => Some(at),
+            _ => None,
+        };
+        labels::overline(self.is_series(), stopped_at.as_deref()).into()
     }
 
     fn primary_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let action = self.primary_action(cx);
-        let (label, icon): (SharedString, _) = match &action {
-            PrimaryAction::Episodes => ("Episodes".into(), IconName::Tv),
-            PrimaryAction::Continue(season, episode) => (
-                match self.resume_offered(Some((*season, *episode)), cx) {
-                    Some(point) => progress::resume_label(Some((*season, *episode)), point),
-                    None => format!("Continue · S{season} E{episode}"),
-                }
-                .into(),
-                IconName::Play,
-            ),
-            PrimaryAction::Streams => (
-                match self.resume_offered(None, cx) {
-                    Some(point) => progress::resume_label(None, point),
-                    None => "Play".into(),
-                }
-                .into(),
-                IconName::Play,
-            ),
-            PrimaryAction::Blocked(_) => ("Play".into(), IconName::Play),
+        let icon = match &action {
+            PrimaryAction::Episodes => IconName::Tv,
+            _ => IconName::Play,
         };
+        let text = labels::primary(&self.primary_label(&action, cx));
         let blocked = match &action {
             PrimaryAction::Blocked(reason) => Some(*reason),
             _ => None,
         };
-        let mut button = Button::new("detail-primary", label)
+        let mut button = Button::new("detail-primary", text.label.clone())
             .variant(ButtonVariant::Primary)
             .size(ButtonSize::Lg)
             .icon(icon)
             .focus_handle(self.primary_focus.clone())
             .on_click(cx.listener(|this, _, _, cx| this.run_primary(cx)));
+        if text.name != text.label {
+            button = button.name(text.name.clone()).tooltip(text.name);
+        }
         // The reason becomes the tooltip of the disabled button.
         if let Some(reason) = blocked {
             button = button.disabled_because(reason);
@@ -168,7 +180,7 @@ impl Detail {
         viewport: Size<Pixels>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (viewport, viewport_height) = (viewport.width, viewport.height);
+        let viewport = viewport.width;
         let p = self.tinted_palette(cx);
         let (poster_url, backdrop) = self.hero_art(title, cx);
         let over_art = uses_over_art(backdrop.is_some(), theme::theme(cx).mode);
@@ -180,14 +192,8 @@ impl Detail {
             .backdrop(backdrop)
             .poster(poster)
             .fade_into(p.canvas)
-            .min_height(viewport_height * geometry::HERO_VIEWPORT_FRACTION)
-            .title_role(if viewport < geometry::HERO_TITLE_COMPACT_BELOW {
-                TextRole::Display
-            } else {
-                TextRole::Hero
-            })
+            .title_role(layout::hero_title_role(title.name(), viewport))
             .eyebrow(self.overline(cx))
-            .top_inset(theme::metrics(cx).toolbar_height())
             .frame(gutter(cx), geometry::PAGE_MAX_WIDTH)
             .sizing(hero_layout.poster, hero_layout.overview_max)
             .overview_loading(status.busy && !status.loaded)
@@ -214,7 +220,7 @@ impl Detail {
         // Continue and Resume play without the stream list; this is the way back to it.
         if let PrimaryAction::Continue(season, episode) = self.primary_action(cx) {
             banner = banner.secondary(
-                Button::new("detail-choose-stream", "Choose stream")
+                Button::new("detail-choose-stream", labels::CHOOSE_STREAM)
                     .size(ButtonSize::Lg)
                     .icon(IconName::Menu)
                     .over_art(over_art)
@@ -223,21 +229,39 @@ impl Detail {
                     ),
             );
         }
-        banner = banner.secondary(if self.is_series() {
-            self.series_watched_toggle(cx)
-                .compact(compact)
-                .size(ButtonSize::Lg)
-                .over_art(over_art)
+        // Watched: the state word or the action; progress is a quiet
+        // caption beside it, never part of the label.
+        let (watched, caption) = if self.is_series() {
+            (
+                self.series_watched_toggle(cx),
+                self.series_tally(cx)
+                    .filter(|_| self.title_id(cx).is_some())
+                    .and_then(labels::watched_caption),
+            )
         } else {
-            self.movie_hero_toggle(cx)
+            (self.movie_hero_toggle(cx), None)
+        };
+        banner = banner.secondary(
+            watched
                 .compact(compact)
                 .size(ButtonSize::Lg)
-                .over_art(over_art)
-        });
-        // Library is a bookmark glyph, filled with the lamp when saved.
+                .over_art(over_art),
+        );
+        if let Some(caption) = caption.filter(|_| !compact) {
+            banner = banner.secondary(
+                div()
+                    .debug_selector(|| "detail-watched-caption".into())
+                    .text(TextRole::Label)
+                    .tabular()
+                    .text_color(p.ink_3)
+                    .pr(s::S8)
+                    .child(caption),
+            );
+        }
+        // Library: "Add to Library" / "In Library"; a bookmark glyph when narrow.
         banner = banner.secondary(
             self.membership_toggle(cx)
-                .compact(true)
+                .compact(compact)
                 .size(ButtonSize::Lg)
                 .over_art(over_art),
         );
@@ -313,7 +337,9 @@ impl Detail {
         } else {
             scroll = scroll.child(body_shell(facts, gutter));
         }
-        div()
+        // Below the header: only the frame's bottom corners are rounded.
+        let corners = crate::ui::blocks::window_frame::page_corners(window, cx);
+        crate::ui::blocks::window_frame::rounded_to_frame(div(), corners)
             .size_full()
             .bg(p.canvas)
             .child(

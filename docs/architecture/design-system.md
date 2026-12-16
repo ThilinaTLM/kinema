@@ -155,7 +155,7 @@ zero alpha; use it for gradient endpoints so fades do not pass through grey.
 **Derived states.** `palette.hover(base)` and `palette.pressed(base)` mix a
 fill toward `ink_1` by `HOVER_MIX` 0.045 and `PRESSED_MIX` 0.09: one and two
 tone steps (`surface_3` lands on `surface_4` and `surface_5`).
-`palette.glass()` returns the floating-header material as `(surface_3 @ GLASS,
+`palette.glass()` returns the translucent well material (search field, select) as `(surface_3 @ GLASS,
 surface_4 @ GLASS, rim_strong)`.
 
 **Contrast guarantees.** Unit tests in `color.rs` enforce these in both modes,
@@ -304,7 +304,8 @@ caller may override store `Option<Pixels>` and resolve `None` at render
 | `icon_target` | 28 | 48 | 48 | Icon-only buttons and cells |
 | `min_target` | 24 | 48 | 48 | Smallest hit target |
 | `page_inset` (x / y) | 20 / 20 | 20 / 20 | 48 / 27 | Page sides / top and bottom; TV is the overscan-safe area |
-| `toolbar_top()` = inset y; `toolbar_height()` = top + control Md; `page_top()` = height + inset y | 20, 52, 72 | 20, 68, 88 | 27, 83, 110 | Floating header |
+| `header_pad` (top / bottom) | 6 / 6 | 4 / 4 | 27 / 8 | Title-bar padding around the header controls; TV keeps the overscan inset on top |
+| `toolbar_top()` = pad top; `toolbar_height()` = pad top + control Md + pad bottom; `page_top()` = inset y | 6, 44, 20 | 4, 56, 20 | 27, 91, 27 | Title-bar header; pages start `page_top()` below it |
 | `focus_ring` | 2 | 2 | 3 | Ring width |
 | `type_step` | 0 | 0 | 1 | Type steps on TV (`text_at`) |
 
@@ -351,7 +352,7 @@ step of it, and add a new one only for a new meaning. The groups are:
 - **Ink:** `INK_SOFT`, `INK_THUMB`, `INK_FAINT`, `INK_REFRESH`,
   `DISABLED_OVER_ART`, `SCROLLBAR_IDLE`.
 - **Imagery and scrims:** `DIM_*`, `STATIC_PULSE`, `PULSE_MIN`, `SKELETON_*`,
-  `POSTER_SCRIM_PEAK`, `PLAYER_SCRIM`, `HEADER_SCRIM`, `HERO_*`, `AMBIENT_*`,
+  `POSTER_SCRIM_PEAK`, `PLAYER_SCRIM`, `HERO_*`, `AMBIENT_*`,
   `ART_WASH_*`, `BRAND_WASH_*`, `CONTENT_FADE_MIN`.
 
 ### Layout: `theme::layout`
@@ -366,7 +367,8 @@ are not allowed. Write derived values as arithmetic of other tokens, for example
 | `layout::breakpoints` | Size-class boundaries: `MEDIUM` 600, `EXPANDED` 840 (width), `COMPACT_HEIGHT` 480 |
 | `layout::thresholds` | Desktop-tuned view thresholds that predate size classes: `DETAIL_ACTIONS_COMPACT_BELOW` 900 (window), `STREAMS_INSPECTOR_MIN_FRAME` 1040 (content frame), `HEADER_COMPACT_BELOW` 1100 (window) |
 | `layout::detail` | Page max width, hero, facts, episodes, seasons, similar, cast, Streams and stream-row metrics |
-| `layout::browse` | Search widths, scrim ramp |
+| `layout::browse` | Search widths, search groups |
+| `layout::header`, `layout::window_frame` | Title-bar header: logo, unread dot, count badge, slot gaps, the rule before the window controls (`CONTROLS_RULE`), the scroll-edge ramp; frame inset and macOS traffic lights |
 | `layout::settings`, `layout::transfers` | Window and popover sizes; Settings form control and list widths |
 | `layout::player` | Window, dock, top bar, timeline, volume, help and diagnostics metrics |
 | `layout::controls` | Primitive metrics that are not component sizes (choice tile, carousel slop, scrollbar, menu min width, indicator, toast width, accent, visible and log limits, count badge, switch track, notification list height) |

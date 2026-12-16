@@ -492,7 +492,7 @@ fn header_tools_and_global_group_fit_inside_the_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn header_owns_clicks_but_lets_the_wheel_scroll_the_grid(cx: &mut TestAppContext) {
+fn header_is_a_title_bar_above_the_scrolling_page(cx: &mut TestAppContext) {
     cx.update(|cx| {
         theme::init(cx);
         theme::set_reduce_motion(true, cx);
@@ -512,21 +512,30 @@ fn header_owns_clicks_but_lets_the_wheel_scroll_the_grid(cx: &mut TestAppContext
     visual.simulate_resize(size(px(1280.), px(800.)));
     draw(main, cx);
     let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
-    // Wheel over the header still scrolls the page beneath it.
-    let empty_header = point(px(380.), px(24.));
+    let scrolled = |cx: &mut TestAppContext| browse.read_with(cx, |b, _| b.scrolled_under_header());
+    // The header is a title bar: the wheel over it does not scroll the page.
+    let empty_header = point(px(380.), px(22.));
     visual.simulate_event(ScrollWheelEvent {
         position: empty_header,
         delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-160.))),
         ..Default::default()
     });
     draw(main, cx);
-    assert!(browse.read_with(cx, |b, _| b.scrolled_under_header()) > Pixels::ZERO);
-    // A card now sits under the header; clicking the header must not open it.
+    assert_eq!(scrolled(cx), Pixels::ZERO);
+    // The page beneath it scrolls, and stays below the header.
+    visual.simulate_event(ScrollWheelEvent {
+        position: point(px(400.), px(400.)),
+        delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-160.))),
+        ..Default::default()
+    });
+    draw(main, cx);
+    assert!(scrolled(cx) > Pixels::ZERO);
+    // Clicking the header never reaches the page.
     visual.simulate_click(empty_header, Modifiers::default());
     draw(main, cx);
     main.read_with(cx, |v, _| assert!(matches!(v.route, Route::Browse)))
         .unwrap();
-    // The same card below the header still opens.
+    // A card below the header still opens.
     visual.simulate_click(point(px(100.), px(300.)), Modifiers::default());
     draw(main, cx);
     main.read_with(cx, |v, _| assert!(matches!(v.route, Route::Detail(_))))

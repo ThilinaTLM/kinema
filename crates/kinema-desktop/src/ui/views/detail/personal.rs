@@ -58,7 +58,7 @@ pub(super) struct MarkTip {
 pub(super) fn mark_tooltip(status: ToggleStatus, ready: bool) -> MarkTip {
     let (text, intent) = match status {
         ToggleStatus::Known { on, pending } => (
-            if on { "Mark unwatched" } else { "Mark watched" },
+            labels::mark(on),
             if pending || !ready {
                 MarkIntent::None
             } else {
@@ -330,19 +330,15 @@ impl Detail {
         };
         if let ToggleStatus::Known { on, pending: false } = self.membership_status(cx) {
             items.push(if on {
-                command("Remove from Library", Write::Membership(false))
+                command(labels::REMOVE_FROM_LIBRARY, Write::Membership(false))
             } else {
-                command("Add to Library", Write::Membership(true))
+                command(labels::ADD_TO_LIBRARY, Write::Membership(true))
             });
         }
         if !self.is_series()
             && let ToggleStatus::Known { on, pending: false } = self.movie_watched_status(cx)
         {
-            items.push(if on {
-                command("Mark as unwatched", Write::Movie(false))
-            } else {
-                command("Mark as watched", Write::Movie(true))
-            });
+            items.push(command(labels::mark(on), Write::Movie(!on)));
         }
         if !self.is_series() {
             items.extend(self.progress_menu(None, cx));
@@ -528,7 +524,7 @@ impl Detail {
         &self,
         cx: &mut Context<Self>,
     ) -> crate::ui::blocks::watched_toggle::WatchedToggle {
-        use crate::ui::blocks::watched_toggle::{WatchedLabels, WatchedToggle};
+        use crate::ui::blocks::watched_toggle::WatchedToggle;
         let weak = cx.entity().downgrade();
         let pending = self.coordinator.read(cx).personal(&self.title).pending;
         let busy = self.season_request_busy() || self.series_active() || pending;
@@ -549,7 +545,8 @@ impl Detail {
             }),
         };
         toggle
-            .labels(WatchedLabels::SERIES_HERO)
+            .labels(labels::HERO_WATCHED)
+            .show_count(false)
             .subject("series")
             .busy(busy)
             .on_change(move |wanted, _, cx| {
@@ -561,12 +558,12 @@ impl Detail {
         &self,
         cx: &mut Context<Self>,
     ) -> crate::ui::blocks::watched_toggle::WatchedToggle {
-        use crate::ui::blocks::watched_toggle::{WatchedLabels, WatchedToggle};
+        use crate::ui::blocks::watched_toggle::WatchedToggle;
         use kinema_core::watch_progress::Tally;
         let weak = cx.entity().downgrade();
         let toggle = |watched| {
             WatchedToggle::new("detail-watched", Tally { watched, total: 1 })
-                .labels(WatchedLabels::MOVIE)
+                .labels(labels::HERO_WATCHED)
                 .show_count(false)
         };
         match self.movie_watched_status(cx) {

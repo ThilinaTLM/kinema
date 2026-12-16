@@ -125,10 +125,9 @@ pub mod detail {
     pub const SEASON_TILE_MAX: Pixels = px(300.);
     pub const SEASON_TILE_GAP: Pixels = px(12.);
     pub const SEASON_POSTER_W: Pixels = px(40.);
-    /// Width budget of one season tab ("Season 12" plus padding), and the
-    /// room the season facts and action need beside the tabs.
+    /// Width budget of one season tab ("Season 12" plus padding); seasons
+    /// fall back to the tile grid when the tabs would not fit on one line.
     pub const SEASON_TAB_ESTIMATE: Pixels = px(92.);
-    pub const SEASON_BAR_RESERVE: Pixels = px(420.);
     pub const STREAMS_POSTER_WIDTH: Pixels = px(104.);
     pub const STREAMS_POSTER_WIDTH_NARROW: Pixels = px(80.);
     pub const STREAMS_DOCK_CLEARANCE: Pixels = px(96.);
@@ -151,15 +150,20 @@ pub mod detail {
     pub const HERO_SIDE_SCRIM_REACH: f32 = 0.7;
     /// Fraction of the hero width the end-edge shade covers.
     pub const HERO_END_SCRIM_REACH: f32 = 0.3;
-    /// The Detail hero is at least this fraction of the window height, so
-    /// the artwork leads the page.
-    pub const HERO_VIEWPORT_FRACTION: f32 = 0.6;
     /// The dot between facts on the hero meta line.
     pub const META_DOT: Pixels = px(3.);
     /// Below this window width the hero title drops from `Hero` to `Display`.
     pub const HERO_TITLE_COMPACT_BELOW: Pixels = px(900.);
+    /// Longest title (characters) set in `Hero` capitals; longer titles step
+    /// down to `Display`, and past `HERO_TITLE_DISPLAY_MAX_CHARS` to
+    /// `Headline`, so long titles wrap in at most a few lines.
+    pub const HERO_TITLE_HERO_MAX_CHARS: usize = 24;
+    pub const HERO_TITLE_DISPLAY_MAX_CHARS: usize = 60;
     /// The poster scales with the window, within these bounds.
     pub const HERO_POSTER_FRACTION: f32 = 0.14;
+    /// Phone widths: the poster is ~28 % of the window, at least this wide.
+    pub const HERO_POSTER_PHONE_FRACTION: f32 = 0.28;
+    pub const HERO_POSTER_PHONE_MIN: Pixels = px(80.);
     pub const HERO_POSTER_MIN: Pixels = px(160.);
     pub const HERO_POSTER_MAX: Pixels = px(240.);
     /// Streams inspector: a fraction of the frame within bounds.
@@ -180,10 +184,6 @@ pub mod browse {
     pub const SEARCH_MIN_WIDTH: Pixels = px(180.);
     /// The search's minimum when the header also holds the window controls.
     pub const SEARCH_MIN_WIDTH_FRAMED: Pixels = px(112.);
-    /// Height of the header scrim ramp (`main_window.rs` SCRIM_RAMP).
-    pub const SCRIM_RAMP: Pixels = px(24.);
-    /// Fraction of the header scrim ramp that stays at full strength.
-    pub const SCRIM_HOLD: f32 = 0.6;
     /// Widest inline notice (failure, load more) inside a search group.
     pub const SEARCH_NOTICE_MAX_WIDTH: Pixels = px(560.);
     /// Space above every search group header after the first.
@@ -222,6 +222,14 @@ pub mod header {
     pub const LEADING_GAP: Pixels = super::super::space::S16;
     /// Gap between the quiet icon buttons at the end of the header.
     pub const TRAILING_GAP: Pixels = super::super::space::S2;
+    /// Height of the vertical rule between the app actions and the window
+    /// controls, and the extra space on each side of it (beyond the
+    /// trailing gap).
+    pub const CONTROLS_RULE: Pixels = px(20.);
+    pub const CONTROLS_RULE_MARGIN: Pixels = super::super::space::S4;
+    /// Scroll distance over which the title bar's bottom edge goes from the
+    /// resting separator to the strong rim once content is beneath it.
+    pub const SCROLL_EDGE_RAMP: Pixels = px(24.);
 }
 
 /// The client-side window frame (`blocks::window_frame`).
@@ -232,8 +240,8 @@ pub mod window_frame {
     pub const FRAME_INSET: Pixels = px(10.);
     /// Header space kept clear for the macOS traffic lights.
     pub const TRAFFIC_LIGHTS: Pixels = px(76.);
-    /// Where the traffic lights sit, centred on the header's control row.
-    pub const TRAFFIC_LIGHTS_ORIGIN: Point<Pixels> = point(px(20.), px(30.));
+    /// Where the traffic lights sit, centred on the 44 px title-bar row.
+    pub const TRAFFIC_LIGHTS_ORIGIN: Point<Pixels> = point(px(16.), px(15.));
 }
 
 pub mod settings {

@@ -161,6 +161,25 @@ pub fn frame_corners(window: &Window, cx: &App) -> Corners<Pixels> {
     }
 }
 
+/// [`frame_corners`] of the title-bar header: the top corners only.
+pub fn header_corners(window: &Window, cx: &App) -> Corners<Pixels> {
+    Corners {
+        bottom_left: Pixels::ZERO,
+        bottom_right: Pixels::ZERO,
+        ..frame_corners(window, cx)
+    }
+}
+
+/// [`frame_corners`] of a page laid out below the header: the bottom
+/// corners only (the header covers the top ones).
+pub fn page_corners(window: &Window, cx: &App) -> Corners<Pixels> {
+    Corners {
+        top_left: Pixels::ZERO,
+        top_right: Pixels::ZERO,
+        ..frame_corners(window, cx)
+    }
+}
+
 /// The window panel inside the client frame's transparent border, in window
 /// coordinates. Use it instead of `viewport_size()` for layout and anchors:
 /// with client decorations the surface also holds the shadow.

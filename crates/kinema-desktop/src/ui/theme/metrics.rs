@@ -2,7 +2,7 @@
 //! and [`Metrics`].
 //!
 //! Everything that sizes interactive or page chrome (control heights, rows,
-//! chips, icons, hit targets, page insets, the floating header, the focus ring)
+//! chips, icons, hit targets, page insets, the title-bar header, the focus ring)
 //! lives here rather than in [`super::size`], so a density change is one switch
 //! read with `theme::metrics(cx)`. [`Metrics::pointer`] is the desktop look and
 //! the only density the shipped app uses today.
@@ -52,7 +52,7 @@ impl Density {
 pub enum ControlSize {
     /// Inline and form controls (pointer 28).
     Sm,
-    /// Prominent and floating-header controls (pointer 32).
+    /// Prominent and header controls (pointer 32).
     #[default]
     Md,
     /// Hero actions over artwork (pointer 40).
@@ -69,6 +69,13 @@ impl ControlSize {
 pub struct Inset {
     pub x: Pixels,
     pub y: Pixels,
+}
+
+/// Vertical padding of the title-bar header around its control row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeaderPad {
+    pub top: Pixels,
+    pub bottom: Pixels,
 }
 
 /// Component and page metrics for one [`Density`]. Read the active one with
@@ -99,6 +106,9 @@ pub struct Metrics {
     pub min_target: Pixels,
     /// Main-window page inset (sides, and top/bottom of pages).
     pub page_inset: Inset,
+    /// Title-bar header padding above and below its control row. TV keeps
+    /// the overscan-safe inset above the controls.
+    pub header_pad: HeaderPad,
     /// Focus-ring width.
     pub focus_ring: Pixels,
     /// Type steps applied to every [`TextRole`] (see [`Metrics::text`]).
@@ -132,6 +142,10 @@ impl Metrics {
                 x: px(20.0),
                 y: px(20.0),
             },
+            header_pad: HeaderPad {
+                top: px(6.0),
+                bottom: px(6.0),
+            },
             focus_ring: px(2.0),
             type_step: 0,
         }
@@ -158,6 +172,10 @@ impl Metrics {
             page_inset: Inset {
                 x: px(20.0),
                 y: px(20.0),
+            },
+            header_pad: HeaderPad {
+                top: px(4.0),
+                bottom: px(4.0),
             },
             focus_ring: px(2.0),
             type_step: 0,
@@ -186,6 +204,10 @@ impl Metrics {
                 x: px(48.0),
                 y: px(27.0),
             },
+            header_pad: HeaderPad {
+                top: px(27.0),
+                bottom: px(8.0),
+            },
             focus_ring: px(3.0),
             type_step: 1,
         }
@@ -208,25 +230,25 @@ impl Metrics {
         }
     }
 
-    /// Every floating-header control (chips, segmented, search, icon groups).
+    /// Every header control (chips, segmented, search, icon groups).
     pub const fn toolbar_control(&self) -> Pixels {
         self.control(ControlSize::Md)
     }
 
-    /// Space above the floating-header controls; matches the gap below them
-    /// to page content so the header row reads balanced.
+    /// Space above the header controls inside the title bar.
     pub fn toolbar_top(&self) -> Pixels {
-        self.page_inset.y
+        self.header_pad.top
     }
 
-    /// Floating header: top padding plus one control row.
+    /// The title-bar header: padding, one control row, padding. Pages are
+    /// laid out below it, never under it.
     pub fn toolbar_height(&self) -> Pixels {
-        self.toolbar_top() + self.toolbar_control()
+        self.header_pad.top + self.toolbar_control() + self.header_pad.bottom
     }
 
-    /// Where page content starts beneath the floating header.
+    /// Where page content starts inside the page area beneath the header.
     pub fn page_top(&self) -> Pixels {
-        self.toolbar_height() + self.page_inset.y
+        self.page_inset.y
     }
 
     /// `role` at this density's [`Metrics::type_step`]. Components that read
@@ -263,22 +285,29 @@ mod tests {
                 y: px(20.0)
             }
         );
-        assert_eq!(m.toolbar_top(), px(20.0));
-        assert_eq!(m.toolbar_height(), px(52.0));
-        assert_eq!(m.page_top(), px(72.0));
+        assert_eq!(m.toolbar_top(), px(6.0));
+        assert_eq!(m.toolbar_height(), px(44.0));
+        assert_eq!(m.page_top(), px(20.0));
         assert_eq!(m.type_step, 0);
         assert_eq!(Metrics::default(), m);
     }
 
     #[test]
-    fn header_row_is_balanced_against_the_page_inset() {
+    fn header_is_a_compact_title_bar() {
         for density in Density::ALL {
             let m = Metrics::for_density(density);
             assert_eq!(m.density, density);
-            assert_eq!(m.toolbar_height(), m.toolbar_top() + m.toolbar_control());
-            assert_eq!(m.page_top(), m.toolbar_height() + m.page_inset.y);
-            assert_eq!(m.toolbar_top(), m.page_top() - m.toolbar_height());
+            assert_eq!(
+                m.toolbar_height(),
+                m.header_pad.top + m.toolbar_control() + m.header_pad.bottom
+            );
+            assert_eq!(m.page_top(), m.page_inset.y);
         }
+        // Pointer is a 44 px title bar; touch keeps its 48 px controls.
+        assert_eq!(Metrics::pointer().toolbar_height(), px(44.0));
+        assert_eq!(Metrics::touch().toolbar_height(), px(56.0));
+        // TV keeps the overscan-safe inset above the controls.
+        assert_eq!(Metrics::tv().toolbar_top(), Metrics::tv().page_inset.y);
     }
 
     #[test]

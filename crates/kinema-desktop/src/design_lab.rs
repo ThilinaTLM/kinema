@@ -48,7 +48,7 @@ use crate::{
 
 actions!(design_lab, [NextFocus, PreviousFocus]);
 
-const SCENES: [&str; 64] = [
+const SCENES: [&str; 65] = [
     "patterns",
     "patterns-states",
     "detail-live-tmdb-movie",
@@ -78,6 +78,7 @@ const SCENES: [&str; 64] = [
     // wheel-scrolls the page to show the header scrim over long content.
     "detail-live-window-tmdb-movie",
     "detail-live-window-tmdb-movie-scrolled",
+    "detail-live-window-tmdb-movie-long-title",
     "detail-live-window-tmdb-movie-streams",
     "detail-live-window-tmdb-series",
     "detail-live-window-tmdb-series-scrolled",
@@ -2642,7 +2643,12 @@ impl ProductionScene {
                 } else {
                     MediaKind::Movie
                 },
-                name: title.name().into(),
+                // A long title steps the hero type down and wraps.
+                name: if scene.contains("long-title") {
+                    "The Quiet Orbit: Chronicles of the Last Engineer and the Signal Beyond".into()
+                } else {
+                    title.name().into()
+                },
                 overview: title.overview().map(str::to_owned),
                 release_info: Some("2024".into()),
                 poster_url: Some("https://image.tmdb.org/t/p/w500/show-poster.jpg".into()),

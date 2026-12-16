@@ -96,8 +96,6 @@ pub const SKELETON_PULSE_SPAN: f32 = 0.5;
 pub const POSTER_SCRIM_PEAK: f32 = 0.92;
 /// Player bottom text scrim (`player_window.rs` 0.7).
 pub const PLAYER_SCRIM: f32 = 0.7;
-/// Peak opacity of the main-window header scrim (`main_window.rs` SCRIM_ALPHA).
-pub const HEADER_SCRIM: f32 = 0.92;
 /// Hero veil and side scrim defaults (`media_hero.rs`): an even veil over
 /// the backdrop, then the reading scrim from the start edge (its peak, and
 /// what it leaves over the far side), and a light shade at the end edge.
@@ -152,7 +150,6 @@ mod tests {
             SKELETON_PULSE_MIN,
             POSTER_SCRIM_PEAK,
             PLAYER_SCRIM,
-            HEADER_SCRIM,
             HERO_VEIL,
             HERO_SIDE_SCRIM,
             AMBIENT_DARK,

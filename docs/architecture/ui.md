@@ -47,18 +47,22 @@ flowchart LR
 
 ### Toolbar
 
-There is one floating header language for every main-window view, and only the
-contents of its slots change. Header controls are `toolbar_control()` high
-(`ControlSize::Md`). The toolbar owns pointer hits across its height, and the
-wheel still scrolls the page. Once content scrolls under the toolbar, a
-canvas-colored top scrim fades in; its strip follows the window's corner arc
-when the frame is rounded.
+There is one header language for every main-window view, and only the
+contents of its slots change. The header is the window's **title bar**: a solid
+`surface_1` band `toolbar_height()` tall (44 px on pointer, 56 touch; TV keeps
+the overscan inset above its controls) with a hairline `separator` along its
+bottom edge and the frame's top corners. Pages are laid out **below** it and
+never scroll under it; there is no scrim or translucency. Once the page has
+scrolled, the bottom edge firms up toward `rim_strong`
+(`toolbar::scroll_edge`, read at paint time). Header controls are
+`toolbar_control()` high (`ControlSize::Md`). The Settings window uses the same
+`Toolbar` as its title row.
 
 | Slot | Browse | Detail / Streams |
 | --- | --- | --- |
-| Leading | Logo mark, **Discover / Library** text tabs (lamp underline), kind segmented control (Movies/Series; All/Movies/Series in Library) | Back |
+| Leading | Logo mark, **Discover / Library** text tabs (lamp underline), kind segmented control (Movies/Series; All/Movies/Series in Library) | Back (a quiet icon button) |
 | Center | Search, 180–440 px (112 px minimum when the header also holds window controls) | — |
-| Trailing | **Filters** chip with an active-count badge, then the global capsule, then the [window controls](#window-frame) | Global capsule, window controls |
+| Trailing | **Filters** chip with an active-count badge, then the global capsule, a vertical rule, then the [window controls](#window-frame) | Global capsule, rule, window controls |
 
 The global capsule holds the transfers status, the
 [notifications](#toasts) bell, Settings and the overflow menu (Open local file,
@@ -91,14 +95,17 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   contents, and every control is occluded, so pressing a control never moves
   the window. The drag region has no a11y node and no tab stop.
 - **Controls** always sit at the far right, filtered by `window_controls()`
-  (the desktop's button layout is not followed). They are quiet icon buttons
+  (the desktop's button layout is not followed), set apart from the app
+  actions by a short vertical `separator` rule. They are quiet icon buttons
   with role Button and names Minimize, Maximize or Restore, and Close; Close
   hovers `err`. In the player they replace the close button.
 - **Frame.** An untiled client frame is inset by `FRAME_INSET` (room for the
   `window_lift` shadow and the resize edges, with the matching cursors),
   rounded to `radius::PANEL` with a rim. Maximized, fullscreen or tiled edges
-  are full-bleed. Full-bleed layers (canvas, hero art, player, settings) round
-  with `rounded_to_frame`, and layout measures `content_size`, not the
+  are full-bleed. Full-bleed layers (canvas, player, settings) round
+  with `rounded_to_frame`; the header takes the top corners
+  (`header_corners`) and a page below it only the bottom ones
+  (`page_corners`), so nothing under the header is rounded, and layout measures `content_size`, not the
   viewport, because the surface includes the inset.
 - **Settings** gets its own title row ("Settings") when the frame is a title
   bar; the embedded welcome sheet does not.
@@ -155,6 +162,12 @@ The `ui::blocks::window_frame` block owns all of it; views only place
 ### Detail
 
 - A single scrolling page with a 2400 px maximum frame and the shared page inset.
+  The hero starts right under the header with the page inset above it; its
+  poster and story column are top-aligned and its height follows its content,
+  with the backdrop behind it (no empty band above the title). Titles of up
+  to 24 characters are `Hero` capitals; longer ones step down to `Display`,
+  past 60 to `Headline`, and wrap (`layout::hero_title_role`); narrow windows
+  start at `Display` and phones use `Headline`.
   The hero holds the poster and, in one left-aligned story column: title, meta
   line, a key-facts row (ratings, status, network, air dates; wraps when
   narrow), tagline, overview and actions. Nothing sits in a right-hand panel.
@@ -165,11 +178,20 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   movies show writers, studios and countries; series show creators, writers,
   studios, countries, episode length and language. Empty facts are dropped,
   and an empty block is not rendered.
-- **Series order:** hero → Episodes (wrapping season tiles with progress, a
-  next-up highlight, and **Continue · SxEy** in the hero) → About → Cast →
-  Similar.
-- The hero has **one primary action** (Play, Resume or Continue). Library,
-  watched and other actions are secondary buttons from the same 32 px family.
+- **Series order:** hero → Episodes (season tabs, or wrapping season tiles
+  with progress for long series, a next-up highlight, and **Continue S1 E3**
+  in the hero) → About → Cast → Similar.
+- **Season header:** the season tabs' labels and lamp underline sit on the
+  content's left edge (the tab padding hangs into the gutter). Under them, on
+  the left, the season's meta line (`2022 · 8 episodes · 3 of 8 watched`)
+  and its action (**Mark watched** / **Mark unwatched**), then the season
+  overview across the full content width, clamped to two lines with
+  More/Less.
+- The hero has **one primary action**: **Play**, **Resume** (movie) /
+  **Resume S1 E3**, **Continue S1 E3** or **Episodes**. A saved position is
+  written in the overline (`Movie · Stopped at 24:18`) and the accessible
+  name (`Resume from 24:18`), never in the label. Library, watched and other
+  actions are secondary buttons from the same family.
 - Detail actions are **the same from every entry point** (Discover, Library,
   search, recommendations). Only the Back target differs.
 - **Library (Local) titles show the same sections as Discover.** The saved
@@ -370,10 +392,11 @@ over it), aligned with the header's right edge, newest on top.
 - **Placement:** posters have an always-visible top-right bookmark. The movie
   hero has membership and watched toggles. The show hero has membership only.
   Episode stills have a top-right watched toggle. The series hero uses a
-  tri-state `WatchedToggle`; the season header writes its progress in the meta
-  line ("3 of 8 watched") and offers the same control in `action_form` right
-  under it: an outlined verb button ("Mark Season 1 as watched/unwatched")
-  whose glyph previews the result. Both apply immediately. Tooltips and accessible
+  tri-state `WatchedToggle` labelled **Mark watched** / **Watched**, with
+  the progress as a quiet caption beside it ("3 of 12 watched"); the season
+  header writes its progress in the meta line ("3 of 8 watched") and offers
+  an outlined verb button beside it (**Mark watched** / **Mark unwatched**;
+  named "Mark Season 1 as watched") whose glyph previews the result. Both apply immediately. Tooltips and accessible
   names describe the *next* action.
 - **Child controls never bubble** into card, Detail, Streams or playback
   navigation.
@@ -390,9 +413,15 @@ over it), aligned with the header's right edge, newest on top.
   with nothing highlighted. A menu opened with the keyboard highlights the first
   enabled row. If any row has a leading icon, every row gets one.
 - **Action labels are short and meaningful, and never end in "…".** Name the
-  action in a word or two (**Add file**, **Search online**) and let the
-  surrounding menu or panel supply the context. Status text such as
-  "Loading…" keeps its ellipsis.
+  action in a word or two (**Add file**, **Search online**, **Mark watched**)
+  and let the surrounding menu, panel or section supply the context; the
+  accessible name and tooltip carry the full wording ("Mark Season 1 as
+  watched"). Counts and timestamps are never part of a label: they go in a
+  quiet caption, a meta line or the overline. Detail takes every action word
+  from one module (`views/detail/labels.rs`): **Play**, **Resume**,
+  **Continue S1 E3**, **Episodes**, **Choose stream**, **Mark watched** /
+  **Mark unwatched** / **Watched**, **Add to Library** / **In Library**.
+  Status text such as "Loading…" keeps its ellipsis.
 - **Context menus** exist on cards, episodes, streams, transfer rows and text
   inputs. Copied values never include credentials or debrid links.
 - **Never shrink text to fit.** Wrap it, clamp it with `clamp_lines`, or

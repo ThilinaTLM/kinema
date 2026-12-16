@@ -1,15 +1,16 @@
 //! The main-window header, shared by every main-window view.
 //!
-//! Lamp (docs/architecture/ui.md "Toolbar"): the header is a **scrim, not a
-//! toolbar of boxes**. Nothing in it is boxed in glass: the scope is a row of
-//! text tabs, the kind a segmented well, search a centered well, and the
-//! global tools quiet ghost icons. The page scrolls under it, and the main
-//! window fades a canvas scrim in behind it once content is underneath.
+//! Lamp (docs/architecture/ui.md "Toolbar"): the header is the window's
+//! **title bar**: a solid `surface_1` band, `toolbar_height()` tall, with a
+//! hairline separator along its bottom edge. Pages are laid out below it and
+//! never scroll under it. Nothing in it is boxed in glass: the scope is a row
+//! of text tabs, the kind a segmented well, search a centered well, and the
+//! global tools quiet ghost icons; a vertical rule sets the window controls
+//! apart from the app actions.
 //!
 //! - [`Toolbar`]: the header row with fixed slots: *leading* (logo, scope,
 //!   kind, back), *center* (search or nothing) and *trailing* (view tools,
-//!   then the global group). It owns pointer hits across its height, so
-//!   clicks never fall through to the page, while the wheel still scrolls it.
+//!   then the global group, then the window controls).
 //! - [`LogoMark`]: the lit Kinema mark at the start of the Browse header.
 //! - [`ToolbarGroup`]: a quiet cluster of icon controls (no capsule).
 //! - [`ToolbarChip`]: the face of a header popover trigger (Filters): a quiet
@@ -36,8 +37,12 @@ use gpui::{prelude::*, *};
 
 use super::window_frame::{self, WindowControls};
 
-/// The floating header row. Slots are laid out so the center stays centered
-/// regardless of what each side holds.
+/// How far the page below the header has scrolled, read at paint time.
+pub type ScrollProbe = std::rc::Rc<dyn Fn(&App) -> Pixels>;
+
+/// The title-bar header row. Slots are laid out so the center stays
+/// centered regardless of what each side holds. It is a block in the
+/// layout flow (`flex_none`, full width): put it above the page.
 #[derive(IntoElement)]
 pub struct Toolbar {
     leading: Vec<AnyElement>,
@@ -48,6 +53,7 @@ pub struct Toolbar {
     center_width: Pixels,
     center_min_width: Pixels,
     controls: Option<WindowControls>,
+    scrolled: Option<ScrollProbe>,
 }
 impl Default for Toolbar {
     fn default() -> Self {
@@ -64,10 +70,11 @@ impl Toolbar {
             center_width: SEARCH_WIDTH,
             center_min_width: SEARCH_MIN_WIDTH,
             controls: None,
+            scrolled: None,
         }
     }
     /// The window controls drawn at the very end when the header is the
-    /// window's title bar (see `window_frame`).
+    /// window's title bar (see `window_frame`), after a vertical rule.
     pub fn window_controls(mut self, controls: WindowControls) -> Self {
         self.controls = Some(controls);
         self
@@ -75,6 +82,12 @@ impl Toolbar {
     /// Horizontal inset so the row lines up with the page content beneath.
     pub fn inset(mut self, inset: Pixels) -> Self {
         self.inset = Some(inset);
+        self
+    }
+    /// The page's scroll offset: the bottom edge firms up from the resting
+    /// separator to the strong rim once content is beneath the header.
+    pub fn scrolled(mut self, probe: ScrollProbe) -> Self {
+        self.scrolled = Some(probe);
         self
     }
     pub fn leading(mut self, child: impl IntoElement) -> Self {
@@ -96,29 +109,61 @@ impl Toolbar {
         self
     }
 }
+
+/// Strength (0..=1) of the header's bottom edge for a page scrolled by
+/// `scrolled`: 0 at the top, 1 once a ramp's worth of content is beneath.
+pub fn scroll_edge(scrolled: Pixels) -> f32 {
+    (scrolled / header::SCROLL_EDGE_RAMP).clamp(0., 1.)
+}
+
 impl RenderOnce for Toolbar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = *palette(cx);
         let m = metrics(cx);
         let frame = window_frame::frame_kind(window, cx);
+        // The title bar is the top of the window panel: follow its corners.
+        let corners = window_frame::header_corners(window, cx);
         // Controls occlude the drag layer behind them: pressing one never
         // moves the window.
         let solid = |child: AnyElement| div().flex_none().occlude().child(child);
         let leading_inset = frame.leading_inset(window);
+        let controls = self.controls.filter(|_| frame.draws_controls());
+        let has_controls = controls.is_some() && !window.is_fullscreen();
+        let rule_after_trailing = has_controls && !self.trailing.is_empty();
         // Sides never shrink below their controls: the center (search)
         // yields first, down to its minimum width.
         let side = || div().flex_1().flex().items_center();
-        div()
+        let scrolled = self.scrolled;
+        let edge = canvas(
+            |_, _, _| (),
+            move |bounds, _, window, cx| {
+                let strength = scrolled.as_ref().map_or(0., |s| scroll_edge(s(cx)));
+                let rest = p.separator;
+                let color = if strength <= 0. {
+                    rest
+                } else {
+                    rest.blend(p.rim_strong.opacity(strength))
+                };
+                window.paint_quad(fill(bounds, color));
+            },
+        )
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .h(size::HAIRLINE);
+        window_frame::rounded_to_frame(div(), corners)
             .id("toolbar")
             .debug_selector(|| "toolbar".into())
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
+            .relative()
+            .flex_none()
+            .w_full()
             .h(m.toolbar_height())
             .pt(m.toolbar_top())
-            // The row floats over scrolling content: it must own clicks and
-            // hover across its full height, but let the wheel scroll the page.
-            .block_mouse_except_scroll()
+            .pb(m.header_pad.bottom)
+            .bg(p.surface_1)
+            // The bar owns clicks and hover across its full height.
+            .occlude()
             .flex()
             .items_center()
             .gap(space::S16)
@@ -127,6 +172,7 @@ impl RenderOnce for Toolbar {
             .when(frame.header_is_titlebar(), |el| {
                 el.child(window_frame::DragRegion::new("toolbar-drag"))
             })
+            .child(edge)
             .child(
                 side()
                     .gap(header::LEADING_GAP)
@@ -151,8 +197,26 @@ impl RenderOnce for Toolbar {
                     .gap(space::S8)
                     .justify_end()
                     .children(self.trailing.into_iter().map(solid))
-                    .when(frame.draws_controls(), |el| el.children(self.controls)),
+                    .when(rule_after_trailing, |el| el.child(ControlsRule))
+                    .children(controls),
             )
+    }
+}
+
+/// The vertical rule between the app actions and the window controls.
+/// Decorative: no role.
+#[derive(IntoElement)]
+struct ControlsRule;
+impl RenderOnce for ControlsRule {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = palette(cx);
+        div()
+            .debug_selector(|| "toolbar-controls-rule".into())
+            .flex_none()
+            .mx(header::CONTROLS_RULE_MARGIN)
+            .w(size::HAIRLINE)
+            .h(header::CONTROLS_RULE)
+            .bg(p.separator)
     }
 }
 
@@ -610,6 +674,13 @@ impl RenderOnce for TransferStatus {
 mod tests {
     use super::*;
 
+    #[::core::prelude::v1::test]
+    fn the_bottom_edge_firms_up_once_content_is_beneath() {
+        assert_eq!(scroll_edge(Pixels::ZERO), 0.);
+        assert_eq!(scroll_edge(header::SCROLL_EDGE_RAMP / 2.), 0.5);
+        assert_eq!(scroll_edge(header::SCROLL_EDGE_RAMP * 4.), 1.);
+        assert_eq!(scroll_edge(-header::SCROLL_EDGE_RAMP), 0.);
+    }
     #[::core::prelude::v1::test]
     fn rate_uses_decimal_units() {
         assert_eq!(format_rate(0), "0 B/s");

@@ -1,9 +1,10 @@
 //! Detail episodes presentation.
 use super::*;
-use crate::ui::theme::layout::controls::{INDICATOR_THICKNESS, LIST_MARKER, LIST_MARKER_INSET};
+use crate::ui::theme::layout::controls::{
+    INDICATOR_THICKNESS, LIST_MARKER, LIST_MARKER_INSET, TAB_PAD_X,
+};
 use crate::ui::theme::layout::detail::{
-    OVERVIEW_MAX_WIDTH, SEASON_BAR_RESERVE, SEASON_POSTER_W, SEASON_TAB_ESTIMATE, SEASON_TILE_GAP,
-    SEASON_TILE_MAX, SEASON_TILE_MIN,
+    SEASON_POSTER_W, SEASON_TAB_ESTIMATE, SEASON_TILE_GAP, SEASON_TILE_MAX, SEASON_TILE_MIN,
 };
 use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 use crate::{
@@ -13,7 +14,6 @@ use crate::{
     ui::blocks::state_toggle::ToggleStatus,
     ui::blocks::thumb::{Thumb, ThumbState},
     ui::blocks::watch_mark::{WatchMark, WatchMarkState},
-    ui::blocks::watched_toggle::WatchedToggle,
     ui::motion::interaction::StateFill,
     ui::primitives::{Pressable, Tabs},
 };
@@ -356,7 +356,7 @@ impl Detail {
     }
 
     /// `(season, episode)` to continue with, from the episodes whose watched
-    /// state is known. Shared with the hero ("Continue · S6 E9").
+    /// state is known. Shared with the hero ("Continue S6 E9").
     #[allow(dead_code, reason = "consumed by the series hero Continue action")]
     pub(super) fn next_up(&self, cx: &App) -> Option<(u32, u32)> {
         self.next_up_in(&self.season_options, cx)
@@ -683,9 +683,10 @@ impl Detail {
             .into_any_element()
     }
 
-    /// The selected season's facts (`years · N episodes · K of N watched`)
-    /// and its "Mark Season N as watched/unwatched" action, for the end of
-    /// the season bar; and its clamped overview with More/Less below it.
+    /// The selected season's header under the season tabs: its facts
+    /// (`years · N episodes · K of N watched`) and the season action on one
+    /// line at the content edge, then its overview across the full content
+    /// width, clamped with More/Less.
     fn season_details(
         &mut self,
         season: u32,
@@ -717,27 +718,7 @@ impl Detail {
                     ToggleStatus::Known { pending: true, .. }
                 )
             });
-        let mut toggle = WatchedToggle::new(
-            "season-watched",
-            tally.unwrap_or(Tally {
-                watched: 0,
-                total: count as usize,
-            }),
-        )
-        .subject(personal::season_label(season))
-        .action_form(true)
-        .busy(pending)
-        .on_change({
-            let weak = cx.entity().downgrade();
-            move |watched, _, cx| {
-                let _ = weak.update(cx, |d, cx| d.request_season(season, watched, cx));
-            }
-        });
-        if !ready {
-            toggle = toggle.unavailable(personal::TRACKING_UNAVAILABLE);
-        } else if tally.is_none() {
-            toggle = toggle.unavailable("Watched status for this season isn\u{2019}t known yet.");
-        }
+        let action = self.season_action(season, tally, count, ready, pending, cx);
         let facts = div()
             .flex()
             .flex_wrap()
@@ -745,25 +726,26 @@ impl Detail {
             .gap(s::S12)
             .child(
                 div()
-                    .text(TextRole::Caption)
+                    .text(TextRole::Label)
                     .tabular()
                     .text_color(p.ink_3)
                     .child(meta.join(" \u{b7} ")),
             )
-            .child(toggle)
+            .child(action)
             .into_any_element();
         let open = self.season_overview_open == Some(season);
         let long = overview.as_deref().is_some_and(overview_needs_toggle);
         let overview = overview.map(|text| {
             div()
+                .w_full()
                 .flex()
                 .flex_col()
                 .gap(s::S4)
                 .child(
                     div()
+                        .w_full()
                         .text(TextRole::Body)
                         .text_color(p.ink_2)
-                        .max_w(OVERVIEW_MAX_WIDTH)
                         .when(!open, |el| el.clamp_lines(2))
                         .child(text),
                 )
@@ -791,8 +773,60 @@ impl Detail {
         (facts, overview)
     }
 
+    /// The season action: `Mark watched` / `Mark unwatched` (the tabs name
+    /// the season; the accessible name and tooltip spell it out). The glyph
+    /// previews the result.
+    fn season_action(
+        &self,
+        season: u32,
+        tally: Option<Tally>,
+        count: u32,
+        ready: bool,
+        pending: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use crate::ui::blocks::watched_toggle::{WatchedLabels, face};
+        let subject = personal::season_label(season);
+        let unavailable = if !ready {
+            Some(personal::TRACKING_UNAVAILABLE)
+        } else if tally.is_none() {
+            Some("Watched status for this season isn\u{2019}t known yet.")
+        } else {
+            None
+        };
+        let tally = tally.unwrap_or(Tally {
+            watched: 0,
+            total: count as usize,
+        });
+        let face = face(tally, WatchedLabels::DEFAULT, &subject, unavailable, false);
+        let text = labels::season_action(
+            &subject,
+            tally.state() == Some(watch_progress::WatchedState::All),
+        );
+        let mut button = Button::new("season-watched", text.label)
+            .size(ButtonSize::Sm)
+            .variant(ButtonVariant::Secondary)
+            .glyph(WatchMark::new(face.target_mark))
+            .busy(pending)
+            .name(text.name.clone());
+        match face.blocked_reason {
+            Some(reason) => button = button.disabled_because(reason),
+            None => button = button.tooltip(text.name),
+        }
+        if let Some(desired) = face.intent {
+            let weak = cx.entity().downgrade();
+            button = button.on_click(move |_, _, cx| {
+                let _ = weak.update(cx, |d, cx| d.request_season(season, desired, cx));
+            });
+        }
+        button.into_any_element()
+    }
+
     /// Seasons as text tabs with the lamp underline when they fit on one
-    /// line beside the season's facts; long series keep the wrapping grid.
+    /// line; long series keep the wrapping grid. Tab labels and their
+    /// underline sit on the content's left edge (the tabs' inner padding
+    /// hangs into the gutter). The season's facts and action follow on the
+    /// left, then its overview at full width.
     fn season_bar(
         &mut self,
         season: u32,
@@ -802,17 +836,14 @@ impl Detail {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let order = tile_order(&self.season_options);
-        let tabs_fit = SEASON_TAB_ESTIMATE * order.len() as f32 + SEASON_BAR_RESERVE <= width;
+        let tabs_fit = SEASON_TAB_ESTIMATE * order.len() as f32 <= width;
         let (facts, overview) = self.season_details(season, marks, cx);
-        let bar = if tabs_fit {
+        let selector = if tabs_fit {
             let weak = cx.entity().downgrade();
             div()
                 .w_full()
                 .flex()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap(s::S12)
+                .ml(-TAB_PAD_X)
                 .child(
                     Tabs::new(
                         "season-tabs",
@@ -827,25 +858,25 @@ impl Detail {
                         let _ = weak.update(cx, |this, cx| this.choose_season(n, cx));
                     }),
                 )
-                .child(facts)
                 .into_any_element()
         } else {
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(s::S12)
-                .child(self.season_selector(season, width, marks, next, cx))
-                .child(facts)
-                .into_any_element()
+            self.season_selector(season, width, marks, next, cx)
         };
         div()
             .w_full()
             .flex()
             .flex_col()
-            .gap(s::S8)
-            .child(bar)
-            .children(overview)
+            .gap(s::S12)
+            .child(selector)
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(s::S8)
+                    .child(facts)
+                    .children(overview),
+            )
             .into_any_element()
     }
 
@@ -1093,7 +1124,7 @@ impl Detail {
             )
             .context_menu(("episode-menu", id), move |_, _| {
                 let mut items = vec![
-                    menu_item("Play", {
+                    menu_item(labels::PLAY, {
                         let find = find.clone();
                         let ep = ep.clone();
                         move |_, cx| {
@@ -1101,7 +1132,7 @@ impl Detail {
                                 .update(cx, |s, cx| s.play_episode(ep.season, ep.number, None, cx));
                         }
                     }),
-                    menu_item("Choose stream", {
+                    menu_item(labels::CHOOSE_STREAM, {
                         let find = find.clone();
                         let ep = ep.clone();
                         move |_, cx| {
@@ -1109,7 +1140,7 @@ impl Detail {
                         }
                     }),
                     if watched_now {
-                        menu_item("Mark episode unwatched", {
+                        menu_item(labels::MARK_UNWATCHED, {
                             let find = find.clone();
                             let write_ref = write_ref.clone();
                             move |_, cx| {
@@ -1121,7 +1152,7 @@ impl Detail {
                             }
                         })
                     } else {
-                        menu_item("Mark episode watched", {
+                        menu_item(labels::MARK_WATCHED, {
                             let find = find.clone();
                             let write_ref = write_ref.clone();
                             move |_, cx| {
@@ -1133,23 +1164,23 @@ impl Detail {
                             }
                         })
                     },
-                    menu_item("Mark season watched", {
+                    menu_item(labels::MARK_SEASON_WATCHED, {
                         let find = find.clone();
                         move |_, cx| {
                             let _ = find.update(cx, |s, cx| s.request_season(season, true, cx));
                         }
                     }),
-                    menu_item("Mark season unwatched", {
+                    menu_item(labels::MARK_SEASON_UNWATCHED, {
                         let find = find.clone();
                         move |_, cx| {
                             let _ = find.update(cx, |s, cx| s.request_season(season, false, cx));
                         }
                     }),
-                    menu_item("Copy episode title", {
+                    menu_item(labels::COPY_EPISODE_TITLE, {
                         let name = name.clone();
                         move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(name.clone()))
                     }),
-                    menu_item("Copy episode number", {
+                    menu_item(labels::COPY_EPISODE_NUMBER, {
                         let marker = marker.clone();
                         move |_, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(marker.clone()))

@@ -1,5 +1,7 @@
 //! Cinematic detail header: blurred backdrop fading into the canvas, poster,
-//! title, meta chips, overview and action slots.
+//! title, meta chips, overview and action slots. It starts right under the
+//! title-bar header with the page inset above it; poster and story are
+//! top-aligned, so a tall window never opens an empty band above the title.
 //!
 //! Lamp: the artwork lights the page. A reading scrim falls from the start
 //! edge, a light shade sits on the end edge and the bottom melts into the
@@ -38,6 +40,12 @@ const OVERVIEW_SKELETON_LINES: usize = 3;
 /// Safety clamp for pathologically long overviews; normal ones (3-5 lines)
 /// show in full.
 const OVERVIEW_MAX_LINES: usize = 8;
+
+/// Most lines a title of `role` wraps to: two in `Hero` capitals, three
+/// once a long title has stepped down to a smaller role.
+pub fn title_lines(role: TextRole) -> usize {
+    if role == TextRole::Hero { 2 } else { 3 }
+}
 
 /// Whether controls over a backdrop should use dark over-art styling: only
 /// when dark art really sits behind them (dark mode with a backdrop).
@@ -199,8 +207,8 @@ impl MediaHero {
         self.overview_loading = loading;
         self
     }
-    /// Reserve space at the top for a floating header overlaying the hero;
-    /// the backdrop still extends to the top edge underneath it.
+    /// Extra space above the content, beyond the page inset (zero by
+    /// default; the header is above the hero, never over it).
     pub fn top_inset(mut self, inset: Pixels) -> Self {
         self.top_inset = inset;
         self
@@ -275,22 +283,13 @@ impl RenderOnce for MediaHero {
             }
         });
         let previous = state.read(cx).previous.clone();
-        // The hero sits at the top of the window: its full-bleed layers
-        // follow the rounded client frame's top corners (zero otherwise).
-        let corners = {
-            let frame = super::window_frame::frame_corners(window, cx);
-            Corners {
-                bottom_left: Pixels::ZERO,
-                bottom_right: Pixels::ZERO,
-                ..frame
-            }
-        };
-        let round = move |el: Div| super::window_frame::rounded_to_frame(el, corners);
-        let image_layer = move |image: Arc<RenderImage>| {
-            round(div().absolute().inset_0()).child(super::window_frame::rounded_to_frame(
-                img(image).object_fit(ObjectFit::Cover).size_full(),
-                corners,
-            ))
+        // The hero sits below the title-bar header: its full-bleed layers
+        // are plain rectangles, never rounded to the window frame.
+        let image_layer = |image: Arc<RenderImage>| {
+            div()
+                .absolute()
+                .inset_0()
+                .child(img(image).object_fit(ObjectFit::Cover).size_full())
         };
         let backdrop = self.backdrop.clone().map(|image| {
             let key = Arc::as_ptr(&image) as *const () as usize;
@@ -370,7 +369,7 @@ impl RenderOnce for MediaHero {
             })
         });
         let has_actions = self.primary.is_some() || !self.secondary.is_empty();
-        round(div())
+        div()
             .id(self.id)
             .relative()
             .w_full()
@@ -378,15 +377,14 @@ impl RenderOnce for MediaHero {
             .when(self.fill, |el| el.flex_grow_1().flex_shrink_0())
             .flex()
             .flex_col()
-            .justify_end()
             .overflow_hidden()
             .bg(canvas)
             .children(backdrop.into_iter().flatten())
             // Even veil keeps the art readable but present; the side scrim
             // protects the title.
             .when(has_backdrop, |el| {
-                el.child(round(div().absolute().inset_0()).bg(p.backdrop.opacity(self.veil)))
-                    .child(round(div().absolute().inset_0()).bg(linear_gradient(
+                el.child(div().absolute().inset_0().bg(p.backdrop.opacity(self.veil)))
+                    .child(div().absolute().inset_0().bg(linear_gradient(
                         90.,
                         linear_color_stop(canvas.opacity(self.side_scrim), 0.),
                         linear_color_stop(
@@ -394,7 +392,7 @@ impl RenderOnce for MediaHero {
                             HERO_SIDE_SCRIM_REACH,
                         ),
                     )))
-                    .child(round(div().absolute().inset_0()).bg(linear_gradient(
+                    .child(div().absolute().inset_0().bg(linear_gradient(
                         270.,
                         linear_color_stop(canvas.opacity(opacity::HERO_END_SCRIM), 0.),
                         linear_color_stop(transparent(canvas), HERO_END_SCRIM_REACH),
@@ -417,7 +415,7 @@ impl RenderOnce for MediaHero {
                         .child(
                             div()
                                 .flex()
-                                .items_end()
+                                .items_start()
                                 .gap(space::S24)
                                 .flex_1()
                                 .min_w_0()
@@ -445,7 +443,7 @@ impl RenderOnce for MediaHero {
                                                         .min_w_0()
                                                         .text(self.title_role)
                                                         .text_color(ink.ink_1)
-                                                        .clamp_lines(2)
+                                                        .clamp_lines(title_lines(self.title_role))
                                                         .child(
                                                             if self.title_role == TextRole::Hero {
                                                                 caps(&self.title)
@@ -511,8 +509,15 @@ impl RenderOnce for MediaHero {
 
 #[cfg(test)]
 mod tests {
-    use super::uses_over_art;
-    use crate::ui::theme::Mode;
+    use super::{title_lines, uses_over_art};
+    use crate::ui::theme::{Mode, typography::TextRole};
+
+    #[test]
+    fn smaller_title_roles_wrap_one_line_more() {
+        assert_eq!(title_lines(TextRole::Hero), 2);
+        assert_eq!(title_lines(TextRole::Display), 3);
+        assert_eq!(title_lines(TextRole::Headline), 3);
+    }
 
     #[test]
     fn over_art_only_for_dark_mode_with_a_backdrop() {
