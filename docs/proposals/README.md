@@ -115,8 +115,8 @@ What exists today (link the architecture page), and the constraints that apply.
 | [Desktop releases and distribution](desktop-releases.md) | platform | Draft |
 | [Player process isolation](player-process-isolation.md) | playback (debt) | Draft |
 | [Cancellable networking](cancellable-networking.md) | runtime (debt) | Draft |
-| [Mobile platforms](mobile-platforms.md) | platform | Accepted (direction) |
-| [Responsive layout](responsive-layout.md) | UI | Draft |
+| [Kinema component library](component-library.md) | UI | Draft |
+| [Responsive layout, touch/D-pad input and Android](responsive-and-android-support/README.md) | UI / platform | Accepted (direction) · Draft (design) |
 
 ## Roadmap
 
@@ -138,6 +138,9 @@ design. Remove an item once it ships and its rules are in `architecture/`.
 
 - [ ] Redesign Settings, and polish the player chrome:
   [UI refinements](ui-refinements.md)
+- [ ] Turn primitives and blocks into Kinema's component library (density
+  metrics, a `Pressable` base, layout and overlay primitives, adaptive
+  components), desktop first: [component library](component-library.md)
 - [ ] A title-responsive backdrop on Browse:
   [title backdrop](browse-backdrop.md)
 
@@ -161,10 +164,10 @@ design. Remove an item once it ships and its rules are in `architecture/`.
   [cross-platform qualification](cross-platform-qualification.md)
 - [ ] Windows installer, macOS distribution and a Linux AppImage in the
   tag-triggered release workflow: [desktop releases](desktop-releases.md)
-- [ ] Android and Android TV through our own GPUI platform backend, starting
-  with responsive layout and touch/D-pad input. No support claim until it is
-  validated on real devices: [mobile platforms](mobile-platforms.md),
-  [responsive layout](responsive-layout.md)
+- [ ] Android and Android TV through our own GPUI platform backend, in three
+  phases: responsive layout, touch and D-pad input, then the Android backend
+  and app. No support claim until it is validated on real devices:
+  [responsive and Android support](responsive-and-android-support/README.md)
 
 ## Not planned
 
