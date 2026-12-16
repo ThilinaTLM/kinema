@@ -418,13 +418,10 @@ impl Detail {
             ));
         }
         let ranked_note = self.ranking.as_ref().map(|r| r.label().to_owned());
-        let heading = div()
+        let heading = Cluster::new(s::S8)
+            .row_gap(s::S4)
+            .align(Align::Baseline)
             .w_full()
-            .flex()
-            .flex_wrap()
-            .items_baseline()
-            .gap_x(s::S8)
-            .gap_y(s::S4)
             .pb(s::S8)
             .child(
                 div()

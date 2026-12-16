@@ -11,6 +11,7 @@ pub mod badge;
 pub mod button;
 pub mod choice_card;
 pub mod icon;
+pub mod layout;
 pub mod menu;
 pub mod popover;
 pub mod progress;
@@ -35,6 +36,10 @@ pub use badge::{Badge, BadgeTone};
 pub use card::Card;
 pub use carousel::Carousel;
 pub use icon::{Icon, IconName};
+pub use layout::{
+    Align, Cluster, GridColumns, GridSpec, Justify, ResponsiveGrid, SidePlacement, Split, Stack,
+    grid_columns,
+};
 pub use list_row::ListRow;
 pub use menu::{menu_item, menu_item_icon};
 pub use section::Section;
