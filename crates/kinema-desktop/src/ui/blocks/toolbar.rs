@@ -89,7 +89,9 @@ impl Toolbar {
 impl RenderOnce for Toolbar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let m = metrics(cx);
-        let side = || div().flex_1().min_w_0().flex().items_center();
+        // Sides never shrink below their controls: the center (search)
+        // yields first, down to its minimum width.
+        let side = || div().flex_1().flex().items_center();
         div()
             .id("toolbar")
             .debug_selector(|| "toolbar".into())

@@ -285,7 +285,12 @@ impl Render for PosterCard {
         // A status that could not be read stays visible but faint, so it is
         // honest without outshining the artwork.
         let toggle_reveal = match self.membership {
-            ToggleStatus::Failed => opacity::INK_FAINT + (1. - opacity::INK_FAINT) * hover.light,
+            // Faint only over artwork: on a plain (light) placeholder a faded
+            // art chip would vanish.
+            ToggleStatus::Failed if self.image.is_some() => {
+                opacity::INK_FAINT + (1. - opacity::INK_FAINT) * hover.light
+            }
+            ToggleStatus::Failed => 1.,
             status if StateToggle::persistent(status) => 1.,
             _ => hover.light,
         };

@@ -47,6 +47,7 @@ pub struct Segmented<T: Clone + PartialEq + 'static> {
     counts: Vec<Option<usize>>,
     size: ControlSize,
     label: Option<SharedString>,
+    icon_only: bool,
 }
 impl<T: Clone + PartialEq + 'static> Segmented<T> {
     pub fn new(
@@ -63,11 +64,18 @@ impl<T: Clone + PartialEq + 'static> Segmented<T> {
             counts: Vec::new(),
             size: ControlSize::Sm,
             label: None,
+            icon_only: false,
         }
     }
     /// Leading glyph per option, matched by position.
     pub fn icons(mut self, icons: impl IntoIterator<Item = IconName>) -> Self {
         self.icons = icons.into_iter().collect();
+        self
+    }
+    /// Show only the glyphs (where given); labels stay the accessible names
+    /// and become tooltips. For narrow headers.
+    pub fn icon_only(mut self, icon_only: bool) -> Self {
+        self.icon_only = icon_only;
         self
     }
     /// Trailing muted count per option (e.g. results per filter), by position.
@@ -110,12 +118,15 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
         let keyboard_handler = self.on_change.clone();
         let count = self.options.len();
         let inset = space::S2;
+        // Each segment is at least a full hit target; the track grows around
+        // it (touch and TV), so the inset never eats into the target.
+        let segment = (m.control(self.size) - inset * 2.).max(m.min_target);
         let track = div()
             .id(self.id.clone())
             .relative()
             .flex()
             .flex_none()
-            .h(m.control(self.size))
+            .h(segment + inset * 2.)
             .p(inset)
             .rounded(radius::CONTROL + inset)
             .bg(p.well)
@@ -140,6 +151,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                 let active = Some(index) == selected;
                 let handler = self.on_change.clone();
                 let rest = if active { p.ink_1 } else { p.ink_3 };
+                let glyph_only = self.icon_only && self.icons.get(index).is_some();
                 Pressable::new(("segment", index), Role::Tab)
                     .name(label.clone())
                     .selected(active)
@@ -147,6 +159,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                     .show_ring(ring && active)
                     .hover_ink(rest, p.ink_1)
                     .h_full()
+                    .min_w(m.min_target)
                     .px(SEGMENT_PAD_X)
                     .flex()
                     .items_center()
@@ -162,7 +175,8 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                             .get(index)
                             .map(|icon| Icon::new(*icon).size(m.icon_sm).inherit()),
                     )
-                    .child(label)
+                    .when(glyph_only, |el| el.tooltip(label.clone()))
+                    .when(!glyph_only, |el| el.child(label))
                     .children(self.counts.get(index).copied().flatten().map(|count| {
                         div()
                             .weight(Weight::Regular)

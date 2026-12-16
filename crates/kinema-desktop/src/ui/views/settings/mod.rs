@@ -15,7 +15,7 @@ use crate::{
     ui::primitives::switch::Switch,
     ui::primitives::text_input::{TextInput, TextInputEvent},
     ui::theme::typography::{self, TextRole, TypeExt, Weight},
-    ui::theme::{self, size, space as s},
+    ui::theme::{self, space as s},
 };
 mod about;
 mod accounts;
@@ -700,6 +700,29 @@ fn text(value: impl Into<SharedString>, color: Hsla) -> AnyElement {
         .child(value.into())
         .into_any_element()
 }
+/// A group of related settings: a raised panel (tone and rim), not a rule.
+fn settings_group(p: &theme::Palette) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(s::S8)
+        .p(s::S16)
+        .rounded(theme::radius::PANEL)
+        .bg(p.surface_1)
+        .shadow(theme::lighting::rim(p))
+}
+/// One entry of an ordered list (providers, subtitle languages).
+fn list_item(p: &theme::Palette) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(s::S8)
+        .px(s::S12)
+        .py(s::S4)
+        .rounded(theme::radius::ROW)
+        .bg(p.surface_2)
+        .shadow(theme::lighting::rim(p))
+}
 fn row(label: &'static str, control: impl IntoElement) -> AnyElement {
     div()
         .flex()
@@ -747,9 +770,11 @@ impl Render for SettingsWindow {
                     .h_full()
                     .flex_none()
                     .py(s::S16)
+                    .px(s::S8)
+                    .flex()
+                    .flex_col()
+                    .gap(s::S2)
                     .bg(p.surface_1)
-                    .border_r(size::HAIRLINE)
-                    .border_color(p.separator)
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                         if let Some(section) = this.section.navigate(&event.keystroke.key) {
                             this.section = section;
@@ -764,18 +789,29 @@ impl Render for SettingsWindow {
                             .selected(current)
                             .tab_stop(false)
                             .show_ring(current && sidebar_focus)
-                            .fill(StateFill::row(&p, current))
+                            .fill(if current {
+                                StateFill::fixed(p.surface_3)
+                            } else {
+                                StateFill::hover(transparent_black(), p.surface_2)
+                            })
                             .h(m.row)
-                            .px(s::S16)
+                            .px(s::S12)
                             .flex()
                             .items_center()
-                            .border_l(s::S2)
-                            .border_color(if current {
-                                p.accent
-                            } else {
-                                transparent_black()
+                            .rounded(theme::radius::ROW)
+                            .when(current, |el| {
+                                el.weight(Weight::Semibold).child(
+                                    div()
+                                        .absolute()
+                                        .left_0()
+                                        .top(theme::layout::controls::LIST_MARKER_INSET)
+                                        .bottom(theme::layout::controls::LIST_MARKER_INSET)
+                                        .w(theme::layout::controls::LIST_MARKER)
+                                        .rounded(theme::radius::PILL)
+                                        .bg(p.accent)
+                                        .shadow(theme::lighting::marker(&p)),
+                                )
                             })
-                            .when(current, |el| el.text_color(p.accent_text))
                             .child(section.label())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.section = section;

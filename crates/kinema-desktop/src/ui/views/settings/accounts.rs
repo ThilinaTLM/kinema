@@ -485,16 +485,8 @@ impl SettingsWindow {
             };
             let (up, down) = (weak.clone(), weak.clone());
             list = list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(s::S8)
-                    .px(s::S12)
-                    .py(s::S4)
+                list_item(&p)
                     .min_h(theme::metrics(cx).control(theme::ControlSize::Sm) * 1.5)
-                    .bg(p.surface_2)
-                    .border(size::HAIRLINE)
-                    .border_color(p.separator)
                     .child(
                         div()
                             .w(s::S48 * 2.)
@@ -634,20 +626,14 @@ impl SettingsWindow {
             .child(self.provider_priority(cx))
             .child(row("Streams", self.indexer.clone()))
             .child(row("Debrid", self.debrid.clone()));
-        let mut accounts = div()
-            .flex()
-            .flex_col()
-            .border_t(size::HAIRLINE)
-            .border_color(p.separator)
-            .pt(s::S16)
-            .child(
-                div()
-                    .mb(s::S16)
-                    .text(TextRole::BodySm)
-                    .weight(Weight::Medium)
-                    .text_color(p.ink_2)
-                    .child("Credentials"),
-            );
+        let mut accounts = settings_group(&p).gap(Pixels::ZERO).child(
+            div()
+                .mb(s::S8)
+                .text(TextRole::BodySm)
+                .weight(Weight::Medium)
+                .text_color(p.ink_2)
+                .child("Credentials"),
+        );
         for account in Account::ALL {
             accounts = accounts.child(self.account_row(account, cx));
         }
@@ -679,14 +665,7 @@ impl SettingsWindow {
             .filter(|account| only.is_none_or(|only| only.contains(account)))?;
         let cancel = weak.clone();
         Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap(s::S8)
-                .p(s::S12)
-                .bg(p.surface_2)
-                .border(size::HAIRLINE)
-                .border_color(p.separator)
+            settings_group(&p)
                 // Same verb as the row button that opened this card.
                 .child(format!(
                     "{} {}",

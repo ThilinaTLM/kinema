@@ -77,9 +77,7 @@ impl RenderOnce for FilterPanel {
             .children(self.sections)
             .children(self.footer.map(|note| {
                 div()
-                    .pt(space::S12)
-                    .border_t(size::HAIRLINE)
-                    .border_color(p.separator)
+                    .pt(space::S4)
                     .text(TextRole::BodySm)
                     .text_color(p.ink_3)
                     .child(note)
@@ -126,10 +124,9 @@ impl RenderOnce for FilterSection {
                     .gap(space::S8)
                     .child(
                         div()
-                            .text(TextRole::Caption)
-                            .weight(Weight::Semibold)
-                            .text_color(p.ink_2)
-                            .child(self.label),
+                            .text(TextRole::Overline)
+                            .text_color(p.ink_3)
+                            .child(crate::ui::theme::typography::caps(&self.label)),
                     )
                     .children(
                         self.hint.map(|hint| {

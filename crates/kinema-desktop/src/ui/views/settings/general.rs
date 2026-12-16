@@ -13,15 +13,9 @@ impl SettingsWindow {
         body = body.child(text("Startup collection: Movies · provider order", p.ink_1)).child(text("Search stays within the selected kind (Movies or Series). Provider collections are not configurable in this scaffold.", p.ink_2));
         let coordinator = self.coordinator.downgrade();
         body = body.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(s::S8)
-                .border_t(size::HAIRLINE)
-                .border_color(p.separator)
-                .pt(s::S16)
+            settings_group(&p)
                 .child(
-                    div().child(
+                    div().flex().child(
                         Button::new("welcome-reopen", "Run setup again").on_click(
                             move |_, _, cx| {
                                 let _ = coordinator.update(cx, |c, cx| c.open_welcome(cx));
@@ -46,13 +40,7 @@ impl SettingsWindow {
     ) -> Div {
         let status = self.coordinator.read(cx).library_export_status().cloned();
         let running = status == Some(ExportStatus::Running);
-        let mut block = div()
-            .flex()
-            .flex_col()
-            .gap(s::S8)
-            .border_t(size::HAIRLINE)
-            .border_color(p.separator)
-            .pt(s::S16)
+        let mut block = settings_group(&p)
             .child(
                 div()
                     .text(TextRole::BodySm)
@@ -65,7 +53,7 @@ impl SettingsWindow {
                 p.ink_3,
             ))
             .child(
-                div().child(
+                div().flex().child(
                     Button::new("settings-export-library", "Export library")
                         .icon(IconName::Download)
                         .busy(running)

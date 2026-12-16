@@ -71,12 +71,24 @@ impl MainWindow {
             .into_any_element()
     }
 
-    /// Movies/Series (Discover) or All/Movies/Series (Library), always visible.
-    pub(super) fn kind_control(&self, scope: Scope, cx: &mut Context<Self>) -> AnyElement {
+    /// Movies/Series (Discover) or All/Movies/Series (Library), always
+    /// visible; glyphs only in a compact header.
+    pub(super) fn kind_control(
+        &self,
+        scope: Scope,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let weak = cx.entity().downgrade();
         if scope == Scope::Library {
             let kind = self.browse.read(cx).library_filters().kind;
             return Segmented::new("library-kind", LibraryFilters::kind_options(), kind)
+                .icons(if compact {
+                    vec![IconName::Layers, IconName::Film, IconName::Tv]
+                } else {
+                    Vec::new()
+                })
+                .icon_only(compact)
                 .label("Kind")
                 .size(crate::ui::theme::ControlSize::Md)
                 .on_change(move |kind: &LibraryKind, _, cx| {
@@ -94,6 +106,12 @@ impl MainWindow {
             ],
             self.coordinator.read(cx).kind,
         )
+        .icons(if compact {
+            vec![IconName::Film, IconName::Tv]
+        } else {
+            Vec::new()
+        })
+        .icon_only(compact)
         .label("Kind")
         .size(crate::ui::theme::ControlSize::Md)
         .on_change(move |kind, _, cx| {

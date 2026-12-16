@@ -8,7 +8,7 @@ use crate::{
     ui::motion::interaction::StateFill,
     ui::primitives::button::{Button, ButtonVariant},
     ui::primitives::{Icon, IconName, Pressable},
-    ui::theme::{Palette, metrics, radius, space},
+    ui::theme::{Palette, metrics, radius},
 };
 use gpui::{
     App, ClickEvent, ElementId, IntoElement, MouseButton, RenderOnce, Role, SharedString, Window,
@@ -174,7 +174,7 @@ impl RenderOnce for StateToggle {
                 .on_click(click)
                 .fill(StateFill::new(art.art_chip, art.scrim, art.scrim))
                 .hover_ink(ink, if on { art.accent_hi } else { art.ink_1 })
-                .size(m.icon_target - space::S2)
+                .size(m.icon_target)
                 .flex()
                 .items_center()
                 .justify_center()

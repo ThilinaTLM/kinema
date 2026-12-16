@@ -141,7 +141,7 @@ impl SettingsWindow {
     fn external_players(&self, p: theme::Palette, weak: WeakEntity<Self>) -> AnyElement {
         let scanning = self.players.scanning();
         let rescan = weak.clone();
-        let mut block = div().flex().flex_col().gap(s::S12).child(
+        let mut block = settings_group(&p).gap(s::S12).child(
             div()
                 .flex()
                 .items_center()

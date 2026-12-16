@@ -176,6 +176,26 @@ pub fn run_native() {
             ]);
             theme::set_mode(if light { Mode::Light } else { Mode::Dark }, cx);
             theme::set_reduce_motion(reduce, cx);
+            // Production fixtures install Settings, which applies the fixture
+            // coordinator's (System) theme; the lab flag wins afterwards.
+            cx.defer(move |cx| {
+                use crate::settings::{MotionChoice, ThemeChoice};
+                theme::apply_preferences(
+                    if light {
+                        ThemeChoice::Light
+                    } else {
+                        ThemeChoice::Dark
+                    },
+                    if reduce {
+                        MotionChoice::Always
+                    } else {
+                        MotionChoice::System
+                    },
+                    cx,
+                );
+                theme::set_reduce_motion(reduce, cx);
+                cx.refresh_windows();
+            });
             theme::set_density(density, cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {

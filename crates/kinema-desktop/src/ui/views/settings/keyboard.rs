@@ -15,11 +15,7 @@ pub(super) fn keyboard_mouse_reference(p: &theme::Palette) -> AnyElement {
         p.ink_2,
     ));
     for group in crate::player_shortcuts::reference_groups() {
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .border_t(size::HAIRLINE)
-            .border_color(p.separator);
+        let mut list = settings_group(p).gap(Pixels::ZERO).py(s::S8);
         for entry in group.entries {
             list = list.child(
                 Cluster::new(s::S16)
@@ -27,8 +23,6 @@ pub(super) fn keyboard_mouse_reference(p: &theme::Palette) -> AnyElement {
                     .align(Align::Baseline)
                     .justify(Justify::Between)
                     .py(s::S8)
-                    .border_b(size::HAIRLINE)
-                    .border_color(p.separator)
                     .child(div().flex_1().min_w(s::S48 * 3.).child(entry.label))
                     .child(
                         div()

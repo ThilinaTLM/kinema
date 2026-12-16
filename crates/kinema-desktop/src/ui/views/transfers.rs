@@ -153,7 +153,7 @@ impl Render for Transfers {
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()
-                .gap(s::S8);
+                .gap(s::S16);
             for (i, session) in sessions.iter().enumerate() {
                 rows = rows.child(self.session_row(session, i, cx));
             }

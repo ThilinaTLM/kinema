@@ -229,10 +229,9 @@ impl SettingsWindow {
             })
             .body(
                 div()
-                    .text(TextRole::BodySm)
-                    .weight(Weight::Medium)
-                    .text_color(p.ink_2)
-                    .child(step.progress()),
+                    .text(TextRole::Overline)
+                    .text_color(p.accent_text)
+                    .child(typography::caps(step.progress())),
             )
             .body(self.welcome_body(step, p, cx))
             .when(!errors.is_empty(), |sheet| {

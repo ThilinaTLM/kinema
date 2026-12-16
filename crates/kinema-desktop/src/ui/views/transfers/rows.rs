@@ -40,9 +40,6 @@ impl Transfers {
             .flex()
             .flex_col()
             .gap(s::S4)
-            .pb(s::S8)
-            .border_b(crate::ui::theme::size::HAIRLINE)
-            .border_color(p.separator)
             .child(
                 ListRow::new(("session-row", i), identity)
                     .subtitle(session.file_name.clone())
@@ -66,7 +63,8 @@ impl Transfers {
                     div()
                         .px(s::S12)
                         .text(TextRole::BodySm)
-                        .mono()
+                        .tabular()
+                        .text_color(p.ink_2)
                         .child(format!(
                             "{} / {}",
                             crate::controllers::play_session::format_bytes(

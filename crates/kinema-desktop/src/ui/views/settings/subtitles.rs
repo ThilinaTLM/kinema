@@ -53,16 +53,8 @@ impl SettingsWindow {
             let name = subtitle_languages::display_name(code);
             let (up, down, remove) = (weak.clone(), weak.clone(), weak.clone());
             list = list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(s::S8)
-                    .px(s::S12)
-                    .py(s::S4)
+                list_item(&p)
                     .min_h(theme::metrics(cx).control(theme::ControlSize::Sm) * 1.5)
-                    .bg(p.surface_2)
-                    .border(size::HAIRLINE)
-                    .border_color(p.separator)
                     .child(
                         div()
                             .w(s::S16)
