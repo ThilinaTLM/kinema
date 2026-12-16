@@ -58,6 +58,9 @@ impl WatchedLabels {
     }
 }
 
+/// Visible word of the failed state; the reason is the tooltip and name.
+pub const UNAVAILABLE: &str = "Unavailable";
+
 /// `N of M` sub-label.
 pub fn count_label(tally: Tally) -> String {
     format!("{} of {}", tally.watched.min(tally.total), tally.total)
@@ -82,6 +85,9 @@ pub struct ToggleFace {
     pub blocked_reason: Option<String>,
     /// Tooltip and accessible action ("Mark series as watched").
     pub action: String,
+    /// The one accessible name: the state, count and action, without
+    /// repeating an action the visible word already states.
+    pub name: String,
     /// Desired value a click requests, if clicking is meaningful.
     pub intent: Option<bool>,
 }
@@ -101,11 +107,7 @@ pub fn face(
         None => format!("No episodes in this {subject}"),
     };
     let (word, count, mark) = match (unavailable, state) {
-        (Some(_), _) => (
-            "Watched status unavailable".to_owned(),
-            None,
-            WatchMarkState::None,
-        ),
+        (Some(_), _) => (UNAVAILABLE.to_owned(), None, WatchMarkState::None),
         (None, Some(state)) => (
             labels.word(state).to_owned(),
             show_count.then(|| count_label(tally)),
@@ -117,7 +119,20 @@ pub fn face(
             WatchMarkState::None,
         ),
     };
+    let name = match (unavailable, state, &count) {
+        (Some(reason), _, _) => format!("Watched status unavailable. {reason}"),
+        (None, None, _) => action.clone(),
+        // The visible word is itself the action ("Mark watched"): say it once,
+        // in its full form.
+        (None, Some(_), count) if word.starts_with("Mark ") => match count {
+            Some(count) => format!("{action}, {count} watched"),
+            None => action.clone(),
+        },
+        (None, Some(_), Some(count)) => format!("{word}, {count}. {action}"),
+        (None, Some(_), None) => format!("{word}. {action}"),
+    };
     ToggleFace {
+        name,
         word,
         count,
         mark,
@@ -240,10 +255,7 @@ impl RenderOnce for WatchedToggle {
             self.unavailable.as_deref(),
             self.show_count,
         );
-        let name = match &face.count {
-            Some(count) => format!("{}, {count}. {}", face.word, face.action),
-            None => format!("{}. {}", face.word, face.action),
-        };
+        let name = face.name.clone();
         if self.action_form {
             let mut button = Button::new(self.id, face.action.clone())
                 .size(ButtonSize::Sm)
@@ -341,6 +353,7 @@ mod tests {
         assert_eq!(none.intent, Some(true));
         let part = f(tally(2, 10), None);
         assert_eq!(part.word, "Watching");
+        assert_eq!(part.name, "Watching, 2 of 10. Mark series as watched");
         assert_eq!(part.count.as_deref(), Some("2 of 10"));
         assert_eq!(part.toggle, ToggleState::Mixed);
         assert_eq!(part.intent, Some(true));
@@ -363,6 +376,8 @@ mod tests {
             true,
         );
         assert_eq!(off.blocked_reason.as_deref(), Some("No storage"));
+        assert_eq!(off.word, "Unavailable");
+        assert_eq!(off.name, "Watched status unavailable. No storage");
         assert_eq!(off.intent, None);
         assert!(!off.toggle.is_on() && off.count.is_none());
         assert_eq!(off.mark, WatchMarkState::None);
@@ -377,6 +392,7 @@ mod tests {
         let f = face(tally(0, 1), WatchedLabels::MOVIE, "Dune", None, false);
         assert_eq!((f.word.as_str(), f.count), ("Mark watched", None));
         assert_eq!(f.action, "Mark Dune as watched");
+        assert_eq!(f.name, "Mark Dune as watched", "the action is said once");
         let f = face(tally(1, 1), WatchedLabels::MOVIE, "Dune", None, false);
         assert!(f.toggle.is_on());
         assert_eq!(f.word, "Watched");

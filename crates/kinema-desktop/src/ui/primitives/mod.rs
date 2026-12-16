@@ -27,7 +27,6 @@ pub mod sheet;
 pub mod spinner;
 pub mod switch;
 pub mod tabs;
-pub mod tag_list;
 pub mod text_input;
 pub mod toast;
 pub mod tooltip;

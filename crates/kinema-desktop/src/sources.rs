@@ -288,10 +288,7 @@ fn parse(value: &Value) -> Result<SourceResults, SourceError> {
             .collect();
         let (label_size, label_seeders) = label_hints(release);
         let addon = label(row.get("name").and_then(Value::as_str).unwrap_or_default());
-        if !kinema_core::sources::parse_release_tags(&addon)
-            .languages
-            .is_empty()
-        {
+        if !kinema_core::release::languages_in(&addon).is_empty() {
             name.push('\n');
             name.extend(addon.chars().take(128));
         }

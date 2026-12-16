@@ -25,6 +25,7 @@ fn run_desktop() -> ExitCode {
         ui::primitives::assets::init(cx);
         ui::primitives::text_input::bind_keys(cx);
         ui::primitives::menu::bind_keys(cx);
+        ui::primitives::popover::bind_keys(cx);
         ui::views::main_window::bind_keys(cx);
         ui::views::player::bind_keys(cx);
         ui::theme::watch_os_motion(cx);

@@ -421,6 +421,37 @@ pub mod overlay {
     pub const SHEET_TOP_CLEARANCE: Pixels = space::S48;
 }
 
+/// The Streams page: stream cards, the health meter and the inspector.
+pub mod streams {
+    use super::super::space;
+    use gpui::{Pixels, px};
+    /// Space between stream cards in the list.
+    pub const CARD_GAP: Pixels = space::S6;
+    /// Account column: "In AllDebrid" or "Checking".
+    pub const ACCOUNT_WIDTH: Pixels = px(112.);
+    /// Size and bitrate column.
+    pub const SIZE_WIDTH: Pixels = px(76.);
+    /// Health meter, seeder count and health word.
+    pub const HEALTH_WIDTH: Pixels = px(92.);
+    /// The round play button a card shows on hover and selection.
+    pub const PLAY_DISC: Pixels = px(28.);
+    /// Quality plate (resolution over the dynamic range).
+    pub const PLATE_WIDTH: Pixels = px(56.);
+    pub const PLATE_HEIGHT: Pixels = px(44.);
+    pub const PLATE_WIDTH_COMPACT: Pixels = px(48.);
+    pub const PLATE_HEIGHT_COMPACT: Pixels = px(40.);
+    /// The four bars of the health meter: width, gap, and their heights.
+    pub const HEALTH_BAR_WIDTH: Pixels = px(3.);
+    pub const HEALTH_BAR_GAP: Pixels = space::S2;
+    pub const HEALTH_BAR_HEIGHTS: [Pixels; 4] = [px(4.), px(7.), px(10.), px(12.)];
+    /// Key column of the inspector's facts list.
+    pub const FACT_KEY_WIDTH: Pixels = px(84.);
+    /// Below this list width cards stack their facts under the title.
+    pub const CARD_COMPACT_BELOW: Pixels = px(620.);
+    /// Cards rendered before "Show more" (count, not pixels).
+    pub const CARDS_PAGE: usize = 60;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -573,12 +573,11 @@ impl Detail {
                 .on_change(move |wanted, _, cx| {
                     let _ = weak.update(cx, |d, cx| d.perform(Write::Movie(wanted), cx));
                 }),
-            ToggleStatus::Loading => toggle(0)
-                .subject(self.title.name().to_owned())
-                .unavailable("Loading watched status…"),
+            // Loading is not a failure: the busy control, never "Unavailable".
+            ToggleStatus::Loading => toggle(0).subject(self.title.name().to_owned()).busy(true),
             _ => toggle(0)
                 .subject(self.title.name().to_owned())
-                .unavailable("Watched status isn\u{2019}t available right now."),
+                .unavailable("Couldn\u{2019}t load it from your library right now."),
         }
     }
     /// A bulk change is waiting for its snapshot.

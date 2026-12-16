@@ -44,7 +44,7 @@ pub(crate) use fixtures::local_fixture_title;
 mod hero;
 #[cfg(all(test, feature = "ui-probe-test"))]
 mod interaction_tests;
-mod labels;
+pub(crate) mod labels;
 mod layout;
 mod local;
 mod personal;
@@ -86,85 +86,6 @@ impl Quality {
             Quality::Other => "Other",
         }
     }
-}
-fn quality(name: &str) -> Quality {
-    let name = name.to_ascii_lowercase();
-    let tokens: Vec<_> = name.split(|c: char| !c.is_ascii_alphanumeric()).collect();
-    if tokens.iter().any(|t| matches!(*t, "2160p" | "4k")) {
-        Quality::Uhd
-    } else if tokens.contains(&"1080p") {
-        Quality::Hd
-    } else if tokens.contains(&"720p") {
-        Quality::Sd
-    } else {
-        Quality::Other
-    }
-}
-fn source_quality(c: &SourceCandidate) -> Quality {
-    quality(&format!(
-        "{} {}",
-        c.quality.as_deref().unwrap_or(""),
-        c.name
-    ))
-}
-/// Technical badges for one stream row: resolution, dynamic range, codec.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct StreamBadges {
-    pub(super) resolution: Option<&'static str>,
-    pub(super) dynamic_range: Option<&'static str>,
-    pub(super) codec: Option<&'static str>,
-}
-/// Only resolution, dynamic range and codec become badges. Sizes and seed
-/// counts are ordinary facts in the row title.
-pub(super) fn stream_badges(c: &SourceCandidate) -> StreamBadges {
-    let text = format!("{} {}", c.name, c.quality.as_deref().unwrap_or("")).to_ascii_lowercase();
-    let tokens: Vec<_> = text.split(|c: char| !c.is_ascii_alphanumeric()).collect();
-    let resolution = match source_quality(c) {
-        Quality::Uhd => Some("4K"),
-        Quality::Hd => Some("1080p"),
-        Quality::Sd => Some("720p"),
-        _ => None,
-    };
-    let dynamic_range = if tokens.contains(&"dv") {
-        Some("DV")
-    } else if tokens.contains(&"hdr") || tokens.contains(&"hdr10") {
-        Some("HDR")
-    } else {
-        None
-    };
-    let codec = if tokens
-        .iter()
-        .any(|t| matches!(*t, "hevc" | "x265" | "h265"))
-    {
-        Some("HEVC")
-    } else if tokens.iter().any(|t| matches!(*t, "x264" | "h264")) {
-        Some("H.264")
-    } else if tokens.contains(&"av1") {
-        Some("AV1")
-    } else {
-        None
-    };
-    StreamBadges {
-        resolution,
-        dynamic_range,
-        codec,
-    }
-}
-/// Human one-line summary: size · seeders · source. Missing facts are skipped.
-pub(super) fn stream_summary(c: &SourceCandidate, source: &str) -> String {
-    let mut parts = Vec::new();
-    if let Some(size) = c.size {
-        parts.push(format_bytes(size));
-    }
-    if let Some(seeds) = c.seeders {
-        parts.push(if seeds == 1 {
-            "1 seeder".to_owned()
-        } else {
-            format!("{seeds} seeders")
-        });
-    }
-    parts.push(source.to_owned());
-    parts.join(" · ")
 }
 fn indexer_name(indexer: IndexerKind) -> &'static str {
     match indexer {

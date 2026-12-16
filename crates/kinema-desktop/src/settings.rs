@@ -5,6 +5,9 @@ use crate::{
 };
 use kinema_core::provider::{ProviderId, ProviderPriority};
 use kinema_core::sources::{DebridKind, IndexerKind};
+use kinema_core::stream_choice::{
+    AudioFacet, CodecFacet, FacetSet, RangeFacet, SizeCap, SortOrder,
+};
 use kinema_core::subtitle_languages::SubtitleLanguages;
 use serde::{Deserialize, Serialize};
 use std::{fmt, io::Write, path::PathBuf};
@@ -94,17 +97,67 @@ impl StreamQuality {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum StreamSort {
+    /// `kinema_core::stream_choice::suggest` order (the default).
     #[default]
+    Suggested,
     Seeders,
+    /// Largest first (the key predates "smallest").
     Size,
+    Smallest,
     Quality,
 }
+impl StreamSort {
+    pub fn order(self) -> SortOrder {
+        match self {
+            Self::Suggested => SortOrder::Suggested,
+            Self::Seeders => SortOrder::Seeders,
+            Self::Size => SortOrder::Largest,
+            Self::Smallest => SortOrder::Smallest,
+            Self::Quality => SortOrder::Quality,
+        }
+    }
+}
+/// Remembered Streams choices. Missing keys take their defaults; facet lists
+/// accept any case and duplicates (normalized on load, written canonically on
+/// the next save); an unknown value makes the file `Invalid`.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StreamPreferences {
     pub quality: StreamQuality,
     pub sort: StreamSort,
     pub account_only: bool,
+    /// Dynamic range facet (`dolby-vision`, `hdr`).
+    pub range: FacetSet<RangeFacet>,
+    /// Video codec facet (`hevc`, `avc`, `av1`).
+    pub codec: FacetSet<CodecFacet>,
+    /// Audio facet (`atmos`, `surround`).
+    pub audio: FacetSet<AudioFacet>,
+    /// `any`, `2gib`, `5gib` or `15gib`.
+    pub size_cap: SizeCap,
+    /// Hide season packs when the list has an episode release.
+    pub hide_packs: bool,
+}
+impl StreamPreferences {
+    /// Facets behind the Filters button (not quality, sort or the account
+    /// toggle, which have their own controls).
+    pub fn advanced_count(&self) -> usize {
+        self.range.iter().count()
+            + self.codec.iter().count()
+            + self.audio.iter().count()
+            + usize::from(self.size_cap != SizeCap::Any)
+            + usize::from(self.hide_packs)
+    }
+    /// The same preferences with every advanced facet cleared.
+    pub fn without_advanced(self) -> Self {
+        Self {
+            range: FacetSet::default(),
+            codec: FacetSet::default(),
+            audio: FacetSet::default(),
+            size_cap: SizeCap::Any,
+            hide_packs: false,
+            ..self
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -999,6 +1052,13 @@ mod stream_preference_tests {
                 quality: StreamQuality::Hd,
                 sort: StreamSort::Size,
                 account_only: true,
+                range: FacetSet::default().with(RangeFacet::DolbyVision),
+                codec: FacetSet::default()
+                    .with(CodecFacet::Hevc)
+                    .with(CodecFacet::Av1),
+                audio: FacetSet::default().with(AudioFacet::Atmos),
+                size_cap: SizeCap::Gib15,
+                hide_packs: true,
             },
             ..Settings::default()
         };
@@ -1023,6 +1083,78 @@ mod stream_preference_tests {
             loaded.streams.quality.for_visit(|_| true),
             StreamQuality::Hd
         );
+        Ok(())
+    }
+
+    fn load_streams(text: &str) -> Result<StreamPreferences, SettingsError> {
+        let document = format!(
+            "version = 1\nindexer = \"torrentio\"\ndebrid = \"real-debrid\"\nmedia_limit_bytes = 1073741824\nplayer = \"embedded-mpv\"\n{text}"
+        );
+        toml::from_str::<Document>(&document)
+            .map_err(|_| SettingsError::Invalid)?
+            .into_settings()
+            .map(|s| s.streams)
+    }
+
+    #[test]
+    fn missing_stream_keys_take_defaults() -> Result<(), SettingsError> {
+        assert_eq!(load_streams("")?, StreamPreferences::default());
+        assert_eq!(StreamPreferences::default().sort, StreamSort::Suggested);
+        // A file written before the facets existed keeps its choices.
+        let old =
+            load_streams("[streams]\nquality = \"hd\"\nsort = \"seeders\"\naccount_only = true\n")?;
+        assert_eq!(old.sort, StreamSort::Seeders);
+        assert_eq!(old.quality, StreamQuality::Hd);
+        assert!(old.range.is_empty() && old.codec.is_empty() && old.audio.is_empty());
+        assert_eq!(old.size_cap, SizeCap::Any);
+        assert!(!old.hide_packs);
+        Ok(())
+    }
+
+    #[test]
+    fn facet_lists_normalize_on_load_and_unknown_values_are_invalid() -> Result<(), SettingsError> {
+        let loaded = load_streams(
+            "[streams]\ncodec = [\"HEVC\", \"hevc\", \" av1 \"]\nrange = [\"Dolby-Vision\"]\naudio = []\nsize_cap = \"5gib\"\nsort = \"smallest\"\n",
+        )?;
+        assert_eq!(
+            loaded.codec,
+            FacetSet::default()
+                .with(CodecFacet::Hevc)
+                .with(CodecFacet::Av1)
+        );
+        assert!(loaded.range.contains(RangeFacet::DolbyVision));
+        assert_eq!(loaded.size_cap, SizeCap::Gib5);
+        assert_eq!(loaded.sort.order(), SortOrder::Smallest);
+        assert_eq!(loaded.advanced_count(), 4);
+        assert_eq!(loaded.without_advanced().advanced_count(), 0);
+        for bad in [
+            "[streams]\ncodec = [\"h266\"]\n",
+            "[streams]\nrange = [\"sdr\"]\n",
+            "[streams]\nsize_cap = \"9gib\"\n",
+            "[streams]\nsort = \"newest\"\n",
+            "[streams]\nlanguages = [\"en\"]\n",
+        ] {
+            assert_eq!(load_streams(bad), Err(SettingsError::Invalid), "{bad}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_stream_facets_preserve_the_file() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let store = SettingsStore::open(&AppPaths {
+            data: dir.path().into(),
+            config: dir.path().into(),
+            cache: dir.path().into(),
+        })?;
+        store.save(&Settings::default())?;
+        let text = std::fs::read_to_string(&store.path)?;
+        let bad = text.replace("codec = []", "codec = [\"h266\"]");
+        assert_ne!(bad, text);
+        std::fs::write(&store.path, &bad)?;
+        assert!(matches!(store.load(), Err(SettingsError::Invalid)));
+        assert!(store.save(&Settings::default()).is_err());
+        assert_eq!(std::fs::read_to_string(&store.path)?, bad);
         Ok(())
     }
 }

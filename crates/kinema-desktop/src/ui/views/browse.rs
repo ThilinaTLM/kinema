@@ -733,11 +733,7 @@ fn card_menu(
         let weak = browse.clone();
         let target = title.clone();
         items.push(action_item(
-            if watched {
-                "Mark as unwatched"
-            } else {
-                "Mark as watched"
-            },
+            super::detail::labels::mark(watched),
             blocked,
             move |_, cx| {
                 let target = target.clone();

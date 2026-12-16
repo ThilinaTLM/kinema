@@ -389,7 +389,7 @@ fn card_actions() -> Vec<MenuItem> {
             .shortcut("Enter"),
         MenuItem::action("Choose stream", noop).icon(IconName::Menu),
         MenuItem::action("Add to Library", noop).icon(IconName::Bookmark),
-        MenuItem::action("Mark as watched", noop).icon(IconName::Eye),
+        MenuItem::action("Mark watched", noop).icon(IconName::Eye),
         MenuItem::Separator,
         MenuItem::action("Copy title", noop).icon(IconName::Copy),
         MenuItem::action("Open on TMDB", noop).icon(IconName::ExternalLink),

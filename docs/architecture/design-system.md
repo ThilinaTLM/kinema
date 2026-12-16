@@ -366,13 +366,14 @@ are not allowed. Write derived values as arithmetic of other tokens, for example
 | `layout::GRID_GAP` | Poster grid and carousel gap |
 | `layout::breakpoints` | Size-class boundaries: `MEDIUM` 600, `EXPANDED` 840 (width), `COMPACT_HEIGHT` 480 |
 | `layout::thresholds` | Desktop-tuned view thresholds that predate size classes: `DETAIL_ACTIONS_COMPACT_BELOW` 900 (window), `STREAMS_INSPECTOR_MIN_FRAME` 1040 (content frame), `HEADER_COMPACT_BELOW` 1100 (window) |
-| `layout::detail` | Page max width, hero, facts, episodes, seasons, similar, cast, Streams and stream-row metrics |
+| `layout::detail` | Page max width, hero, facts, episodes, seasons, similar, cast, and Streams page metrics |
 | `layout::browse` | Search widths, search groups |
 | `layout::header`, `layout::window_frame` | Title-bar header: logo, unread dot, count badge, slot gaps, the rule before the window controls (`CONTROLS_RULE`), the scroll-edge ramp; frame inset and macOS traffic lights |
 | `layout::settings`, `layout::transfers` | Window and popover sizes; Settings form control and list widths |
 | `layout::player` | Window, dock, top bar, timeline, volume, help and diagnostics metrics |
 | `layout::controls` | Primitive metrics that are not component sizes (choice tile, carousel slop, scrollbar, menu min width, indicator, toast width, accent, visible and log limits, count badge, switch track, notification list height) |
 | `layout::overlay` | Overlay placement: `MARGIN` 8 (window edge clearance), `GAP` 6 (trigger to popover), `SHEET_TOP_CLEARANCE` 48 |
+| `layout::streams` | Stream cards: `CARD_GAP`, column widths (`ACCOUNT_WIDTH`, `SIZE_WIDTH`, `HEALTH_WIDTH`), the quality plate (`PLATE_*`), the hover `PLAY_DISC`, health bars (`HEALTH_BAR_*`), the inspector `FACT_KEY_WIDTH`, `CARD_COMPACT_BELOW` 620 (list width) and `CARDS_PAGE` 60 (cards before "Show more") |
 
 **Size classes.** `SizeClass { width, compact_height }` is the pure class of a
 window or container. `WidthClass` is `Compact` (< 600), `Medium` (< 840) or
@@ -551,6 +552,7 @@ lists it too).
 | `Alert` | `Info`, `Success`, `Warning`, `Error`, `Empty`; a `surface_2` tone (status tones add their wash) with a rim and a distinct icon; at most one action. Inline only, for content that belongs on the page (confirmations, workflow phases) |
 | `Toast` | `AlertTone` tones on a `surface_3` card (radius `POPOVER`, `rim_strong` and `lift_3`, like the header panels): the tone glyph on a 28 px tile of its status wash, a semibold label, a muted description clamped to three lines, at most one action under the text (one tone above the card), a quiet close button, and for timed toasts a 2 px lamp timer line along the bottom (hidden under reduced motion). The notification panel reuses the same tone mark. `ToastHost` (one per window) takes derived `ToastSpec`s, enters with `POPUP_IN`, leaves with `POPUP_OUT`, and keeps the session's activity log (`log`, `unread_count`, `open_log`). The header `NotificationBell` block shows the unread badge. Product rules are in [UI › Toasts](ui.md#toasts) |
 | `Popover` | `on_open` runs each time the panel opens (click, key or handle); `.align(Start/End)`; `.presentation(..)` forces a [presentation](#overlays-uiprimitivesoverlay) |
+| `StreamCard` (block) | One release on the Streams list: a `QualityTile` plate (resolution over the dynamic range, em dash when unknown), a source · codec headline with `CardChip`s (audio, languages, cam, pack), the mono release name, a `CardAccount` badge ("In <service>" or "Checking", never "cached"), size with bitrate, and a `HealthMeter` (bars plus a word, never colour alone). Radius `POSTER`; selected is `surface_3` with the 3 px lamp marker; a hover/selected play disc. Domain-free inputs; the view supplies every word |
 | `window_frame` (block) | `WindowFrame` (inset, resize edges, `radius::PANEL` rim and `lighting::window_lift`; full-bleed when tiled), `DragRegion`, `WindowControls` (quiet icon buttons, Close hovers `err`). Rules in [UI › Window frame](ui.md#window-frame) |
 | Artwork edge | `lighting::inner_edge(poster_edge)`: a 1 px line inside posters, stills and photos that follows the radius; never a border |
 | `adaptive` | Not a variant set: content built for its container's `SizeClass` (see [Layout](#layout-themelayout)) |

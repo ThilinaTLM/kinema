@@ -223,13 +223,46 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   match** / **Close match**, and selects the first. Sort preferences do not apply
   while it is ranked. Back or Esc from a player window's list returns that
   window's control to Enabled; picking a stream there plays into that window.
-- It has a compact header, filter controls and a list. The list shows parsed
-  quality, codec and audio tags, size, seeders, and **account presence** in the
-  debrid service. Account presence is not a cache or readiness check.
-- Provider, quality, sort and "in my debrid account" are remembered globally,
-  while the text filter lasts for one visit.
-- **Single-click selects. Double-click, Enter or the Play button prepares
-  inline.** There is no modal Play sheet. A frame ≥ 1040 px gets a side
+- **Layout.** A compact hero, then one primary control row: quality tabs with
+  counts, an "In my account" toggle (only with a connected debrid service),
+  Sort and a **Filters** popover. The list is a column of `StreamCard`s. Each
+  card has a quality plate, a source · codec headline with audio, language and
+  cam/pack chips, the release name, an account badge, size, and a health meter.
+- **Facts come from one parser**, `kinema_core::release::ReleaseFacts`. A fact
+  the release name doesn't state stays unknown and shows as unknown (an em
+  dash, "size unknown", "seeders unknown"). A filter never matches an unknown
+  fact, and a size cap hides unknown sizes. Bitrate shows only when the runtime
+  is known. The health meter pairs its bars with a word (Healthy, Fair, Few
+  seeders, No seeders), never colour alone.
+- **Account presence is not a cache or readiness check.** The badge says
+  "In <service>", "Checking" or nothing. It never says "cached" or "instant".
+- **Suggested is the default sort.** Under Suggested only, a **Suggested** pin
+  heads the list with its reasons (`kinema_core::stream_choice::suggest`: in an
+  account, healthy, quality, source, range). Cams, packs when episode releases
+  exist, and dead releases outside an account are never suggested. A ranked
+  list shows no pin.
+- **Filters popover:** provider (Search on, with refresh), name search, size
+  cap, dynamic range, video codec, audio, packs (episodes) and language. The
+  language facet offers only languages named in the loaded releases, labelled
+  "named in the release": a release that names none is unknown, never "not that
+  language". Active facets show as removable chips with Clear filters.
+- **Remembered vs per visit.** Provider, quality, sort, "in my account" and the
+  Filters facets (range, codec, audio, size cap, hide packs) are remembered in
+  settings ([data](data.md#settings-file)). The name search and language last
+  for one visit.
+- **States**, each honest: loading skeleton cards; account check pending
+  (badges say "Checking"); ranked closest matches; empty after filters with
+  **Clear filters** / **Show all**; nothing found, offering the other provider
+  with its count; failure with **Retry**.
+- **Keyboard and a11y.** The list is one tab stop (the selected card); arrows
+  move the selection, and Tab reaches the inspector and Filters. Each card's
+  accessible name summarizes its facts. Copying the release name copies the
+  name only, never links or credentials.
+- **Cost.** Facts are parsed once per list generation and cached; the list
+  renders `layout::streams::CARDS_PAGE` cards and then "Show more" (arrows past
+  the end extend it), rather than every row.
+- **Single-click selects. Double-click, Enter, the card's play disc or the
+  Play button prepares inline.** There is no modal Play sheet. A frame ≥ 1040 px gets a side
   inspector with the play controls, and narrower windows get a bottom play dock.
   Starting another stream, or leaving the page, cancels the preparation.
 
@@ -421,6 +454,10 @@ over it), aligned with the header's right edge, newest on top.
   from one module (`views/detail/labels.rs`): **Play**, **Resume**,
   **Continue S1 E3**, **Episodes**, **Choose stream**, **Mark watched** /
   **Mark unwatched** / **Watched**, **Add to Library** / **In Library**.
+  The Browse poster menu takes its watched words from the same module. A failed
+  watched toggle reads **Unavailable**; the reason is its tooltip and
+  accessible name. A control's accessible name says its action once (the
+  toggle's word is not repeated before its full wording).
   Status text such as "Loading…" keeps its ellipsis.
 - **Context menus** exist on cards, episodes, streams, transfer rows and text
   inputs. Copied values never include credentials or debrid links.

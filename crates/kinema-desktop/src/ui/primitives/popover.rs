@@ -22,6 +22,14 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 
+/// Shadows window-level Escape bindings (such as Back) inside an open panel,
+/// so Escape reaches the panel's own key handler and only closes it. GPUI
+/// dispatches bindings before key listeners.
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("escape", NoAction, Some(KEY_CONTEXT))]);
+}
+const KEY_CONTEXT: &str = "KinemaPopover";
+
 struct PopoverState {
     presence: Entity<Presence>,
     focus: FocusHandle,
@@ -243,6 +251,7 @@ impl RenderOnce for Popover {
             let anchored = presentation == Presentation::Anchored;
             let panel = overlay::surface(presentation, window, cx)
                 .id("popover-panel")
+                .key_context(KEY_CONTEXT)
                 .role(Role::Dialog)
                 .when_some(panel_label, |el, label| el.aria_label(label))
                 .track_focus(&state.read(cx).focus)
@@ -295,6 +304,67 @@ mod interaction_tests {
                 .trigger(div().child("Open"))
                 .content(div().child("Panel"))
         }
+    }
+    gpui::actions!(popover_test, [HostBack]);
+    /// A page that binds Escape to Back around the popover, like the main window.
+    struct Host {
+        backs: usize,
+    }
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            use gpui::{InteractiveElement, Styled};
+            div()
+                .key_context("PopoverTestHost")
+                .size_full()
+                .on_action(cx.listener(|this, _: &HostBack, _, _| this.backs += 1))
+                .child(
+                    Popover::new("test-popover")
+                        .trigger(div().child("Open"))
+                        .content(div().child("Panel")),
+                )
+        }
+    }
+    #[gpui::test]
+    fn escape_closes_the_panel_without_reaching_a_page_back_binding(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::ui::theme::init(cx);
+            crate::ui::theme::set_reduce_motion(true, cx);
+            super::bind_keys(cx);
+            cx.bind_keys([gpui::KeyBinding::new(
+                "escape",
+                HostBack,
+                Some("PopoverTestHost"),
+            )]);
+        });
+        let window = cx.add_window(|_, _| Host { backs: 0 });
+        let Ok(trigger) = cx.update_window(window.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.focused(cx)
+        }) else {
+            panic!("could not draw host");
+        };
+        let Some(trigger) = trigger else {
+            panic!("trigger did not receive focus");
+        };
+        cx.simulate_keystrokes(window.into(), "space");
+        let drawn = cx.update_window(window.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+        });
+        assert!(drawn.is_ok(), "could not draw panel: {drawn:?}");
+        cx.simulate_keystrokes(window.into(), "escape");
+        let closed = cx.update_window(window.into(), |_, window, _| trigger.is_focused(window));
+        assert_eq!(closed.ok(), Some(true), "Escape closes the panel");
+        let backs = window
+            .read_with(cx, |host, _| host.backs)
+            .unwrap_or_else(|e| panic!("host: {e}"));
+        assert_eq!(backs, 0, "the page's Back binding does not fire");
+        // With the panel closed, Escape reaches the page again.
+        cx.simulate_keystrokes(window.into(), "escape");
+        let backs = window
+            .read_with(cx, |host, _| host.backs)
+            .unwrap_or_else(|e| panic!("host: {e}"));
+        assert_eq!(backs, 1);
     }
     #[gpui::test]
     fn escape_returns_to_trigger(cx: &mut TestAppContext) {

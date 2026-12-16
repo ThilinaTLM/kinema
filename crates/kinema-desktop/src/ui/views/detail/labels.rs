@@ -103,8 +103,9 @@ pub(super) fn overline(series: bool, stopped_at: Option<&str>) -> String {
     }
 }
 
-/// Mark/unmark one title or episode (hero menu, episode mark and menu).
-pub(super) fn mark(watched_now: bool) -> &'static str {
+/// Mark/unmark one title or episode (hero menu, episode mark and menu, and
+/// the Browse poster menu).
+pub(crate) fn mark(watched_now: bool) -> &'static str {
     if watched_now {
         MARK_UNWATCHED
     } else {

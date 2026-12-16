@@ -184,6 +184,7 @@ pub fn run_native() {
             ui::primitives::assets::init(cx);
             ui::primitives::text_input::bind_keys(cx);
             ui::primitives::menu::bind_keys(cx);
+            ui::primitives::popover::bind_keys(cx);
             crate::ui::views::main_window::bind_keys(cx);
             cx.bind_keys([
                 KeyBinding::new("tab", NextFocus, Some("KinemaLab")),

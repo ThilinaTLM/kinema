@@ -502,6 +502,26 @@ fn controls(
 /// Minimize, maximize/restore and close as quiet Lamp icon buttons; close
 /// lights `err` on hover. Empty unless the header is our title bar with
 /// drawn controls, and hidden in fullscreen.
+/// Width [`WindowControls`] takes in a header row (zero when it draws none),
+/// for layouts that budget text beside it.
+pub fn controls_width(window: &Window, cx: &App) -> Pixels {
+    if !frame_kind(window, cx).draws_controls() || window.is_fullscreen() {
+        return Pixels::ZERO;
+    }
+    let count = controls(
+        window.window_controls(),
+        window.is_minimizable(),
+        window.is_resizable(),
+        window.is_maximized(),
+    )
+    .len();
+    if count == 0 {
+        return Pixels::ZERO;
+    }
+    metrics(cx).icon_target * count as f32
+        + crate::ui::theme::layout::header::TRAILING_GAP * (count - 1) as f32
+}
+
 #[derive(IntoElement, Default)]
 pub struct WindowControls {
     /// Close action instead of removing the window (e.g. the main window's

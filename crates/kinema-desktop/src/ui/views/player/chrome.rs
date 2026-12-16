@@ -7,7 +7,9 @@ use crate::ui::primitives::overlay::{Anchored, Placement};
 impl PlayerWindow {
     /// Measure with the bundled typography, not a character-count breakpoint.
     /// Remove the optional episode name before applying normal end truncation.
-    pub(super) fn chrome_title(&self, window: &Window) -> String {
+    /// The budget is the frame's panel (not the window surface, which also
+    /// holds the client frame's shadow) minus the title row's insets and controls.
+    pub(super) fn chrome_title(&self, window: &Window, cx: &App) -> String {
         let text_width = |text: &str, size: TextRole, weight: Weight| {
             let mut font = font(typography::UI_FAMILY);
             font.weight = weight.value();
@@ -24,7 +26,19 @@ impl PlayerWindow {
                 .shape_line(text.to_owned().into(), size.size(), &[run], None)
                 .width
         };
-        let available = window.viewport_size().width - DOCK_SIDE_INSET * 2. - s::S12 - s::S32;
+        let kind = window_frame::frame_kind(window, cx);
+        // Mirrors the title row: leading and trailing padding, the gap and
+        // either the frame's window controls or the player's own close button.
+        let trailing = if kind.draws_controls() {
+            window_frame::controls_width(window, cx)
+        } else {
+            s::S32
+        };
+        let available = window_frame::content_size(window, cx).width
+            - (DOCK_SIDE_INSET + kind.leading_inset(window))
+            - (DOCK_SIDE_INSET - s::S8)
+            - s::S12
+            - trailing;
         title_for_width(
             &self.title,
             text_width(&self.title.full, TextRole::Body, Weight::Semibold),
@@ -333,7 +347,7 @@ impl PlayerWindow {
                             .text(TextRole::Body)
                             .weight(Weight::Semibold)
                             .truncate()
-                            .child(self.chrome_title(window)),
+                            .child(self.chrome_title(window, cx)),
                     )
                     .when(!frame_kind.draws_controls(), |el| {
                         el.child(

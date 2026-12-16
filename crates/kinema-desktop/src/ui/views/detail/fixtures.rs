@@ -118,10 +118,14 @@ impl Detail {
             }
             c.fixture_enrichment_contributors();
             use crate::metadata_bridge::SourceSet;
-            use kinema_core::sources::{InfoHash,TorrentSource};
-            let sources=SourceSet{omitted:0,candidates:["2160p.HDR","1080p.WEB","1080p.BluRay.x265","1080p.WEB-DL.x264","720p"].into_iter().map(|q|SourceCandidate{name:format!("Quiet.Orbit.2024.{q}.REMUX.DTS-HD.MA.5.1-GROUP Quiet Orbit (2024) complete release with extras, commentary and multi-language subtitles [FIXTURE]"),quality:Some(q.into()),size:Some(4_200_000_000),seeders:Some(412),torrent:TorrentSource{hash:InfoHash::new("a".repeat(40)).unwrap_or_else(|e|panic!("fixture hash: {e}")),file_index:None,filename:Some(format!("Quiet.Orbit.2024.{q}.REMUX.DTS-HD.MA.5.1-GROUP.mkv"))}}).collect()};
+            let lab=lab_streams();
+            let sources=SourceSet{omitted:0,candidates:fixture_streams(series)};
             let id=title.imdb().cloned().unwrap_or_else(||kinema_core::catalog::ImdbId::new("tt1234567").unwrap_or_else(|e|panic!("fixture id:{e}")));
-            for indexer in [IndexerKind::Torrentio,IndexerKind::Peerflix] {let mut set=sources.clone();if indexer==IndexerKind::Peerflix{set.candidates.retain(|s|source_quality(s)==Quality::Sd);}
+            for indexer in [IndexerKind::Torrentio,IndexerKind::Peerflix] {
+                let mut set=sources.clone();
+                if indexer==IndexerKind::Peerflix{set.candidates.retain(|s|kinema_core::release::Tier::of(kinema_core::release::ReleaseFacts::of(s).traits.resolution)==kinema_core::release::Tier::Sd);}
+                else if lab.as_deref()==Some("none"){set.candidates.clear();}
+                if lab.as_deref()==Some("failed"){continue;}
                 if series{for season in 0..=3{for n in 1..=8{c.fixture_sources.insert((indexer,PlaybackTarget::Episode{series:id.clone(),season,episode:n}),set.clone());}}}else{c.fixture_sources.insert((indexer,PlaybackTarget::Movie(id.clone())),set);}}
         });
         this.reconcile_metadata(cx);
@@ -139,9 +143,157 @@ impl Detail {
             } else {
                 this.open_streams(cx);
             }
+            this.seed_lab_streams(cx);
         }
         this
     }
+
+    /// `KINEMA_LAB_STREAMS` picks a Streams state for capture: `account`
+    /// (AllDebrid holds two releases), `checking`, `loading` (the request never
+    /// answers), `none` (this provider found nothing) or `failed`.
+    #[cfg(feature = "ui-probe")]
+    fn seed_lab_streams(&mut self, cx: &mut Context<Self>) {
+        // The same key the account check uses, so it keeps the seeded state.
+        let key = (self.target.clone(), self.configured_accounts(cx));
+        match lab_streams().as_deref() {
+            Some("account") => {
+                let present = fixture_streams(self.is_series())
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(i, _)| matches!(i, 1 | 4))
+                    .map(|(_, s)| s.torrent.hash)
+                    .collect();
+                self.stream_page.fixture_accounts(key, present);
+            }
+            Some("checking") => self.stream_page.fixture_checking_account(key),
+            Some("loading") => self.coordinator.update(cx, |c, cx| {
+                let _ = c.sources.begin(true);
+                cx.notify();
+            }),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(feature = "ui-probe")]
+fn lab_streams() -> Option<String> {
+    std::env::var("KINEMA_LAB_STREAMS").ok()
+}
+
+/// Varied synthetic releases: DV/HDR10+, a cam, packs, languages, unknown
+/// sizes and seeders, an indexer annotation line and a long name.
+#[cfg(feature = "ui-probe")]
+fn fixture_streams(series: bool) -> Vec<SourceCandidate> {
+    use kinema_core::sources::{InfoHash, TorrentSource};
+    const GIB: u64 = 1 << 30;
+    let ep = if series { ".S01E02" } else { ".2024" };
+    type Row = (String, Option<&'static str>, Option<u64>, Option<u32>);
+    let mut rows: Vec<Row> = vec![
+        (
+            format!(
+                "Quiet.Orbit{ep}.1080p.BluRay.x265.REMUX.DTS-HD.MA.5.1-GROUP Quiet Orbit (2024) complete release with extras, commentary and multi-language subtitles [FIXTURE]"
+            ),
+            Some("1080p"),
+            Some(4_200_000_000),
+            Some(412),
+        ),
+        (
+            format!(
+                "Quiet.Orbit{ep}.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.Atmos.7.1-FRAMESTOR\n\u{1f464} 186 \u{1f4be} 58.3 GB \u{2699}\u{fe0f} 1337x"
+            ),
+            Some("2160p"),
+            Some(58 * GIB),
+            Some(186),
+        ),
+        (
+            format!("Quiet.Orbit{ep}.2160p.WEB-DL.DDP5.1.Atmos.HDR10+.H.265-FLUX"),
+            Some("2160p"),
+            Some(16 * GIB),
+            Some(97),
+        ),
+        (
+            format!("Quiet.Orbit{ep}.1080p.WEB-DL.DDP5.1.H.264.ITA.ENG-MeM"),
+            Some("1080p"),
+            Some(6 * GIB),
+            Some(54),
+        ),
+        (
+            format!("Quiet.Orbit{ep}.1080p.WEB.h264-EDITH"),
+            Some("1080p"),
+            Some(3 * GIB),
+            Some(1_204),
+        ),
+        (
+            format!("Quiet.Orbit{ep}.MULTi.1080p.BluRay.x264.AC3-FRENCHGRP"),
+            Some("1080p"),
+            None,
+            Some(23),
+        ),
+        (
+            format!("Quiet.Orbit{ep}.720p.WEBRip.x264.AAC-YTS"),
+            Some("720p"),
+            Some(1_100_000_000),
+            Some(3),
+        ),
+        (
+            format!("Quiet.Orbit{ep}.720p.HDTV.x264-KILLERS"),
+            Some("720p"),
+            Some(800_000_000),
+            None,
+        ),
+        (
+            format!("Quiet.Orbit{ep}.HDCAM.x264-NOGROUP"),
+            None,
+            Some(1_400_000_000),
+            Some(640),
+        ),
+        (
+            format!("Quiet.Orbit{ep}.1080p.BluRay.x264.DTS-ES.6.1-GERMAN.DL"),
+            Some("1080p"),
+            Some(11 * GIB),
+            Some(0),
+        ),
+    ];
+    if series {
+        rows.push((
+            "Quiet.Orbit.S01.COMPLETE.1080p.WEB-DL.DDP5.1.H.264-NTb".into(),
+            Some("1080p"),
+            Some(41 * GIB),
+            Some(88),
+        ));
+        rows.push((
+            "Quiet.Orbit.Season.1.2160p.DV.HEVC-SPARKS".into(),
+            Some("2160p"),
+            None,
+            Some(12),
+        ));
+    }
+    rows.into_iter()
+        .enumerate()
+        .map(|(i, (name, quality, size, seeders))| {
+            let digit = char::from_digit(i as u32 % 16, 16).unwrap_or('a');
+            let file = name
+                .split('\n')
+                .next()
+                .unwrap_or(&name)
+                .split(' ')
+                .next()
+                .unwrap_or(&name)
+                .to_owned();
+            SourceCandidate {
+                torrent: TorrentSource {
+                    hash: InfoHash::new(std::iter::repeat_n(digit, 40).collect::<String>())
+                        .unwrap_or_else(|e| panic!("fixture hash: {e}")),
+                    file_index: None,
+                    filename: Some(format!("{file}.mkv")),
+                },
+                name,
+                quality: quality.map(Into::into),
+                size,
+                seeders,
+            }
+        })
+        .collect()
 }
 
 #[cfg(feature = "ui-probe")]
@@ -319,8 +471,8 @@ impl Detail {
         };
         let resume = scene.contains("-resume");
         if resume && scene.ends_with("streams") {
-            let target = self.target.clone();
-            self.stream_page.fixture_checking_account(target);
+            let key = (self.target.clone(), self.configured_accounts(cx));
+            self.stream_page.fixture_checking_account(key);
         }
         if resume && scene.ends_with("-playing") {
             self.fixture_playing(cx);

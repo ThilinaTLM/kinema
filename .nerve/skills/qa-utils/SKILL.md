@@ -28,6 +28,7 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
    - `--reduce-motion` keeps screenshots stable; leave it off when you check motion. `--light` for Light mode, `--scale 2` for HiDPI, `--density touch|tv` for touch or TV metrics (default `pointer`, the desktop app).
    - Parallel sessions: `--session NAME` before the command on every call (`$D --session phone tree`).
    - Title bar: Xvfb gets server decorations; start with `KINEMA_LAB_FRAME=client` in the environment to see the client-drawn header and window controls.
+   - Streams states: `KINEMA_LAB_STREAMS=account|checking|loading|none|failed` with a `*-streams` scene seeds account presence or a list state.
 4. **Observe:** `$D tree -i` lists interactive elements as `e12 button 'Settings' [x, y, w, h] [states]`. Drop `-i` to see containers too.
 5. **Act** on a ref from the last `tree`/`find`, a selector, or `X,Y`. Every action waits for the UI to settle before it returns. When an action opens or closes a window (Settings, for example), the output says so with a `note:` line.
 6. **Verify** with a fresh `tree`, `find`, `wait`, `shot` or `diff`. Look at screenshots yourself with your image reader. A command that exited 0 only means the input was sent.

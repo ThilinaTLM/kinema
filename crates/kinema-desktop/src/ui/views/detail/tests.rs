@@ -1,20 +1,10 @@
 //! Pure presentation policies.
 
 use super::{
-    Quality, StreamBadges, age_label, air_date, choose_season, content_width, default_season,
-    layout::hero_layout, page_inset, quality, rating_label, stream_badges, stream_summary,
+    age_label, air_date, choose_season, content_width, default_season, layout::hero_layout,
+    page_inset, rating_label,
 };
-use kinema_core::{
-    catalog::CatalogEpisode,
-    sources::{InfoHash, SourceCandidate, TorrentSource},
-};
-#[test]
-fn quality_buckets_are_explicit() {
-    assert_eq!(quality("Movie.2160p.HDR"), Quality::Uhd);
-    assert_eq!(quality("1080p"), Quality::Hd);
-    assert_eq!(quality("720p"), Quality::Sd);
-    assert_eq!(quality("year2024"), Quality::Other);
-}
+use kinema_core::catalog::CatalogEpisode;
 #[test]
 fn seasons_skip_specials_and_reconcile_refresh() {
     let ep = |season| CatalogEpisode {
@@ -32,61 +22,6 @@ fn seasons_skip_specials_and_reconcile_refresh() {
     assert_eq!(choose_season(None, &[(0, 2), (1, 0), (2, 3)]), Some(2));
     assert_eq!(choose_season(Some(2), &[(1, 2), (2, 3)]), Some(2));
     assert_eq!(choose_season(Some(2), &[(0, 2), (3, 3)]), Some(3));
-}
-fn candidate(
-    name: &str,
-    quality: Option<&str>,
-    size: Option<u64>,
-    seeders: Option<u32>,
-) -> SourceCandidate {
-    SourceCandidate {
-        name: name.into(),
-        quality: quality.map(Into::into),
-        size,
-        seeders,
-        torrent: TorrentSource {
-            hash: InfoHash::new("a".repeat(40)).unwrap_or_else(|e| panic!("hash: {e}")),
-            file_index: None,
-            filename: None,
-        },
-    }
-}
-#[test]
-fn badges_cover_resolution_range_and_codec_without_duplicates() {
-    let source = candidate(
-        "Movie.4k.HDR.HEVC.x265",
-        None,
-        Some(4_200_000_000),
-        Some(412),
-    );
-    assert_eq!(
-        stream_badges(&source),
-        StreamBadges {
-            resolution: Some("4K"),
-            dynamic_range: Some("HDR"),
-            codec: Some("HEVC"),
-        }
-    );
-    assert_eq!(
-        stream_badges(&candidate("Movie.DV.1080p", None, None, None)).dynamic_range,
-        Some("DV")
-    );
-    assert_eq!(
-        stream_badges(&candidate("Movie.cam", None, None, None)),
-        StreamBadges::default()
-    );
-}
-#[test]
-fn summary_skips_missing_facts_and_never_shows_the_raw_name() {
-    let full = candidate("Raw.Name.1080p", None, Some(1_073_741_824), Some(1));
-    assert_eq!(
-        stream_summary(&full, "Torrentio"),
-        "1.0 GiB · 1 seeder · Torrentio"
-    );
-    assert_eq!(
-        stream_summary(&candidate("x", None, None, Some(412)), "Peerflix"),
-        "412 seeders · Peerflix"
-    );
 }
 #[test]
 fn dates_ages_and_ratings_are_humane() {

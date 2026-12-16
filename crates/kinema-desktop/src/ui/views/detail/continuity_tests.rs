@@ -178,14 +178,14 @@ fn a_picker_answer_orders_the_list_best_match_first_and_marks_the_top() {
                 .cloned()
                 .unwrap_or_else(|| panic!("the fixture sources"));
             let rows = view.stream_indices(&sources, cx);
-            // "1080p.BluRay.x265" (index 2) shares the most with the reference.
-            assert_eq!(rows.first(), Some(&2));
+            // "1080p.BluRay.x265" (index 0) shares the most with the reference.
+            assert_eq!(rows.first(), Some(&0));
             let generation = view.coordinator.read(cx).sources.generation();
             let ranking = view.ranking.as_ref().unwrap_or_else(|| panic!("ranking"));
-            assert_eq!(ranking.mark(generation, &sources, 2), Some("Best match"));
+            assert_eq!(ranking.mark(generation, &sources, 0), Some("Best match"));
             // The first row is also the selected one: preselected.
             view.reconcile_stream_selection(&rows, cx);
-            assert_eq!(view.selected, Some(2));
+            assert_eq!(view.selected, Some(0));
         })
         .unwrap_or_else(|e| panic!("ranked: {e}"));
 }
@@ -198,7 +198,8 @@ fn the_ranked_list_leaves_out_the_torrent_whose_file_is_unknown() {
         .unwrap_or_else(|e| panic!("play: {e}"));
     let ticket = ticket(window, &mut cx);
     let mut excluded = spec();
-    excluded.exclude = Some(InfoHash::new("a".repeat(40)).unwrap_or_else(|e| panic!("hash: {e}")));
+    // The first fixture stream's torrent.
+    excluded.exclude = Some(InfoHash::new("0".repeat(40)).unwrap_or_else(|e| panic!("hash: {e}")));
     answer(&coordinator, &mut cx, ticket, DirectPlay::Picker(excluded));
     draw(window, &mut cx);
     window
@@ -210,8 +211,9 @@ fn the_ranked_list_leaves_out_the_torrent_whose_file_is_unknown() {
                 .value()
                 .cloned()
                 .unwrap_or_else(|| panic!("the fixture sources"));
-            // Every fixture stream is that torrent: none is offered.
-            assert!(view.stream_indices(&sources, cx).is_empty());
+            let rows = view.stream_indices(&sources, cx);
+            assert!(!rows.is_empty(), "the other torrents stay offered");
+            assert!(!rows.contains(&0), "the excluded torrent is left out");
         })
         .unwrap_or_else(|e| panic!("ranked: {e}"));
 }

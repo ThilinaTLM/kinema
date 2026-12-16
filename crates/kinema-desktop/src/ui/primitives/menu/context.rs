@@ -14,6 +14,9 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("shift-f10", OpenContextMenu, Some("KinemaContextMenu")),
         KeyBinding::new("menu", OpenContextMenu, Some("KinemaContextMenu")),
+        // An open menu handles Escape itself; window-level Escape (Back)
+        // would otherwise win, as GPUI dispatches bindings first.
+        KeyBinding::new("escape", NoAction, Some("KinemaMenu")),
     ]);
 }
 #[derive(Default)]

@@ -252,6 +252,15 @@ keys. `welcome` (`pending`, `completed` or `skipped`, always written) records th
 [first-run sheet](ui.md#first-run). Only a missing file starts `pending`; a file
 without the key loads as `completed` without being rewritten, and any other
 value is `Invalid`.
+`[streams]` holds the remembered Streams choices ([ui](ui.md#streams)):
+`quality` (`all`, `uhd`, `hd`, `sd`, `other`), `sort` (`suggested`, `seeders`,
+`size` = largest first, `smallest`, `quality`), `account_only`, and the Filters
+facets `range` (`dolby-vision`, `hdr`), `codec` (`hevc`, `avc`, `av1`), `audio`
+(`atmos`, `surround`), `size_cap` (`any`, `2gib`, `5gib`, `15gib`) and
+`hide_packs`. Missing keys take defaults (`suggested` sort for new files; an
+existing file keeps the sort it wrote). Facet lists are normalized for case and
+duplicates on load without rewriting the file; an unknown value makes the file
+`Invalid`. The name search and language filter are never persisted.
 **Medium risk:** it is a persisted contract.
 
 ## Subtitle cache
