@@ -138,8 +138,8 @@ by tests, replacing today's `Palette` tables.
   - SF Pro can't be bundled.
 - **Fallback:** CJK and emoji come from the system font through explicit
   `Font.fallbacks`. Their behavior per OS is unqualified.
-- **Size:** about 0.9 MB of static TTFs. The variable Latin subsets in
-  `assets/fonts/` are for the board only.
+- **Size:** 1.18 MB of static TTFs (see [Assets](#assets)). The variable
+  Latin subsets in `assets/fonts/` next to this page are for the board only.
 
 ## Icons
 
@@ -155,6 +155,61 @@ by tests, replacing today's `Palette` tables.
   "On" states (saved, watched, the playing tab) use Fill.
 - Keep attribution in `NOTICE` and Settings › About. Lucide goes away with the
   old set.
+
+## Assets
+
+Phase 0 (2026-12-16) staged the fonts and icons. The app doesn't load them
+yet; the native spike wires them in. Regenerate from the repository root
+(the scripts download pinned sources into `target/lamp-asset-cache/` and
+check SHA-256 first):
+
+```sh
+python3 -B packaging/generate-lamp-fonts.py   # needs fontTools
+python3 -B packaging/generate-lamp-icons.py   # stdlib only
+python3 -B packaging/test_assets.py
+```
+
+Both scripts are deterministic: a rerun writes identical bytes.
+
+**Fonts** (`crates/kinema-desktop/assets/fonts/`):
+
+| File | Family / style | Weight, width | Size | Source |
+| --- | --- | --- | --- | --- |
+| `MonaSans-{Regular,Medium,SemiBold,Bold}.ttf` | Mona Sans | 400–700, 5 | 141–144 KB each | Unmodified upstream static, v2.0.27 |
+| `ArchivoCondensed-ExtraBold.ttf` | Archivo Condensed / ExtraBold | 800, 3 (wdth 75) | 112 KB | Instance of Archivo[wdth,wght] |
+| `ArchivoCondensed-Heavy.ttf` | Archivo Condensed / Heavy | 850, 3 (wdth 75) | 112 KB | Instance |
+| `ArchivoExpanded-SemiBold.ttf` | Archivo Expanded / SemiBold | 650, 7 (wdth 125) | 113 KB | Instance |
+| `JetBrainsMono-Medium.ttf` | JetBrains Mono / Medium | 500, 5 | 274 KB | Unmodified 2.304 release (Regular is already bundled) |
+
+- **Mona Sans ships unmodified.** Its OFL reserves the name "Mona". The OFL
+  FAQ (2.6) counts instancing and subsetting as modification, and a Modified
+  Version may not use a Reserved Font Name. The upstream static TTFs keep the
+  name legally. They are also newer (2.027 against 2.000) and hinted.
+- **Archivo** has no Reserved Font Name, so the instances are renamed
+  "Archivo Condensed" and "Archivo Expanded". The name table follows Inter's
+  static convention: nameID 1/2 are the legacy family and style, 16/17 the
+  typographic family and style, nameID 10 records the source. 850 has no
+  standard style name, so it is called "Heavy" (`usWeightClass` 850).
+  Overlaps are kept with the TrueType overlap flag (no `skia-pathops`).
+- **Subset:** Archivo keeps Latin, Latin-1, Latin Extended-A/B and
+  Additional, IPA, combining marks, Greek, punctuation, currency, arrows, math
+  and geometric shapes. That keeps 807 of 834 glyphs and drops only glyph
+  names. All GSUB/GPOS features stay; the test checks `tnum` in every
+  proportional face (JetBrains Mono is tabular by construction).
+- **JetBrains Mono** comes from the 2.304 release rather than google/fonts,
+  whose variable font is the older 2.211.
+- **Coverage gaps:** no Lamp face has ★ (U+2605); use the `star` glyph. Mona
+  Sans also lacks µ, soft hyphen, Ŏŏ, ĸ, ŉ and ſ, which come from the system
+  fallback.
+
+**Icons** (`crates/kinema-desktop/assets/icons-lamp/`): Phosphor core 2.1.1
+(the npm package, pinned by SHA-256 and npm SHA-512; the board's glyphs match
+it byte for byte). There are 61 glyphs: every current `IconName` plus the
+board's extras, in `<name>.{regular,light,bold,fill}.svg` and
+`<name>.duotone-{bg,fg}.svg`, 366 files totalling 132 KB. The README there has
+the Kinema → Phosphor table, the `IconName` → file table and the redraw TODOs
+(logo mark, transfers, quality marks). `BookmarkOff`, `BookmarkFilled` and
+`StarFilled` become styles of one glyph.
 
 ## Components in Lamp
 

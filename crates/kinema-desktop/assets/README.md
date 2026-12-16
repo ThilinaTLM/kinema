@@ -37,6 +37,25 @@ Pinned sources (downloaded 2026-10-18):
   retained as `icons/LICENSE-lucide.txt` (ISC; includes Feather attribution).
 - **TMDB logo**: existing, unchanged; source URL and terms are in root `NOTICE`.
 
+### Lamp design language (staged 2026-12-16, not yet loaded by the app)
+
+Written by `packaging/generate-lamp-fonts.py` and
+`packaging/generate-lamp-icons.py`, which pin each source by URL and SHA-256.
+See [the design-language proposal](../../../docs/proposals/design-language/README.md#assets).
+
+- **Mona Sans 2.027**: unmodified `fonts/static/ttf/MonaSans-{Regular,Medium,SemiBold,Bold}.ttf`
+  and `OFL.txt` (as `fonts/OFL-MonaSans.txt`) from github/mona-sans tag v2.0.27
+  (commit 0f7dc66ddd766605eb0e75c3f47bf9d1dd38ceca).
+- **Archivo 2.001**: `fonts/Archivo{Condensed,Expanded}-*.ttf` are static instances of
+  google/fonts `ofl/archivo/Archivo[wdth,wght].ttf` (commit
+  214da10a99e5a6d390cb7465c4bd217f4d3f41ce), renamed and subset; `fonts/OFL-Archivo.txt`
+  is that commit's `OFL.txt`.
+- **JetBrains Mono 2.304**: `fonts/JetBrainsMono-Medium.ttf` is unchanged from the release
+  zip above.
+- **Phosphor 2.1.1**: `icons-lamp/` (366 normalized SVGs, 61 glyphs) from the
+  `@phosphor-icons/core` 2.1.1 npm package; its `README.md` lists the mapping and
+  checksums of the source package. The SVGs are regenerated, not checksummed here.
+
 Verification: `file` identified all five fonts as TrueType and all 38 icons as SVG;
 SVGs were also parsed as XML. SHA-256 below covers the shipped bytes (including
 the documented Lucide stroke and fill changes), not a claim of upstream signed provenance.
@@ -106,6 +125,17 @@ a8b665cfdedac76584e1545888276a4a1ebe69ddb445f1d49e8e529ec4e2f30d  icons/timer.sv
 6674069bad38acec2ff4cc247f798c9f6bf82fc296c276e59a4ca77552292af9  icons/bell.svg
 4909b6fef814985b2f57d685f745c7d6cd9465bc42600bb013765977ec337ba9  icons/skip-back.svg
 560b49c635c4b9f2b6fddc2f96e2ec3255d0ae7d89b8bc2ffc5dd94b158f3956  icons/skip-forward.svg
+5ccaea90ac9d61a1503efb7b138bf4440313e7214432bdaa584189aba177e807  fonts/MonaSans-Bold.ttf
+e5c608f35644eecba539cc37fdaa6cbe04a28ad780f0cfa85637779bdc7ef414  fonts/MonaSans-Medium.ttf
+ae4eb31f8cd332260a698b6a4391d5fff079e818c152d31d686ac0e1533cc0fa  fonts/MonaSans-Regular.ttf
+67636cd715fc8637df3d0f215f478af37924fa3f2c9ee0d3ed8f3147211811f2  fonts/MonaSans-SemiBold.ttf
+64bccfe471bd8c126aea026da3a8799159716ec1aae0784a115df1a02104c8fe  fonts/ArchivoCondensed-ExtraBold.ttf
+919eb8842cc3c46c6ddf0da4e2f688ed0cdffab65b15384515ba2d86ab7a37de  fonts/ArchivoCondensed-Heavy.ttf
+7084a53f0eebfa75c96b9689d8c6386cb2ce765264c9fbe1180dd9e44e555712  fonts/ArchivoExpanded-SemiBold.ttf
+31c92d01a8a08528b718a43addf0ad3df0af2ca4b7b3290a452f70f358e14d3d  fonts/JetBrainsMono-Medium.ttf
+9261dcb61fb5e3c587d50d7a9fdae12bc7422d8822d7ac06b8f34550479575de  fonts/OFL-MonaSans.txt
+108b4e57c9c796d3d38d0428ca7ee39de47ad93187302718d9b2d8864b9b716b  fonts/OFL-Archivo.txt
+b5b1f1da112d18ea2147decfd48ddc1bf2b5aeb6c265381579340e95b15a2bb2  icons-lamp/LICENSE-phosphor.txt
 ```
 
 Verify from this directory: `awk 'NF == 2 && length($1) == 64' README.md | sha256sum -c -`.

@@ -4,13 +4,32 @@
 
 from pathlib import Path
 import configparser
+import importlib.util
+import re
+import struct
 import unittest
 import xml.etree.ElementTree as ET
 
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-BRAND = ROOT / "crates/kinema-desktop/assets/brand"
+ASSETS = ROOT / "crates/kinema-desktop/assets"
+BRAND = ASSETS / "brand"
+
+# Lamp fonts: file -> (typographic family, style, usWeightClass, usWidthClass).
+LAMP_FONTS = {
+    "MonaSans-Regular.ttf": ("Mona Sans", "Regular", 400, 5),
+    "MonaSans-Medium.ttf": ("Mona Sans", "Medium", 500, 5),
+    "MonaSans-SemiBold.ttf": ("Mona Sans", "SemiBold", 600, 5),
+    "MonaSans-Bold.ttf": ("Mona Sans", "Bold", 700, 5),
+    "ArchivoCondensed-ExtraBold.ttf": ("Archivo Condensed", "ExtraBold", 800, 3),
+    "ArchivoCondensed-Heavy.ttf": ("Archivo Condensed", "Heavy", 850, 3),
+    "ArchivoExpanded-SemiBold.ttf": ("Archivo Expanded", "SemiBold", 650, 7),
+    "JetBrainsMono-Regular.ttf": ("JetBrains Mono", "Regular", 400, 5),
+    "JetBrainsMono-Medium.ttf": ("JetBrains Mono", "Medium", 500, 5),
+}
+LAMP_LICENSES = ("OFL-MonaSans.txt", "OFL-Archivo.txt", "OFL-JetBrainsMono.txt")
+LAMP_ICON_FILES = ("regular", "light", "bold", "fill", "duotone-bg", "duotone-fg")
 APP_ID = "dev.tlmtech.kinema"
 SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
 
@@ -122,6 +141,80 @@ class BrandingTests(unittest.TestCase):
         self.assertEqual(meta.findtext("launchable"), f"{APP_ID}.desktop")
         self.assertEqual(meta.findtext("provides/binary"), entry["Exec"])
         self.assertTrue((ROOT / "crates/kinema-desktop/src/main.rs").is_file())
+
+
+def sfnt_tables(data):
+    count = struct.unpack_from(">H", data, 4)[0]
+    tables = {}
+    for i in range(count):
+        tag, _, offset, length = struct.unpack_from(">4sIII", data, 12 + 16 * i)
+        tables[tag.decode()] = data[offset : offset + length]
+    return tables
+
+
+def sfnt_names(table):
+    _, count, strings = struct.unpack_from(">HHH", table, 0)
+    names = {}
+    for i in range(count):
+        platform, _, language, name_id, length, offset = struct.unpack_from(
+            ">HHHHHH", table, 6 + 12 * i
+        )
+        if platform == 3 and language == 0x409:
+            raw = table[strings + offset : strings + offset + length]
+            names[name_id] = raw.decode("utf-16-be")
+    return names
+
+
+def sfnt_features(table):
+    feature_list = struct.unpack_from(">H", table, 6)[0]
+    count = struct.unpack_from(">H", table, feature_list)[0]
+    return {
+        table[feature_list + 2 + 6 * i : feature_list + 6 + 6 * i].decode()
+        for i in range(count)
+    }
+
+
+class LampAssetTests(unittest.TestCase):
+    def test_static_fonts(self):
+        for file, (family, style, weight, width) in LAMP_FONTS.items():
+            tables = sfnt_tables((ASSETS / "fonts" / file).read_bytes())
+            self.assertNotIn("fvar", tables, file)
+            names = sfnt_names(tables["name"])
+            self.assertEqual(names.get(16, names[1]), family, file)
+            self.assertEqual(names.get(17, names[2]), style, file)
+            self.assertEqual(struct.unpack_from(">HH", tables["OS/2"], 4), (weight, width))
+            fixed_pitch = struct.unpack_from(">I", tables["post"], 12)[0]
+            if not fixed_pitch:
+                self.assertIn("tnum", sfnt_features(tables["GSUB"]), file)
+        for license in LAMP_LICENSES:
+            text = (ASSETS / "fonts" / license).read_text()
+            self.assertIn("SIL OPEN FONT LICENSE Version 1.1", text)
+
+    def test_icons(self):
+        spec = importlib.util.spec_from_file_location(
+            "lamp_icons", ROOT / "packaging/generate-lamp-icons.py"
+        )
+        generator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(generator)
+        icons = ASSETS / "icons-lamp"
+        expected = {"README.md", "LICENSE-phosphor.txt"}
+        expected |= {f"{n}.{w}.svg" for n in generator.GLYPHS for w in LAMP_ICON_FILES}
+        self.assertEqual({p.name for p in icons.iterdir()}, expected)
+        for name in expected - {"README.md", "LICENSE-phosphor.txt"}:
+            root = ET.fromstring((icons / name).read_text())
+            self.assertEqual(root.attrib, {"viewBox": "0 0 256 256", "fill": "currentColor"})
+            self.assertTrue(len(root), name)
+            for child in root:
+                self.assertEqual(child.tag, "{http://www.w3.org/2000/svg}path", name)
+                self.assertEqual(set(child.attrib), {"d"}, name)
+        self.assertIn("MIT License", (icons / "LICENSE-phosphor.txt").read_text())
+        # Every IconName has a Lamp glyph and style.
+        source = (ROOT / "crates/kinema-desktop/src/ui/primitives/icon.rs").read_text()
+        listed = re.search(r"const ALL: &'static \[IconName\] = &\[(.*?)\];", source, re.S)
+        variants = set(re.findall(r"IconName::(\w+)", listed.group(1)))
+        self.assertEqual(variants, set(generator.ICON_NAMES))
+        for glyph, style in generator.ICON_NAMES.values():
+            self.assertTrue((icons / f"{glyph}.{style}.svg").is_file())
 
 
 if __name__ == "__main__":
