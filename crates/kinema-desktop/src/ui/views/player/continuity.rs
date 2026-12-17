@@ -229,17 +229,31 @@ impl PlayerWindow {
     }
 
     /// Shows `text` in the dock status: why a request failed, or how an episode
-    /// was chosen. Replaces the generic failure wording.
+    /// was chosen. Replaces the generic failure wording. How an episode was
+    /// chosen keeps the combined-file note beside it.
     pub(super) fn show_neighbour_note(
         &mut self,
         text: String,
         warning: bool,
         cx: &mut Context<Self>,
     ) {
+        let text = match (warning, self.title.episodes.as_ref()) {
+            (false, Some(span)) => format!("{text} \u{b7} {}", combined_note(span)),
+            _ => text,
+        };
         self.neighbour_notice = Some((None, Instant::now()));
         self.neighbour_note = Some((text, warning));
         self.last_activity = Instant::now();
         cx.notify();
+    }
+
+    /// Says in the dock that the file holds several episodes; the title row
+    /// keeps a badge for as long as it plays.
+    pub(super) fn note_combined_file(&mut self) {
+        if let Some(span) = &self.title.episodes {
+            self.neighbour_notice = Some((None, Instant::now()));
+            self.neighbour_note = Some((combined_note(span), false));
+        }
     }
 
     /// The dock note and whether it is a warning, while it is showing.
@@ -531,6 +545,11 @@ impl PlayerWindow {
                 .into_any_element(),
         )
     }
+}
+
+/// Dock wording for a file that holds several episodes.
+pub(super) fn combined_note(span: &kinema_core::sources::EpisodeSpan) -> String {
+    format!("Episodes {}\u{2013}{} in one file", span.first, span.last)
 }
 
 #[cfg(test)]

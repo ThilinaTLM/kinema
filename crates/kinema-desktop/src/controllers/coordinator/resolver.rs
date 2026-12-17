@@ -21,9 +21,12 @@ use kinema_core::{
     episode_continuity::{
         ChoiceReason, IndexerFailed, KeptFiles, NeighbourChoice, NeighbourQuery, Neighbours,
         ReferenceRelease, SeasonListing, choose_neighbour_stream, neighbours_in_listing,
-        prefetch_due,
+        neighbours_of_span, prefetch_due,
     },
-    sources::{DebridKind, InfoHash, PlaybackTarget, RemoteFile, SourceCandidate, TorrentSource},
+    sources::{
+        DebridKind, InfoHash, PlaybackTarget, RemoteFile, SourceCandidate, TorrentSource,
+        combined_episodes,
+    },
     watch_progress::PlaybackObservation,
 };
 use std::{collections::HashMap, sync::Arc};
@@ -45,6 +48,25 @@ fn no_hash() -> InfoHash {
 pub(super) struct Played {
     pub reference: ReferenceRelease,
     pub hash: InfoHash,
+}
+
+/// Neighbours of `(season, episode)`. When the window plays a file that holds
+/// several episodes including this one, Previous and Next step past the whole
+/// file instead of replaying it.
+fn coordinates(
+    seasons: &[SeasonListing],
+    played: Option<&Played>,
+    season: u32,
+    episode: u32,
+) -> Neighbours {
+    let span = played
+        .and_then(|played| played.reference.file_name.as_deref())
+        .and_then(combined_episodes)
+        .filter(|span| span.contains(season, episode));
+    match span {
+        Some(span) => neighbours_of_span(seasons, season, span.first, span.last),
+        None => neighbours_in_listing(seasons, (season, episode)),
+    }
 }
 
 /// The pack a window keeps (from its kept preparation).
@@ -300,9 +322,11 @@ impl Resolver {
         self.played.get(session)
     }
 
-    /// The window plays this stream (recorded on every start).
-    pub(super) fn set_played(&mut self, session: &str, played: Played) {
+    /// The window plays this stream (recorded on every start). Its file can
+    /// change the window's neighbours (a combined-episode file).
+    pub(super) fn set_played(&mut self, session: &str, played: Played) -> Vec<Effect> {
         self.played.insert(session.to_owned(), played);
+        self.recompute(session)
     }
 
     /// Has a prefetched decision ready for `session`'s next episode.
@@ -361,7 +385,8 @@ impl Resolver {
             prefetch: Prefetch::None,
         };
         if let Some(listing) = self.listing(series) {
-            window.coordinates = neighbours_in_listing(&listing.seasons, (season, episode));
+            window.coordinates =
+                coordinates(&listing.seasons, self.played.get(session), season, episode);
             window.known = true;
         }
         let mut effects = Vec::new();
@@ -584,7 +609,12 @@ impl Resolver {
         let Some(listing) = self.listing(&window.series) else {
             return Vec::new();
         };
-        let coordinates = neighbours_in_listing(&listing.seasons, (window.season, window.episode));
+        let coordinates = coordinates(
+            &listing.seasons,
+            self.played.get(session),
+            window.season,
+            window.episode,
+        );
         let (first, changed) = (!window.known, window.coordinates != coordinates);
         let mut effects = Vec::new();
         if changed {

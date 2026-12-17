@@ -1,5 +1,7 @@
 //! Pure playback titles, byte availability and single HTTP byte-range resolution.
 
+use crate::sources::{EpisodeSpan, combined_episodes};
+
 /// Player title text, with the episode name omitted in the compact variant.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlaybackTitle {
@@ -8,6 +10,30 @@ pub struct PlaybackTitle {
     /// The title alone (no episode), for display matching only, never identity.
     pub name: String,
     pub episode_name: Option<String>,
+    /// The playing file holds several episodes, the titled one among them
+    /// (see [`PlaybackTitle::with_file`]). Display only; never identity.
+    pub episodes: Option<EpisodeSpan>,
+}
+
+impl PlaybackTitle {
+    /// Notes that the file playing `episode` (`(season, number)`) holds several
+    /// episodes. A file whose range doesn't contain that episode changes nothing:
+    /// identity always comes from the catalog, never from the file name.
+    pub fn with_file(mut self, episode: (u32, u32), file_name: &str) -> Self {
+        self.episodes =
+            combined_episodes(file_name).filter(|span| span.contains(episode.0, episode.1));
+        self
+    }
+
+    /// `S04E23–E24` for a combined file.
+    pub fn episodes_code(&self) -> Option<String> {
+        self.episodes.map(|span| {
+            format!(
+                "S{:02}E{:02}\u{2013}E{:02}",
+                span.season, span.first, span.last
+            )
+        })
+    }
 }
 
 /// Formats catalog identity only; local file names pass through unchanged.
@@ -19,6 +45,7 @@ pub fn playback_title(title: &str, episode: Option<(u32, u32, Option<&str>)>) ->
             compact: title.into(),
             name: title.into(),
             episode_name: None,
+            episodes: None,
         };
     };
     let compact = format!("{title} · S{season:02}E{episode:02}");
@@ -32,6 +59,7 @@ pub fn playback_title(title: &str, episode: Option<(u32, u32, Option<&str>)>) ->
         compact,
         name: title.into(),
         episode_name: episode_name.map(Into::into),
+        episodes: None,
     }
 }
 
@@ -60,6 +88,23 @@ mod playback_title_tests {
         assert_eq!(title.name, "Immortal.2026.720p");
         assert_eq!(file_playback_title("no-extension").name, "no-extension");
         assert_eq!(file_playback_title(".hidden").name, ".hidden");
+    }
+
+    #[test]
+    fn combined_files_are_noted_only_when_they_hold_the_titled_episode() {
+        let title = playback_title("Seinfeld", Some((4, 23, Some("The Pilot"))));
+        let file = "Seinfeld - S04E23-E24 - The Pilot (1080p x265 EDGE2020).mkv";
+        let combined = title.clone().with_file((4, 23), file);
+        assert_eq!(
+            combined.episodes_code().as_deref(),
+            Some("S04E23\u{2013}E24")
+        );
+        assert_eq!(combined.full, title.full, "the title text is unchanged");
+        assert_eq!(title.clone().with_file((4, 25), file).episodes, None);
+        assert_eq!(
+            title.with_file((4, 23), "Seinfeld.S04E23.mkv").episodes,
+            None
+        );
     }
 
     #[test]

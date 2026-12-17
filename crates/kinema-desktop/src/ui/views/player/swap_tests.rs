@@ -714,6 +714,34 @@ fn how_the_episode_was_chosen_is_shown_once_the_swap_is_ready() {
     );
 }
 
+#[test]
+fn a_combined_file_is_noted_in_the_dock_beside_how_it_was_chosen() {
+    let mut rig = Rig::new();
+    rig.window
+        .update(&mut rig.cx, |view, _, cx| {
+            view.title = kinema_core::media::playback_title("The Show", Some((1, 2, None)))
+                .with_file((1, 2), "The.Show.S01E02E03.1080p.mkv");
+            assert_eq!(
+                view.title.episodes_code().as_deref(),
+                Some("S01E02\u{2013}E03")
+            );
+            view.note_combined_file();
+            assert_eq!(
+                view.neighbour_note_text(),
+                Some(("Episodes 2\u{2013}3 in one file", false))
+            );
+            view.show_neighbour_note("Same pack".into(), false, cx);
+            assert_eq!(
+                view.neighbour_note_text(),
+                Some(("Same pack \u{b7} Episodes 2\u{2013}3 in one file", false))
+            );
+            // A failure reads alone.
+            view.show_neighbour_note("No streams found".into(), true, cx);
+            assert_eq!(view.neighbour_note_text(), Some(("No streams found", true)));
+        })
+        .unwrap_or_else(|_| panic!("window gone"));
+}
+
 fn end_of_file(rig: &mut Rig) {
     rig.cx.update(|cx| {
         set_neighbours(

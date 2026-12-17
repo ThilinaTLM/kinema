@@ -18,7 +18,7 @@ use crate::ui::theme::layout::streams::{CARD_GAP, CARDS_PAGE, PLATE_HEIGHT};
 use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 use crate::{ui::blocks::quality_tile::QualityTile, ui::primitives::segmented::Segmented};
 use kinema_core::release::{ReleaseFacts, Tier};
-use kinema_core::sources::{DebridKind, InfoHash};
+use kinema_core::sources::{DebridKind, EpisodeSpan, InfoHash};
 use kinema_core::stream_choice::{Health, bitrate_mbps};
 
 /// Placeholder cards (one loading animation for the region).
@@ -133,6 +133,16 @@ pub(super) fn card_title(facts: &ReleaseFacts) -> (String, Option<&'static str>)
         (None, Some(codec)) => (codec.to_owned(), None),
         (None, None) => (facts.name.clone(), None),
     }
+}
+/// Chip label and explanation for a file that holds several episodes.
+fn combined_label(span: &EpisodeSpan) -> (String, String) {
+    (
+        format!("{} episodes", span.count()),
+        format!(
+            "One file holds episodes {}\u{2013}{}; playback starts at episode {}",
+            span.first, span.last, span.first
+        ),
+    )
 }
 fn languages_label(facts: &ReleaseFacts) -> Option<String> {
     (!facts.languages.is_empty()).then(|| facts.languages.join(" \u{b7} "))
@@ -331,6 +341,12 @@ impl Detail {
         if facts.pack {
             parts.push("season pack".into());
         }
+        if let Some(span) = &facts.episodes {
+            parts.push(format!(
+                "one file with episodes {} to {}",
+                span.first, span.last
+            ));
+        }
         parts.push(size_label(candidate.size).unwrap_or_else(|| "size unknown".into()));
         parts.push(match candidate.seeders {
             Some(n) => format!(
@@ -414,6 +430,10 @@ impl Detail {
                     .icon(IconName::Layers)
                     .tooltip("The whole season: the episode is picked from it"),
             );
+        }
+        if let Some(span) = &facts.episodes {
+            let (label, tooltip) = combined_label(span);
+            card = card.chip(CardChip::new(label).icon(IconName::Film).tooltip(tooltip));
         }
         if let Some(mark) = mark {
             card = card.mark(Badge::new(mark).tone(BadgeTone::Primary));
@@ -743,6 +763,18 @@ impl Detail {
                     "Cam copy",
                 )
                 .body("Recorded in a cinema; picture and sound are usually poor."),
+            );
+        }
+        if let Some(span) = &facts.episodes {
+            details = details.child(
+                crate::ui::primitives::alert::Alert::new(
+                    crate::ui::primitives::alert::AlertTone::Info,
+                    format!("Episodes {}\u{2013}{} in one file", span.first, span.last),
+                )
+                .body(format!(
+                    "Playback starts at episode {}. Progress is saved to this episode only.",
+                    span.first
+                )),
             );
         }
         if let Some(suggestion) = list.suggestion.filter(|s| s.index == i) {
@@ -1193,6 +1225,17 @@ mod selection_tests {
         assert_eq!(navigate(&visible, Some(3), "pagedown"), Some(1));
         assert_eq!(navigate(&visible, Some(3), "x"), None);
         assert_eq!(navigate(&[], None, "down"), None);
+    }
+    #[test]
+    fn combined_files_are_labelled_with_their_episodes() {
+        let span = kinema_core::sources::EpisodeSpan {
+            season: 4,
+            first: 23,
+            last: 24,
+        };
+        let (label, tooltip) = super::combined_label(&span);
+        assert_eq!(label, "2 episodes");
+        assert!(tooltip.contains("23\u{2013}24") && tooltip.ends_with("episode 23"));
     }
     #[test]
     fn titles_and_notes_never_guess() {

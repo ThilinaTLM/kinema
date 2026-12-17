@@ -103,6 +103,21 @@ pub fn neighbours_in_listing(seasons: &[SeasonListing], current: (u32, u32)) -> 
     Neighbours { previous, next }
 }
 
+/// Neighbours of a file that holds episodes `first..=last` of `season` (see
+/// [`crate::sources::combined_episodes`]): Previous comes before the file's
+/// first episode and Next after its last, so neither replays the same file.
+pub fn neighbours_of_span(
+    seasons: &[SeasonListing],
+    season: u32,
+    first: u32,
+    last: u32,
+) -> Neighbours {
+    Neighbours {
+        previous: neighbours_in_listing(seasons, (season, first)).previous,
+        next: neighbours_in_listing(seasons, (season, last)).next,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,6 +235,31 @@ mod tests {
         assert_eq!(
             neighbours_in_listing(&listing, (2, 1)).previous,
             Some((1, 3))
+        );
+    }
+
+    #[test]
+    fn a_combined_file_steps_past_both_ends() {
+        let listing = [season(4, Some(24), &[]), season(5, Some(22), &[])];
+        assert_eq!(
+            neighbours_of_span(&listing, 4, 23, 24),
+            Neighbours {
+                previous: Some((4, 22)),
+                next: Some((5, 1))
+            }
+        );
+        let listing = [season(1, None, &[1, 2, 3, 4])];
+        assert_eq!(
+            neighbours_of_span(&listing, 1, 2, 3),
+            Neighbours {
+                previous: Some((1, 1)),
+                next: Some((1, 4))
+            }
+        );
+        // A single episode is the plain rule.
+        assert_eq!(
+            neighbours_of_span(&listing, 1, 2, 2),
+            neighbours_in_listing(&listing, (1, 2))
         );
     }
 }
