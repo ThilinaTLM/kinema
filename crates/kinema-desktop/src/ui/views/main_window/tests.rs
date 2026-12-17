@@ -538,14 +538,21 @@ fn header_is_a_title_bar_above_the_scrolling_page(cx: &mut TestAppContext) {
     // A card below the header still opens. Find one from its laid-out bounds,
     // so the test does not depend on the platform's header height.
     let header = crate::ui::theme::Metrics::pointer().toolbar_height();
-    let card = (0..60)
+    let viewport = visual.update(|window, _| window.viewport_size());
+    let cells: Vec<_> = (0..60)
         .filter_map(|i| {
             // `debug_bounds` takes a static selector.
             let selector: &'static str = format!("poster-cell-{i}").leak();
             visual.debug_bounds(selector)
         })
-        .find(|b| b.top() > header + px(8.) && b.bottom() < px(800.))
-        .expect("a poster fully below the header");
+        .collect();
+    let card = cells
+        .iter()
+        .find(|b| {
+            let c = b.center();
+            c.y > header + px(8.) && c.y < viewport.height - px(8.) && c.x < viewport.width
+        })
+        .unwrap_or_else(|| panic!("no poster below the header: {viewport:?} {cells:?}"));
     visual.simulate_click(card.center(), Modifiers::default());
     draw(main, cx);
     main.read_with(cx, |v, _| assert!(matches!(v.route, Route::Detail(_))))
