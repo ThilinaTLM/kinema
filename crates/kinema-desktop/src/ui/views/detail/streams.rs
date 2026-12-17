@@ -217,9 +217,10 @@ impl Detail {
             return false;
         };
         if let Some(position) = visible.iter().position(|v| *v == next)
-            && position >= self.stream_page.limit
+            && position >= self.stream_page.shown
         {
-            self.stream_page.limit = (position / CARDS_PAGE + 1) * CARDS_PAGE;
+            // Moving past the last drawn card reveals another page.
+            self.stream_page.limit = position + CARDS_PAGE;
         }
         self.select_stream_row(next, cx);
         if let Some(focus) = self.stream_focus.get(next) {

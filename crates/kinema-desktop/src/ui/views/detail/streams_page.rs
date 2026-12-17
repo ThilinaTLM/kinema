@@ -14,7 +14,7 @@ use crate::ui::blocks::toolbar::ToolbarChip;
 use crate::ui::primitives::choice_card::ChoiceChip;
 use crate::ui::primitives::popover::{Popover, PopoverAlign};
 use crate::ui::primitives::switch::Switch;
-use crate::ui::theme::layout::streams::{CARD_COMPACT_BELOW, CARD_GAP, CARDS_PAGE};
+use crate::ui::theme::layout::streams::{CARD_COMPACT_BELOW, CARD_GAP, CARDS_PAGE, PLATE_HEIGHT};
 use crate::ui::theme::layout::{detail as layout_detail, thresholds};
 use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 use crate::{
@@ -65,8 +65,14 @@ pub(super) struct StreamPage {
     pub open_folds: HashSet<&'static str>,
     /// Every language chip, not only the most common.
     pub all_languages: bool,
-    /// Cards rendered before "Show more"; grows with keyboard navigation.
+    /// Cards rendered before "Show more" once the user asked for more (or
+    /// moved past the end with the keyboard); 0 shows what fits.
     pub limit: usize,
+    /// Cards that fit the list viewport above "Show more", from the last
+    /// frame's layout (see [`cards_that_fit`]).
+    pub fit: usize,
+    /// Cards rendered in the last frame.
+    pub shown: usize,
     /// The card under the pointer (shows its play disc).
     pub hovered: Option<usize>,
     /// Scroll-area child index of each rendered card, for keyboard scrolling.
@@ -289,9 +295,6 @@ impl Detail {
             .unwrap_or_default()
     }
     fn prepare_stream_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.stream_page.limit == 0 {
-            self.stream_page.limit = CARDS_PAGE;
-        }
         if self.stream_page.search.is_none() {
             let search = cx.new(|cx| {
                 let mut field = SearchField::new(window, cx);
@@ -305,7 +308,7 @@ impl Detail {
                 .push(cx.subscribe(&input, |this, input, event, cx| {
                     if *event == TextInputEvent::Changed {
                         this.stream_page.query = input.read(cx).text().trim().to_owned();
-                        this.stream_page.limit = CARDS_PAGE;
+                        this.stream_page.limit = 0;
                         cx.notify();
                     }
                 }));
@@ -619,7 +622,7 @@ impl Detail {
         out
     }
     fn remove_facet(&mut self, facet: &ActiveFacet, window: &mut Window, cx: &mut Context<Self>) {
-        self.stream_page.limit = CARDS_PAGE;
+        self.stream_page.limit = 0;
         match facet {
             ActiveFacet::Quality(_) => {
                 self.save_stream_settings(|s| s.streams.quality = Quality::All, cx)
@@ -662,7 +665,7 @@ impl Detail {
     /// account toggle stay).
     pub(super) fn clear_stream_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stream_page.languages.clear();
-        self.stream_page.limit = CARDS_PAGE;
+        self.stream_page.limit = 0;
         self.clear_name_filter(window, cx);
         if self.stream_prefs(cx).advanced_count() > 0 {
             self.save_stream_settings(|s| s.streams = s.streams.without_advanced(), cx);
@@ -742,6 +745,9 @@ impl Detail {
             busy,
         );
         let mut items: Vec<AnyElement> = Vec::new();
+        let total_visible = list.as_ref().map_or(0, |l| l.visible.len());
+        let omitted = sources.as_ref().is_some_and(|s| s.omitted > 0);
+        self.measure_fit(total_visible, !wide, omitted, window, cx);
         self.stream_page.card_items.clear();
         match (sel.state, &sources, &list) {
             (ViewState::Content, Some(sources), Some(list)) => {
@@ -987,7 +993,7 @@ impl Detail {
                     .on_change(move |q, _, cx| {
                         let q = *q;
                         let _ = weak.update(cx, |this, cx| {
-                            this.stream_page.limit = CARDS_PAGE;
+                            this.stream_page.limit = 0;
                             this.save_stream_settings(|s| s.streams.quality = q, cx)
                         });
                     }),
@@ -1096,6 +1102,55 @@ impl Detail {
             .into_any_element()
     }
 
+    /// How many cards fit the list viewport above "Show more", measured from
+    /// the last frame's card bounds (so headings, notes and density count),
+    /// extrapolated by the card pitch past the cards already drawn. Until a
+    /// frame has been measured it estimates and asks for another frame; it
+    /// settles in at most two.
+    fn measure_fit(
+        &mut self,
+        total: usize,
+        narrow: bool,
+        omitted: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let handle = &self.streams_scroll;
+        let viewport = handle.bounds();
+        let top = viewport.top() + handle.offset().y;
+        let mut items: Vec<usize> = self.stream_page.card_items.values().copied().collect();
+        items.sort_unstable();
+        let bottoms: Vec<Pixels> = items
+            .iter()
+            .filter_map(|ix| handle.bounds_for_item(*ix))
+            .map(|b| b.bottom() - top)
+            .collect();
+        let consecutive = items.len() >= 2 && items[items.len() - 1] == items[items.len() - 2] + 1;
+        let pitch = if consecutive && bottoms.len() >= 2 {
+            bottoms[bottoms.len() - 1] - bottoms[bottoms.len() - 2]
+        } else {
+            PLATE_HEIGHT + s::S8 * 2. + CARD_GAP
+        };
+        let show_more = s::S4 + theme::metrics(cx).control(theme::ControlSize::Md);
+        let clearance = streams::dock_clearance(narrow)
+            + if omitted {
+                s::S24 + s::S8
+            } else {
+                Pixels::ZERO
+            };
+        let measured = viewport.size.height > Pixels::ZERO && !bottoms.is_empty();
+        let height = if viewport.size.height > Pixels::ZERO {
+            viewport.size.height
+        } else {
+            window.viewport_size().height / 2.
+        };
+        let fit = cards_that_fit(&bottoms, pitch, height, show_more, clearance, total);
+        if !measured || fit != self.stream_page.fit {
+            self.stream_page.fit = fit;
+            cx.on_next_frame(window, |_, _, cx| cx.notify());
+        }
+    }
+
     /// The active filters shown as chips in the filter row: quality (only
     /// while it lives in Filters), the account filter, then the rest.
     fn toolbar_facets(&self, quality_in_filters: bool, cx: &App) -> Vec<ActiveFacet> {
@@ -1188,7 +1243,7 @@ impl Detail {
                         .selected(self.filter == q)
                         .on_click(move |_, _, cx| {
                             let _ = weak.update(cx, |this, cx| {
-                                this.stream_page.limit = CARDS_PAGE;
+                                this.stream_page.limit = 0;
                                 this.save_stream_settings(|s| s.streams.quality = q, cx)
                             });
                         }),
@@ -1262,7 +1317,7 @@ impl Detail {
                 .disabled(!known && !prefs.account_only)
                 .on_change(move |on, _, cx| {
                     let _ = weak.update(cx, |this, cx| {
-                        this.stream_page.limit = CARDS_PAGE;
+                        this.stream_page.limit = 0;
                         this.save_stream_settings(|s| s.streams.account_only = on, cx)
                     });
                 }),
@@ -1308,7 +1363,7 @@ impl Detail {
                 .selected(prefs.size_cap == cap)
                 .on_click(move |_, _, cx| {
                     let _ = weak.update(cx, |this, cx| {
-                        this.stream_page.limit = CARDS_PAGE;
+                        this.stream_page.limit = 0;
                         this.save_stream_settings(|s| s.streams.size_cap = cap, cx)
                     });
                 }),
@@ -1336,7 +1391,7 @@ impl Detail {
                     .selected(set.contains(facet))
                     .on_click(move |_, _, cx| {
                         let _ = weak.update(cx, |this, cx| {
-                            this.stream_page.limit = CARDS_PAGE;
+                            this.stream_page.limit = 0;
                             this.save_stream_settings(|s| edit(&mut s.streams, facet), cx)
                         });
                     }),
@@ -1462,7 +1517,7 @@ impl Detail {
                             } else {
                                 list.push(toggle.clone());
                             }
-                            this.stream_page.limit = CARDS_PAGE;
+                            this.stream_page.limit = 0;
                             cx.notify();
                         });
                     }),
@@ -1744,8 +1799,12 @@ impl Detail {
                 )
                 .into_any_element()
         };
-        let limit = self.stream_page.limit.max(CARDS_PAGE);
-        let shown: Vec<usize> = list.visible.iter().copied().take(limit).collect();
+        let limit = match self.stream_page.limit {
+            0 => self.stream_page.fit,
+            limit => limit,
+        };
+        let shown: Vec<usize> = list.visible.iter().copied().take(limit.max(1)).collect();
+        self.stream_page.shown = shown.len();
         let marks: Vec<Option<&'static str>> = shown
             .iter()
             .map(|i| {
@@ -1835,8 +1894,7 @@ impl Detail {
                             format!("Show {} more", remaining.min(CARDS_PAGE)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.stream_page.limit =
-                                this.stream_page.limit.max(CARDS_PAGE) + CARDS_PAGE;
+                            this.stream_page.limit = this.stream_page.shown + CARDS_PAGE;
                             cx.notify();
                         })),
                     )
@@ -1897,6 +1955,36 @@ impl Detail {
     }
 }
 
+/// Cards that fit a list `height` tall. `bottoms` are the drawn cards'
+/// bottoms from the top of the list content, in order; past the last one,
+/// more cards are counted at `pitch`. `clearance` (under the dock, notes
+/// after the list) always stays free; `show_more` too unless everything fits.
+/// At least one card always shows.
+pub(super) fn cards_that_fit(
+    bottoms: &[Pixels],
+    pitch: Pixels,
+    height: Pixels,
+    show_more: Pixels,
+    clearance: Pixels,
+    total: usize,
+) -> usize {
+    let count = |room: Pixels| {
+        let drawn = bottoms.iter().take_while(|b| **b <= room).count();
+        let extra = match bottoms.last() {
+            Some(last) if drawn == bottoms.len() && pitch > Pixels::ZERO => {
+                ((room - *last) / pitch).floor().max(0.) as usize
+            }
+            None if pitch > Pixels::ZERO => (room / pitch).floor().max(0.) as usize,
+            _ => 0,
+        };
+        drawn + extra
+    };
+    if count(height - clearance) >= total {
+        return total;
+    }
+    count(height - clearance - show_more).clamp(1, total.max(1))
+}
+
 /// Filter folds that can be open.
 const FOLD_PICTURE: &str = "picture";
 const FOLD_SOUND: &str = "sound";
@@ -1946,6 +2034,60 @@ pub(super) fn other_indexer(kind: IndexerKind) -> IndexerKind {
 
 pub(super) fn plural(n: usize, one: &'static str, many: &'static str) -> &'static str {
     if n == 1 { one } else { many }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::cards_that_fit;
+    use gpui::px;
+
+    #[test]
+    fn counts_drawn_cards_then_extrapolates_by_pitch() {
+        // A 40 px heading, then 66 px cards.
+        let bottoms = [px(106.), px(172.), px(238.)];
+        // 600 tall, 40 for Show more, 24 under the list: 536 of room.
+        // 238 + 4 * 66 = 502 <= 536 < 568.
+        assert_eq!(
+            cards_that_fit(&bottoms, px(66.), px(600.), px(40.), px(24.), 50),
+            7
+        );
+        // Fewer drawn cards than fit: the measured ones, nothing extrapolated
+        // past the first that overflows.
+        assert_eq!(
+            cards_that_fit(&bottoms, px(66.), px(200.), px(40.), px(24.), 50),
+            1
+        );
+    }
+
+    #[test]
+    fn everything_shows_without_show_more_when_it_all_fits() {
+        let bottoms = [px(66.), px(132.), px(198.)];
+        // 3 cards fit in 230 - 24 but not with Show more's 40 on top.
+        assert_eq!(
+            cards_that_fit(&bottoms, px(66.), px(230.), px(40.), px(24.), 3),
+            3
+        );
+        assert_eq!(
+            cards_that_fit(&bottoms, px(66.), px(230.), px(40.), px(24.), 4),
+            2
+        );
+    }
+
+    #[test]
+    fn at_least_one_card_and_never_more_than_exist() {
+        assert_eq!(
+            cards_that_fit(&[], px(66.), px(10.), px(40.), px(24.), 9),
+            1
+        );
+        assert_eq!(
+            cards_that_fit(&[], px(66.), px(2000.), px(40.), px(24.), 9),
+            9
+        );
+        assert_eq!(
+            cards_that_fit(&[], px(66.), px(2000.), px(40.), px(24.), 0),
+            0
+        );
+    }
 }
 
 #[cfg(test)]

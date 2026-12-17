@@ -280,9 +280,14 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   move the selection, and Tab reaches the inspector and Filters. Each card's
   accessible name summarizes its facts. Copying the release name copies the
   name only, never links or credentials.
-- **Cost.** Facts are parsed once per list generation and cached; the list
-  renders `layout::streams::CARDS_PAGE` cards and then "Show more" (arrows past
-  the end extend it), rather than every row.
+- **Cost and first view.** Facts are parsed once per list generation and
+  cached. The list first shows **only the cards that fit** above "Show more"
+  (no scrollbar on arrival), measured from the last frame's card bounds and
+  extrapolated by the card pitch (`streams_page::cards_that_fit`; it settles
+  within two frames and follows resizes). "Show N more" then adds
+  `layout::streams::CARDS_PAGE` cards and the list scrolls; arrows past the
+  last drawn card extend it the same way. Changing a filter, quality or sort
+  goes back to what fits.
 - **Single-click selects. Double-click, Enter, the card's play disc or the
   Play button prepares inline.** There is no modal Play sheet. A frame ≥ 1040 px gets a side
   inspector with the play controls, and narrower windows get a bottom play dock.
