@@ -104,7 +104,17 @@ the same boundary.
   responses, 1,000 indexer rows, 4,096 files per provider catalog. URLs must be
   HTTPS.
 - An account check means "the credential authenticates". It does not mean
-  premium status or playback readiness.
+  playback readiness. It returns `providers::AccountInfo { username,
+  premium_until }` (`providers/account.rs`): Real-Debrid `GET /user` (`type`
+  `"premium"` with the ISO-8601 `expiration`, else the `premium` seconds left),
+  AllDebrid `GET v4/user` (`isPremium` with the Unix `premiumUntil`, number or
+  numeric string). The username is trimmed, printable and at most 64 characters;
+  premium ends must lie in the future and within 100 years. Free and expired
+  accounts authenticate with `premium_until: None`, and an unusable detail field
+  leaves that detail unknown rather than failing the check. Missing proof of
+  authentication (RD positive `id` and nonempty `username`, AD nonempty
+  `username` and boolean `isPremium`) is `Malformed`. Account details are
+  personal: `Debug` redacts the username and they are never logged.
 
 ### Validity caches
 
@@ -204,9 +214,14 @@ movie hash and `PlaybackTarget` conversion live in `kinema_core::subtitle_search
 - Credential states are distinct: present, **missing** (normal for optional
   lookups and not logged as a warning), **access denied** and **store
   unavailable**. None of these is ever treated as a cached success.
-- In memory, secrets are wrapped in zeroizing types. Setting or deleting a
-  credential bumps a process-wide generation, so cached clients are rebuilt. An
-  authentication rejection also invalidates the cached client.
+- In memory, secrets are wrapped in zeroizing types. Every credential target
+  (`CredentialTarget`: Real-Debrid, AllDebrid, TMDB, OpenSubtitles key,
+  OpenSubtitles login) has a process-wide **credential generation**
+  (`credentials::credential_generation`) that advances on every successful save
+  or removal, so cached clients and check results are rebuilt. The two
+  OpenSubtitles parts share one generation (`opensubtitles_generation()`), since
+  a login is only used with the key. An authentication rejection also
+  invalidates the cached client.
 - The keyring library can cache a failed initialization for the rest of the
   process. After restoring access to the store, restart Kinema.
 - **OpenSubtitles** uses three accounts: `opensubtitles-api-key` (the user's own
@@ -214,12 +229,72 @@ movie hash and `PlaybackTarget` conversion live in `kinema_core::subtitle_search
   `opensubtitles-password`. `OpenSubtitlesCredentialStore::credentials()` returns
   the key (missing is distinct from access denied or unavailable) and a login
   only when both parts exist; a half-stored login is ignored, and a failed
-  login save removes what it wrote. Edits bump `opensubtitles_generation()`.
-  The login token is never stored. Presence is read on demand when Settings
-  opens, not at startup. **Test** on the key row runs one fixed search; on the login row it
-  signs in and reads the allowance. Neither spends a download.
-- Credential presence in Settings means "stored", not "accepted by the service".
-  **Test** uses the saved token, not unsaved text.
+  login save removes what it wrote. The login token is never stored. Presence is
+  read on demand when Settings opens, not at startup.
+
+### Saving, checking and removing
+
+All credential work goes through three application actions, run on the
+application worker (`app/credential_ops.rs`), never on the UI thread:
+
+- `AppAction::SaveCredential { secret: CredentialSecret, verify }` stores a
+  pasted credential. Tokens, keys and usernames are trimmed; passwords are kept
+  exactly; a blank value is `Rejected` without a request. **MUST: verify before
+  save.** With `verify: true` (Connect) the pasted value is checked with its
+  service first and written only when accepted; a refused or unverifiable
+  credential is never stored, and the old one stays. With `verify: false` (Save
+  without checking) it is stored as is and shows as not checked. Answered by
+  `CredentialSaved { target, generation, account }` (`account` is what the check
+  learned, `None` when not checked) or `CredentialFailed { target, failure }`.
+- `AppAction::CheckCredential(target)` checks the saved credential and answers
+  `CredentialChecked { target, generation, result }`, where `generation` is the
+  credential generation the secret was read at. A result whose credential
+  changed during the check is reported as `Other`, never as the new one's state.
+- `AppAction::DeleteCredential(target)` answers `CredentialRemoved` (removing
+  an absent credential succeeds) or `CredentialFailed`.
+- **Failures keep their meaning** (`CredentialFailure`): `Rejected(target)` (the
+  service refused it; an OpenSubtitles login check can find the *key* refused),
+  `Unreachable` (network, timeout, rate limit, 5xx), `Missing` (nothing saved;
+  for a login, no key), `Storage` (keyring unavailable or access denied),
+  `Cancelled`, `Other` (an invalid answer). A failure is never shown as an empty
+  or missing state, and a failed check never removes the saved credential.
+- What a check exercises: debrid `GET /user`; TMDB `/authentication`; the
+  OpenSubtitles key one fixed search; the login `/login` plus `/infos/user` with
+  the saved key (returns the allowance and the username as saved). None spends
+  a download or adds anything to an account.
+- Debrid: an unverified save or a removal of the provider in use ends that
+  account at once (cancels its playback work and releases its remote sessions,
+  as before). A verified save does so only after the service accepted the new
+  token, so a refused paste never interrupts playback. Validity caches reset
+  around the keyring write only.
+- A save or removal cancels queued and running checks of the same credential
+  generation. Checks of one target coalesce; they are not playback pipeline
+  work.
+- **Check cache.** `AppCoordinator::check_credential(target, force, cx)` owns the
+  checks the Services page starts: at most one running per target, and without
+  `force` none when a result is cached for the current generation, so present
+  credentials are checked at most once per process per generation.
+  `AppCoordinator::credential_check(target)` returns `Checking`,
+  `Verified(VerifiedAccount)`, `NotChecked` or `Failed(CredentialFailure)`;
+  `CoordinatorEvent::CredentialCheck(target)` announces changes. Save and
+  removal outcomes replace or forget the entries they affect; results from an
+  older generation or another command are dropped; a cancelled check leaves no
+  entry. The cache is memory only.
+- The coordinator keeps its debrid and TMDB presence snapshots in step with
+  these outcomes. The first connected debrid service becomes the one in use:
+  saving a debrid token while the service in use has none switches
+  `Settings::debrid` to it.
+- Status never claims "connected" for a credential that was not verified.
+- **Services UI rules** (see [ui](ui.md#transfers-settings-quit)): a pasted
+  credential is saved with **Connect** (`verify: true`) or **Save without
+  checking** (`verify: false`); a refused or unreachable paste stays in the field
+  and nothing is stored. Present credentials are checked when Services shows
+  (cached per generation; **Check again** forces). Each provider's key page is
+  linked from the row (TMDB `themoviedb.org/settings/api`, Real-Debrid
+  `real-debrid.com/apitoken`, AllDebrid `alldebrid.com/apikeys/`,
+  OpenSubtitles `opensubtitles.com/en/consumers`). Account details shown are
+  only what the check returned (username, premium end as month and year, the
+  OpenSubtitles download allowance); they are personal and never logged.
 
 ## Logging and privacy
 

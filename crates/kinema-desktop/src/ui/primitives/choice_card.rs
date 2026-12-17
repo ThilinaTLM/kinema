@@ -4,24 +4,40 @@
 //! Both are stateless and controlled: the owner passes `selected` and reacts to
 //! `on_click`. Each is its own tab stop and activates with Enter/Space.
 //!
-//! Accessibility: cards are `RadioButton`s and chips are `RadioButton`s (or
-//! `CheckBox`es when multi-select), named by their label, with `selected`
-//! exposed. The focus ring is a shadow that follows the host radius. Selection
-//! is also shown by an edge and fill (and a check on multi-select chips), not
-//! by colour alone. Arrow keys between siblings are not provided: each option
+//! Accessibility: each is a [`Pressable`]: cards and tiles are
+//! `RadioButton`s and chips are `RadioButton`s (or `CheckBox`es when
+//! multi-select), named by their label, with `selected` exposed. `on_click`
+//! receives the `ClickEvent` like every pressable. The focus ring is
+//! Pressable's halo. Lamp: options are a raised tone with a rim (one step up
+//! on hover); the selected one takes the `accent_wash` with lamp ink.
+//! Selection is also shown by a glyph (radio dot, check, tile check) or a
+//! heavier label, not by colour alone. Arrow keys between siblings are not provided: each option
 //! is a separate tab stop and the owner owns the group.
 use crate::ui::theme::layout::controls::CHOICE_TILE_WIDTH;
 use crate::{
-    ui::motion::interaction::focus_ring,
+    ui::motion::interaction::StateFill,
     ui::primitives::Icon,
     ui::primitives::IconName,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{palette, radius, size, space},
+    ui::primitives::pressable::{ClickHandler, Pressable},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
+    ui::theme::{ControlSize, lighting, metrics, opacity, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 use std::rc::Rc;
 
-type ClickHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+/// Unselected options brighten on hover; the selected one stays put.
+fn choice_fill(p: &crate::ui::theme::Palette, selected: bool) -> StateFill {
+    if selected {
+        StateFill::fixed(p.accent_wash)
+    } else {
+        StateFill::new(p.surface_3, p.surface_4, p.surface_5)
+    }
+}
+
+/// Every option's key-light rim, constant across states.
+fn choice_light(p: &crate::ui::theme::Palette) -> (Vec<BoxShadow>, Vec<BoxShadow>) {
+    (lighting::rim(p), lighting::rim(p))
+}
 
 /// A selectable card: radio mark, title, optional one-line status.
 #[derive(IntoElement)]
@@ -51,7 +67,10 @@ impl ChoiceCard {
         self.selected = selected;
         self
     }
-    pub fn on_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
         self.on_click = Some(Rc::new(handler));
         self
     }
@@ -72,32 +91,21 @@ impl RenderOnce for ChoiceCard {
             } else {
                 IconName::Circle
             })
-            .color(if selected {
-                p.primary_text
-            } else {
-                p.subtle_foreground
-            }),
+            .color(if selected { p.accent_text } else { p.ink_3 }),
         );
-        div()
-            .id(self.id)
+        Pressable::new(self.id, Role::RadioButton)
+            .name(label)
+            .selected(selected)
+            .fill(choice_fill(&p, selected))
+            .on_click_rc(handler)
             .w_full()
             .px(space::S12)
             .py(space::S8)
             .flex()
             .items_center()
             .gap(space::S12)
-            .rounded(radius::MD)
-            .border(size::HAIRLINE)
-            .border_color(if selected { p.primary } else { p.border })
-            .bg(if selected { p.selection } else { p.secondary })
-            .cursor_pointer()
-            .focusable()
-            .tab_stop(true)
-            .role(Role::RadioButton)
-            .aria_label(label)
-            .aria_selected(selected)
-            .when(!selected, |el| el.hover(move |s| s.bg(p.accent)))
-            .focus_visible(move |s| s.shadow(vec![focus_ring(&p)]))
+            .rounded(radius::CONTROL)
+            .hover_shadow(choice_light(&p).0, choice_light(&p).1)
             .child(mark)
             .child(
                 div()
@@ -107,28 +115,19 @@ impl RenderOnce for ChoiceCard {
                     .flex_col()
                     .child(
                         div()
-                            .text(TextSize::Base)
+                            .text(TextRole::Body)
                             .weight(Weight::Semibold)
-                            .text_color(p.foreground)
+                            .text_color(p.ink_1)
                             .child(self.title),
                     )
                     .children(self.subtitle.map(|sub| {
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(if selected {
-                                p.primary_text
-                            } else {
-                                p.subtle_foreground
-                            })
+                            .text(TextRole::BodySm)
+                            .text_color(if selected { p.accent_text } else { p.ink_3 })
                             .truncate()
                             .child(sub)
                     })),
             )
-            .on_click(move |_, window, cx| {
-                if let Some(handler) = &handler {
-                    handler(window, cx);
-                }
-            })
     }
 }
 
@@ -167,7 +166,10 @@ impl ChoiceChip {
         self.selected = selected;
         self
     }
-    pub fn on_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
         self.on_click = Some(Rc::new(handler));
         self
     }
@@ -176,69 +178,57 @@ impl ChoiceChip {
 impl RenderOnce for ChoiceChip {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
+        let m = metrics(cx);
         let selected = self.selected;
         let handler = self.on_click;
         let label: SharedString = match self.count {
             Some(n) => format!("{}, {n}", self.label).into(),
             None => self.label.clone(),
         };
-        div()
-            .id(self.id)
-            .h(size::CONTROL_SM)
-            .px(space::S12)
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap(space::S6)
-            .rounded(radius::MD)
-            .border(size::HAIRLINE)
-            .border_color(if selected { p.primary } else { p.border })
-            .bg(if selected { p.selection } else { p.secondary })
-            .cursor_pointer()
-            .focusable()
-            .tab_stop(true)
-            .role(if self.multi {
+        Pressable::new(
+            self.id,
+            if self.multi {
                 Role::CheckBox
             } else {
                 Role::RadioButton
-            })
-            .aria_label(label)
-            .aria_selected(selected)
-            .when(!selected, |el| el.hover(move |s| s.bg(p.accent)))
-            .focus_visible(move |s| s.shadow(vec![focus_ring(&p)]))
-            .when(self.multi && selected, |el| {
-                el.pl(space::S8).child(
-                    Icon::new(IconName::Check)
-                        .size(space::S12)
-                        .color(p.primary_text),
-                )
-            })
-            .child(
-                div()
-                    .text(TextSize::Sm)
-                    .weight(Weight::Medium)
-                    .text_color(if selected {
-                        p.primary_text
-                    } else {
-                        p.foreground
-                    })
-                    .child(self.label),
+            },
+        )
+        .name(label)
+        .selected(selected)
+        .fill(choice_fill(&p, selected))
+        .on_click_rc(handler)
+        .h(m.control(ControlSize::Sm))
+        .px(space::S12)
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(space::S6)
+        .rounded(radius::CONTROL)
+        .hover_shadow(choice_light(&p).0, choice_light(&p).1)
+        .when(self.multi && selected, |el| {
+            el.pl(space::S8).child(
+                Icon::new(IconName::Check)
+                    .size(space::S12)
+                    .color(p.accent_text),
             )
-            .children(self.count.map(|n| {
-                div()
-                    .text(TextSize::Sm)
-                    .text_color(if selected {
-                        p.primary_text
-                    } else {
-                        p.subtle_foreground
-                    })
-                    .child(n.to_string())
-            }))
-            .on_click(move |_, window, cx| {
-                if let Some(handler) = &handler {
-                    handler(window, cx);
-                }
-            })
+        })
+        .child(
+            div()
+                .text(TextRole::BodySm)
+                .weight(if selected {
+                    Weight::Semibold
+                } else {
+                    Weight::Medium
+                })
+                .text_color(if selected { p.accent_text } else { p.ink_1 })
+                .child(self.label),
+        )
+        .children(self.count.map(|n| {
+            div()
+                .text(TextRole::BodySm)
+                .text_color(if selected { p.accent_text } else { p.ink_3 })
+                .child(n.to_string())
+        }))
     }
 }
 
@@ -281,7 +271,10 @@ impl ChoiceTile {
         self.selected = selected;
         self
     }
-    pub fn on_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
         self.on_click = Some(Rc::new(handler));
         self
     }
@@ -290,41 +283,31 @@ impl ChoiceTile {
 impl RenderOnce for ChoiceTile {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
+        let m = metrics(cx);
         let selected = self.selected;
         let handler = self.on_click;
         let label: SharedString = format!("{}, {}", self.title, self.description).into();
         let glyph = div()
-            .size(size::TOOLBAR_CONTROL)
+            .size(m.toolbar_control())
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .rounded(radius::LG)
-            .bg(if selected { p.selection } else { p.accent })
-            .child(Icon::new(self.icon).color(if selected {
-                p.primary_text
-            } else {
-                p.foreground
-            }));
-        div()
-            .id(self.id)
+            .rounded(radius::POSTER)
+            .bg(if selected { p.accent_wash } else { p.surface_4 })
+            .child(Icon::new(self.icon).color(if selected { p.accent_text } else { p.ink_1 }));
+        Pressable::new(self.id, Role::RadioButton)
+            .name(label)
+            .selected(selected)
+            .fill(choice_fill(&p, selected))
+            .on_click_rc(handler)
             .w(CHOICE_TILE_WIDTH)
             .p(space::S12)
             .flex()
             .flex_col()
             .gap(space::S8)
-            .rounded(radius::LG)
-            .border(size::HAIRLINE)
-            .border_color(if selected { p.primary } else { p.border })
-            .bg(if selected { p.selection } else { p.secondary })
-            .cursor_pointer()
-            .focusable()
-            .tab_stop(true)
-            .role(Role::RadioButton)
-            .aria_label(label)
-            .aria_selected(selected)
-            .when(!selected, |el| el.hover(move |s| s.bg(p.accent)))
-            .focus_visible(move |s| s.shadow(vec![focus_ring(&p)]))
+            .rounded(radius::POSTER)
+            .hover_shadow(choice_light(&p).0, choice_light(&p).1)
             .child(
                 div()
                     .flex()
@@ -332,7 +315,7 @@ impl RenderOnce for ChoiceTile {
                     .justify_between()
                     .child(glyph)
                     .when(selected, |el| {
-                        el.child(Icon::new(IconName::CircleCheck).color(p.primary_text))
+                        el.child(Icon::new(IconName::CircleCheck).color(p.accent_text))
                     }),
             )
             .child(
@@ -342,36 +325,35 @@ impl RenderOnce for ChoiceTile {
                     .gap(space::S2)
                     .child(
                         div()
-                            .text(TextSize::Base)
+                            .text(TextRole::Body)
                             .weight(Weight::Semibold)
-                            .text_color(p.foreground)
+                            .text_color(p.ink_1)
                             .child(self.title),
                     )
                     .child(
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.muted_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_2)
                             .child(self.description),
                     ),
             )
             .children(self.meta.map(|meta| {
                 div()
-                    .pt(space::S4)
-                    .border_t(size::HAIRLINE)
-                    .border_color(p.border)
-                    .text(TextSize::Xs)
-                    .weight(Weight::Semibold)
-                    .text_color(if selected {
-                        p.primary_text
-                    } else {
-                        p.subtle_foreground
-                    })
-                    .child(meta)
+                    .flex()
+                    .flex_col()
+                    .gap(space::S4)
+                    .child(
+                        div()
+                            .h(size::HAIRLINE)
+                            .bg(p.ink_1.opacity(opacity::MENU_SEPARATOR)),
+                    )
+                    .child(
+                        div()
+                            .text(TextRole::Caption)
+                            .weight(Weight::Semibold)
+                            .text_color(if selected { p.accent_text } else { p.ink_3 })
+                            .child(meta),
+                    )
             }))
-            .on_click(move |_, window, cx| {
-                if let Some(handler) = &handler {
-                    handler(window, cx);
-                }
-            })
     }
 }

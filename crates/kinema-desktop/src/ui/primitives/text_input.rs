@@ -2,16 +2,18 @@
 //!
 //! Accessibility: `Role::TextInput` (`SearchInput` / `PasswordInput` as set),
 //! named by `set_label`, with value and placeholder exposed (never the value of
-//! a secret field) and an invalid description. Tab focuses; the edge turns
-//! `primary` while focused. Disabled inputs leave the tab order and ignore
+//! a secret field) and an invalid description. Tab focuses; focus draws the
+//! field's inset lamp ring (see [`field`](super::field)). Disabled inputs leave the tab order and ignore
 //! edits; GPUI has no disabled attribute, so assistive technology is not told
 //! the field is disabled. Caret and selection are not exposed to assistive
 //! technology (no synthetic text nodes yet).
 // Element painting and IME integration adapted from gpui-pre 0.3.9 examples/input.rs
 // (Zed Industries contributors, Apache-2.0).
 use crate::{
-    ui::theme::typography::{TextSize, TypeExt},
-    ui::theme::{palette, radius, size, space},
+    ui::primitives::field::{FieldState, field_chrome},
+    ui::theme::layout::controls::FIELD_PAD_X,
+    ui::theme::typography::{TextRole, TypeExt},
+    ui::theme::{ControlSize, metrics, palette, radius, size},
 };
 use gpui::{prelude::*, *};
 use std::ops::Range;
@@ -218,6 +220,8 @@ pub struct TextInput {
     read_only: bool,
     invalid: bool,
     chromeless: bool,
+    hovered: bool,
+    size: ControlSize,
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
@@ -249,6 +253,8 @@ impl TextInput {
             read_only: false,
             invalid: false,
             chromeless: false,
+            hovered: false,
+            size: ControlSize::Md,
             last_layout: None,
             last_bounds: None,
             is_selecting: false,
@@ -308,6 +314,11 @@ impl TextInput {
         cx.notify();
     }
     /// Drop the fill, edge and focus ring so a host (e.g. a search field) can draw them.
+    /// Field height (default [`ControlSize::Md`], 32 px at pointer density).
+    pub fn set_size(&mut self, size: ControlSize, cx: &mut Context<Self>) {
+        self.size = size;
+        cx.notify();
+    }
     pub fn set_chromeless(&mut self, value: bool, cx: &mut Context<Self>) {
         self.chromeless = value;
         cx.notify();
@@ -456,7 +467,7 @@ impl Element for TextElement {
         let style = window.text_style();
 
         let (display_text, text_color) = if content.is_empty() {
-            (input.placeholder.clone(), palette(cx).subtle_foreground)
+            (input.placeholder.clone(), palette(cx).ink_3)
         } else {
             (input.display_text().into(), style.color)
         };
@@ -517,7 +528,7 @@ impl Element for TextElement {
                         point(bounds.left() - scroll + cursor_pos, bounds.top()),
                         size(size::HAIRLINE, bounds.bottom() - bounds.top()),
                     ),
-                    palette(cx).foreground,
+                    palette(cx).ink_1,
                 )),
             )
         } else {
@@ -533,7 +544,7 @@ impl Element for TextElement {
                             bounds.bottom(),
                         ),
                     ),
-                    palette(cx).selection,
+                    palette(cx).accent_wash,
                 )),
                 None,
             )
@@ -788,6 +799,7 @@ impl Focusable for TextInput {
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *palette(cx);
+        let m = metrics(cx);
         let focus = self.focus_handle.clone();
         let disabled = self.disabled;
         let chromeless = self.chromeless;
@@ -811,28 +823,27 @@ impl Render for TextInput {
             .track_focus(&self.focus_handle)
             .w_full()
             .min_w(Pixels::ZERO)
-            .h(size::CONTROL_SM)
-            .px(space::S6)
+            .h(m.control(self.size))
             .flex()
             .items_center()
             .when(!chromeless, |el| {
-                el.rounded(radius::MD)
-                    .bg(p.secondary)
-                    .border_1()
-                    .border_color(if self.invalid {
-                        p.destructive
-                    } else if focused {
-                        p.primary
-                    } else {
-                        p.input
-                    })
+                let state = FieldState {
+                    focused,
+                    hovered: self.hovered,
+                    invalid: self.invalid,
+                    disabled,
+                };
+                field_chrome(el.px(FIELD_PAD_X).rounded(radius::CONTROL), state, &p).on_hover(
+                    cx.listener(|this, hovered: &bool, _, cx| {
+                        if this.hovered != *hovered {
+                            this.hovered = *hovered;
+                            cx.notify();
+                        }
+                    }),
+                )
             })
-            .text(TextSize::Base)
-            .text_color(if self.disabled {
-                p.subtle_foreground
-            } else {
-                p.foreground
-            })
+            .text(TextRole::Body)
+            .text_color(if self.disabled { p.ink_4 } else { p.ink_1 })
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(|s, _: &Left, _, cx| s.navigate(false, false, false, cx)))
             .on_action(cx.listener(|s, _: &Right, _, cx| s.navigate(true, false, false, cx)))
@@ -926,32 +937,6 @@ impl Render for TextInput {
                     .w_full()
                     .overflow_hidden()
                     .child(TextElement { input: cx.entity() }),
-            )
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, _| {
-                        if !disabled
-                            && !chromeless
-                            && focus.is_focused(window)
-                            && window.last_input_was_keyboard()
-                        {
-                            window.paint_quad(
-                                outline(
-                                    bounds.dilate(size::FOCUS_RING * 2.),
-                                    p.ring,
-                                    BorderStyle::Solid,
-                                )
-                                .corner_radii(radius::MD + size::FOCUS_RING * 2.)
-                                .border_widths(size::FOCUS_RING),
-                            );
-                        }
-                    },
-                )
-                .absolute()
-                .left(Pixels::ZERO)
-                .top(Pixels::ZERO)
-                .size_full(),
             )
     }
 }

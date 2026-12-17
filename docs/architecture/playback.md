@@ -240,13 +240,14 @@ directory) are never candidates, on Windows only `.exe`/`.com` are, and the
 first existing executable file wins. Settings and launch use the same lookup;
 launch looks it up again each time, so an install or uninstall is picked up.
 
-**Settings → Playback → External players** shows, for mpv and VLC, the absolute
-path found (and where: PATH, Windows App Paths, standard location) or
-"Not found". Discovery runs on the background executor when Settings opens and
-on **Rescan**, never during render; each scan has a generation and only the
-latest one is applied. **Use this path** pins the found executable as the custom
-player; a typed custom path follows the same custom-path rules. Discovered and
-custom paths are never logged.
+**Settings → Playback** shows a card per player: mpv and VLC say `Found`
+(the absolute path is in the tooltip) or `Not found`. Discovery runs on the
+background executor when Settings opens and from the refresh button, never
+during render; each scan has a generation and only the latest one is applied.
+**Other** opens the native file picker; the chosen program becomes the custom
+player under the same custom-path rules (a macOS `.app` bundle stores
+`Contents/MacOS/<name>` inside it), and an unusable file is refused with an
+error. Discovered and custom paths are never logged.
 
 The registry lookup is compile-checked only (Windows CI); native Windows and
 macOS discovery are unqualified.
@@ -528,7 +529,7 @@ Audio and subtitle menus use `kinema_core::tracks`, never raw metadata:
   "English 2"). Identity is still the mpv track ID; labels never select.
 
 **Shortcuts** come from one catalog, `player_shortcuts.rs`. The player's `?`
-help, Settings → Keyboard & Mouse, and the tooltips all read from it, so add or
+help, Settings → Shortcuts, and the tooltips all read from it, so add or
 change a binding there; it is the authority for the binding list.
 **Default: Escape never closes playback.** It closes help or a menu, then
 cancels a drag, then exits fullscreen. *Why:* a stray key must not end a film. Shortcuts are scoped to the focused player and never take

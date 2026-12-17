@@ -4,7 +4,9 @@
 //! and expanded state; arrows/Home/End/type-ahead move within the menu, Enter
 //! chooses and Esc closes and returns focus to the trigger.
 use super::*;
-use crate::ui::theme::typography::{TextSize, TypeExt, Weight};
+use crate::ui::primitives::overlay::Anchored;
+use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
+use crate::ui::{motion::interaction::StateFill, primitives::Pressable};
 
 /// A typed compact select. Subscribe to `SelectEvent::Changed` for updates.
 pub enum SelectEvent<T> {
@@ -81,22 +83,17 @@ impl<T: Clone + PartialEq + 'static> Select<T> {
             .map(|(value, label)| {
                 let value = value.clone();
                 let weak = weak.clone();
-                MenuItem::Action {
-                    label: label.clone(),
-                    shortcut: None,
-                    icon: None,
-                    disabled_reason: None,
-                    checked: value == self.value,
-                    handler: Rc::new(move |_, cx| {
-                        let _ = weak.update(cx, |this, cx| {
-                            if this.value != value {
-                                this.value = value.clone();
-                                cx.emit(SelectEvent::Changed(value.clone()));
-                                cx.notify();
-                            }
-                        });
-                    }),
-                }
+                let checked = value == self.value;
+                MenuItem::action(label.clone(), move |_, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        if this.value != value {
+                            this.value = value.clone();
+                            cx.emit(SelectEvent::Changed(value.clone()));
+                            cx.notify();
+                        }
+                    });
+                })
+                .checked(checked)
             })
             .collect();
         let name = self.name();
@@ -121,61 +118,55 @@ impl<T: Clone + PartialEq + 'static> Focusable for Select<T> {
 impl<T: Clone + PartialEq + 'static> Render for Select<T> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
+        let m = metrics(cx);
         let label = self
             .options
             .iter()
             .find(|(v, _)| *v == self.value)
             .map(|(_, l)| l.clone())
             .unwrap_or_default();
-        div()
-            .id("select")
-            .role(Role::ComboBox)
-            .aria_label(self.name())
+        let (glass, glass_hover, _) = p.glass();
+        let rim = crate::ui::theme::lighting::rim(p);
+        Pressable::new("select", Role::ComboBox)
+            .name(self.name())
             .aria_value(label.clone())
-            .aria_expanded(self.menu.is_some())
-            .track_focus(&self.focus)
-            .focus_visible(move |s| s.border(size::FOCUS_RING).border_color(p.ring))
-            .tab_stop(true)
-            .relative()
-            .rounded(if self.toolbar { radius::LG } else { radius::MD })
-            .child({
-                let face = div()
-                    .flex()
-                    .items_center()
-                    .gap(space::S6)
-                    .text_color(p.foreground)
-                    .children(
-                        self.icon
-                            .map(|icon| Icon::new(icon).color(p.muted_foreground)),
-                    )
-                    .children(
-                        self.prefix
-                            .clone()
-                            .map(|prefix| div().text_color(p.subtle_foreground).child(prefix)),
-                    )
-                    .child(label)
-                    .child(Icon::new(IconName::ChevronDown).color(p.muted_foreground));
-                if self.toolbar {
-                    let (fill, hover, edge) = p.glass();
-                    face.h(size::TOOLBAR_CONTROL)
-                        .rounded(radius::LG)
-                        .px(space::S12)
-                        .bg(fill)
-                        .border(size::HAIRLINE)
-                        .border_color(edge)
-                        .text(TextSize::Sm)
-                        .weight(Weight::Medium)
-                        .hover(move |s| s.bg(hover))
-                } else {
-                    face.h(size::CONTROL_SM)
-                        .rounded(radius::MD)
-                        .px(space::S8)
-                        .bg(p.secondary)
-                        .border_1()
-                        .border_color(p.input)
-                        .text(TextSize::Base)
-                }
+            .expanded(self.menu.is_some())
+            .focus_handle(self.focus.clone())
+            // A raised secondary tone (or header glass) with a rim, one
+            // step up on hover, like a button.
+            .fill(if self.toolbar {
+                StateFill::hover(glass, glass_hover)
+            } else {
+                StateFill::new(p.surface_3, p.surface_4, p.surface_5)
             })
+            .hover_shadow(rim.clone(), rim)
+            .flex()
+            .items_center()
+            .gap(space::S6)
+            .text_color(p.ink_1)
+            .when(self.toolbar, |el| {
+                el.h(m.toolbar_control())
+                    .rounded(radius::POSTER)
+                    .px(space::S12)
+                    .text(TextRole::BodySm)
+                    .weight(Weight::Medium)
+            })
+            .when(!self.toolbar, |el| {
+                el.h(m.control(ControlSize::Md))
+                    .rounded(radius::CONTROL)
+                    .pl(controls::BUTTON_PAD_SM)
+                    .pr(controls::BUTTON_GAP_MD)
+                    .text(TextRole::Body)
+                    .weight(Weight::Medium)
+            })
+            .children(self.icon.map(|icon| Icon::new(icon).color(p.ink_2)))
+            .children(
+                self.prefix
+                    .clone()
+                    .map(|prefix| div().text_color(p.ink_3).child(prefix)),
+            )
+            .child(label)
+            .child(Icon::new(IconName::ChevronDown).color(p.ink_2))
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                 this.open(!event.is_keyboard(), window, cx)
             }))
@@ -187,10 +178,9 @@ impl<T: Clone + PartialEq + 'static> Render for Select<T> {
             }))
             .when_some(self.menu.clone(), |el, menu| {
                 el.child(
-                    div().absolute().top_full().left_0().child(
-                        deferred(anchored().snap_to_window_with_margin(space::S8).child(menu))
-                            .priority(10),
-                    ),
+                    Anchored::parent("select-menu")
+                        .presentation(menu.read(cx).presentation())
+                        .child(menu),
                 )
             })
     }

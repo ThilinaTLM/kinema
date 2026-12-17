@@ -436,7 +436,8 @@ fn one_filters_chip_per_scope_collapses_to_icon_at_960(cx: &mut TestAppContext) 
                 .expect("each scope shows exactly one Filters control");
             // Single 48px toolbar row, fully inside the window.
             assert!(
-                bounds.top() >= Pixels::ZERO && bounds.bottom() <= size::TOOLBAR_HEIGHT,
+                bounds.top() >= Pixels::ZERO
+                    && bounds.bottom() <= crate::ui::theme::Metrics::pointer().toolbar_height(),
                 "{bounds:?}"
             );
             assert!(bounds.right() <= px(width), "{bounds:?}");
@@ -448,15 +449,20 @@ fn one_filters_chip_per_scope_collapses_to_icon_at_960(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn scope_chip_click_toggles_discover_and_library(cx: &mut TestAppContext) {
+fn scope_tab_click_switches_discover_and_library(cx: &mut TestAppContext) {
     let (_, main) = fixture_window(cx);
     let mut visual = VisualTestContext::from_window(main.into(), cx);
     visual.simulate_resize(size(px(1280.), px(800.)));
     let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
     for expected in [Scope::Library, Scope::Discover, Scope::Library] {
         draw(main, cx);
-        let chip = visual.debug_bounds("scope-toggle").expect("scope chip");
-        visual.simulate_click(chip.center(), Modifiers::default());
+        // Discover is the first tab, Library the second.
+        let tabs = visual.debug_bounds("scope-toggle").expect("scope tabs");
+        let x = match expected {
+            Scope::Discover => tabs.left() + tabs.size.width * 0.25,
+            Scope::Library => tabs.left() + tabs.size.width * 0.75,
+        };
+        visual.simulate_click(point(x, tabs.center().y), Modifiers::default());
         draw(main, cx);
         assert_eq!(browse.read_with(cx, |b, _| b.scope()), expected);
     }
@@ -472,19 +478,28 @@ fn header_tools_and_global_group_fit_inside_the_row(cx: &mut TestAppContext) {
         let filters = visual.debug_bounds("discover-filters").unwrap();
         let global = visual.debug_bounds("toolbar-global").unwrap();
         // Transfers, divider, Settings and overflow: three icon targets at least.
-        assert!(global.size.width >= size::ICON_TARGET * 3., "{global:?}");
+        assert!(
+            global.size.width >= crate::ui::theme::Metrics::pointer().icon_target * 3.,
+            "{global:?}"
+        );
         assert!(filters.right() <= global.left(), "{filters:?} {global:?}");
         assert!(global.right() <= px(width) - s::S20 + px(0.5), "{global:?}");
-        assert!(global.bottom() <= size::TOOLBAR_HEIGHT, "{global:?}");
+        assert!(
+            global.bottom() <= crate::ui::theme::Metrics::pointer().toolbar_height(),
+            "{global:?}"
+        );
     }
 }
 
 #[gpui::test]
-fn header_owns_clicks_but_lets_the_wheel_scroll_the_grid(cx: &mut TestAppContext) {
+fn header_is_a_title_bar_above_the_scrolling_page(cx: &mut TestAppContext) {
     cx.update(|cx| {
         theme::init(cx);
         theme::set_reduce_motion(true, cx);
         bind_keys(cx);
+        cx.set_global(crate::ui::blocks::window_frame::FrameOverride(
+            crate::ui::blocks::window_frame::FrameKind::TrafficLights,
+        ));
     });
     let titles = (1..=60)
         .map(|id| BrowseTitle::Tmdb(movie(id, &format!("Movie {id}"))))
@@ -500,23 +515,55 @@ fn header_owns_clicks_but_lets_the_wheel_scroll_the_grid(cx: &mut TestAppContext
     visual.simulate_resize(size(px(1280.), px(800.)));
     draw(main, cx);
     let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
-    // Wheel over the header still scrolls the page beneath it.
-    let empty_header = point(px(380.), px(24.));
+    let scrolled = |cx: &mut TestAppContext| browse.read_with(cx, |b, _| b.scrolled_under_header());
+    // The header is a title bar: the wheel over it does not scroll the page.
+    // Use the gap between the Filters chip and the global group, which is
+    // empty title bar whatever the platform's leading inset.
+    let filters = visual
+        .debug_bounds("discover-filters")
+        .expect("filters chip");
+    let global = visual.debug_bounds("toolbar-global").expect("global group");
+    let empty_header = point((filters.right() + global.left()) / 2., filters.center().y);
     visual.simulate_event(ScrollWheelEvent {
         position: empty_header,
         delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-160.))),
         ..Default::default()
     });
     draw(main, cx);
-    assert!(browse.read_with(cx, |b, _| b.scrolled_under_header()) > Pixels::ZERO);
-    // A card now sits under the header; clicking the header must not open it.
+    assert_eq!(scrolled(cx), Pixels::ZERO);
+    // The page beneath it scrolls, and stays below the header.
+    visual.simulate_event(ScrollWheelEvent {
+        position: point(px(400.), px(400.)),
+        delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-160.))),
+        ..Default::default()
+    });
+    draw(main, cx);
+    assert!(scrolled(cx) > Pixels::ZERO);
+    // Clicking the header never reaches the page.
     visual.simulate_click(empty_header, Modifiers::default());
     draw(main, cx);
     main.read_with(cx, |v, _| assert!(matches!(v.route, Route::Browse)))
         .unwrap();
-    // The same card below the header still opens.
-    visual.simulate_click(point(px(100.), px(300.)), Modifiers::default());
-    draw(main, cx);
+    // A card below the header still opens. Probe points across the page
+    // rather than assuming where a card lands, since the header height and
+    // the grid's columns differ by platform.
+    let header = crate::ui::theme::Metrics::pointer().toolbar_height();
+    let mut y = header + px(40.);
+    'probe: while y < px(780.) {
+        let mut x = px(80.);
+        while x < px(1240.) {
+            visual.simulate_click(point(x, y), Modifiers::default());
+            draw(main, cx);
+            if main
+                .read_with(cx, |v, _| matches!(v.route, Route::Detail(_)))
+                .unwrap()
+            {
+                break 'probe;
+            }
+            x += px(120.);
+        }
+        y += px(60.);
+    }
     main.read_with(cx, |v, _| assert!(matches!(v.route, Route::Detail(_))))
         .unwrap();
 }
@@ -938,7 +985,7 @@ fn welcome_opens_once_on_first_run_and_on_request(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert!(!open(cx));
-    // Settings › General › Run setup again.
+    // Settings › About › Setup guide › Run again.
     coordinator.update(cx, |c, cx| c.open_welcome(cx));
     cx.run_until_parked();
     assert!(open(cx));

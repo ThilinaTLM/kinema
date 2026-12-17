@@ -293,7 +293,7 @@ impl DebridApi for CachedDebrid {
         }
         result
     }
-    fn check_account(&self, cancel: &AtomicBool) -> Result<(), DebridError> {
+    fn check_account(&self, cancel: &AtomicBool) -> Result<super::AccountInfo, DebridError> {
         self.inner.check_account(cancel)
     }
     fn forget_file(&self, identity: &MediaIdentity) {
@@ -421,8 +421,11 @@ mod tests {
                 expires_at: *self.0.expires_at.lock().unwrap_or_else(|e| e.into_inner()),
             })
         }
-        fn check_account(&self, _: &AtomicBool) -> Result<(), DebridError> {
-            Ok(())
+        fn check_account(
+            &self,
+            _: &AtomicBool,
+        ) -> Result<crate::providers::AccountInfo, DebridError> {
+            Ok(Default::default())
         }
     }
     struct Harness {

@@ -1,7 +1,8 @@
 //! Pure presentation policy for the detail overview: the "Details" rows, the
 //! "At a glance" rows, the hero meta line, and responsive layout decisions. Nothing
 //! here touches GPUI, so it is unit-tested directly.
-use crate::ui::theme::layout::{breakpoints, detail};
+use crate::ui::theme::layout::{breakpoints, detail, thresholds};
+use crate::ui::theme::typography::TextRole;
 use gpui::{Pixels, px};
 use kinema_core::catalog::TitleFacts;
 
@@ -15,19 +16,48 @@ pub(super) struct HeroLayout {
     pub overview_max: Pixels,
 }
 pub(super) fn compact_actions(viewport: Pixels) -> bool {
-    viewport < breakpoints::COMPACT
+    viewport < thresholds::DETAIL_ACTIONS_COMPACT_BELOW
 }
 /// Poster 160–240 (~14 % of the window), overview measure capped at 880.
+/// Phone widths (below `breakpoints::MEDIUM`) shrink the poster to ~28 % of
+/// the window (at least 80) so the story column keeps room for the title.
 pub(super) fn hero_layout(viewport: Pixels) -> HeroLayout {
     let w = f32::from(viewport);
+    let (fraction, min, max) = if viewport < breakpoints::MEDIUM {
+        (
+            detail::HERO_POSTER_PHONE_FRACTION,
+            detail::HERO_POSTER_PHONE_MIN,
+            detail::HERO_POSTER_MIN,
+        )
+    } else {
+        (
+            detail::HERO_POSTER_FRACTION,
+            detail::HERO_POSTER_MIN,
+            detail::HERO_POSTER_MAX,
+        )
+    };
     HeroLayout {
-        poster: px((w * detail::HERO_POSTER_FRACTION)
-            .clamp(
-                f32::from(detail::HERO_POSTER_MIN),
-                f32::from(detail::HERO_POSTER_MAX),
-            )
-            .round()),
+        poster: px((w * fraction).clamp(f32::from(min), f32::from(max)).round()),
         overview_max: detail::OVERVIEW_MAX_WIDTH,
+    }
+}
+
+/// Type of the hero title. Short titles are set in `Hero` capitals; long
+/// ones step down to `Display`, very long ones to `Headline`, so a title
+/// wraps in two or three lines instead of being cut. Narrow windows start
+/// one step lower, and phone widths (below `breakpoints::MEDIUM`) always use
+/// `Headline`. Characters, not bytes, are counted.
+pub(super) fn hero_title_role(title: &str, viewport: Pixels) -> TextRole {
+    let chars = title.trim().chars().count();
+    let narrow = viewport < detail::HERO_TITLE_COMPACT_BELOW;
+    if viewport < breakpoints::MEDIUM {
+        TextRole::Headline
+    } else if chars <= detail::HERO_TITLE_HERO_MAX_CHARS && !narrow {
+        TextRole::Hero
+    } else if chars <= detail::HERO_TITLE_DISPLAY_MAX_CHARS {
+        TextRole::Display
+    } else {
+        TextRole::Headline
     }
 }
 
@@ -481,8 +511,36 @@ mod tests {
         assert_eq!(language_name("xx"), "XX");
     }
     #[test]
+    fn long_titles_step_down_a_type_role() {
+        let wide = px(1440.);
+        assert_eq!(hero_title_role("North Harbor", wide), TextRole::Hero);
+        // 24 characters is the longest Hero title.
+        assert_eq!(hero_title_role(&"x".repeat(24), wide), TextRole::Hero);
+        assert_eq!(hero_title_role(&"x".repeat(25), wide), TextRole::Display);
+        assert_eq!(
+            hero_title_role("The Lord of the Rings: The Fellowship of the Ring", wide),
+            TextRole::Display
+        );
+        assert_eq!(
+            hero_title_role(&"word ".repeat(13), wide),
+            TextRole::Headline
+        );
+        // Narrow windows never use Hero; surrounding blanks do not count.
+        assert_eq!(hero_title_role("Dune", px(899.)), TextRole::Display);
+        assert_eq!(hero_title_role("  Dune  ", px(900.)), TextRole::Hero);
+        // Phones always use Headline.
+        assert_eq!(hero_title_role("Dune", px(360.)), TextRole::Headline);
+        // Characters, not bytes.
+        assert_eq!(hero_title_role(&"é".repeat(24), wide), TextRole::Hero);
+    }
+
+    #[test]
     fn hero_poster_scales_within_bounds() {
         assert_eq!(hero_layout(px(900.)).poster, px(160.));
+        // Phones keep room for the story column.
+        assert_eq!(hero_layout(px(360.)).poster, px(101.));
+        assert_eq!(hero_layout(px(200.)).poster, px(80.));
+        assert_eq!(hero_layout(px(599.)).poster, px(160.));
         let wide = hero_layout(px(3000.));
         assert_eq!(wide.poster, px(240.));
         assert_eq!(wide.overview_max, px(880.));

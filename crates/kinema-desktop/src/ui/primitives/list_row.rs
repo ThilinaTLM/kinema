@@ -1,9 +1,15 @@
 //! Dense list row: leading slot, title/subtitle, trailing slot. The highlight
 //! is an inset rounded rectangle so adjacent rows never touch.
 //!
+//! Lamp: a row is transparent at rest and raises to `surface_2` on hover; the
+//! selected row sits on `surface_3` with a glowing 3 px lamp marker at its
+//! leading edge. Titles are semibold ink 1, facts quiet ink 3 captions. Put
+//! rows in a grouped panel (`surface_1`, rim, 4 px padding) such as
+//! [`Card`](super::Card).
+//!
 //! Accessibility: `Role::ListItem` named by the title, with `selected`
-//! exposed. With `on_click` the row is one tab stop, Enter/Space activate it
-//! and a focus ring (inset, following the row radius) shows keyboard focus.
+//! exposed. With `on_click` the row is a [`Pressable`]: one tab stop,
+//! Enter/Space activate it and its inset ring shows keyboard focus.
 //! The selected row also gets a leading marker bar, so selection is not
 //! colour-only. Without `on_click` it is static content.
 use std::rc::Rc;
@@ -11,17 +17,15 @@ use std::rc::Rc;
 use gpui::{prelude::*, *};
 
 use crate::{
-    ui::motion::{
-        interaction::{StateStyle, state_fill},
-        transition::FEEDBACK,
+    ui::motion::interaction::StateFill,
+    ui::primitives::pressable::{ClickHandler, Pressable},
+    ui::theme::typography::Weight,
+    ui::theme::typography::{TextRole, TypeExt},
+    ui::theme::{
+        layout::controls::{LIST_MARKER, LIST_MARKER_INSET, LIST_ROW_PAD_X, LIST_ROW_PAD_Y},
+        lighting, metrics, palette, radius, space,
     },
-    ui::primitives::button::ClickHandler,
-    ui::theme::typography::{TextSize, TypeExt},
-    ui::theme::{opacity, palette, radius, size, space},
 };
-
-/// Gap between the row highlight and the container edge.
-const INSET: Pixels = space::S4;
 
 #[derive(IntoElement)]
 pub struct ListRow {
@@ -29,6 +33,7 @@ pub struct ListRow {
     leading: Option<AnyElement>,
     title: SharedString,
     subtitle: Option<SharedString>,
+    detail: Option<AnyElement>,
     subtitle_lines: usize,
     trailing: Option<AnyElement>,
     selected: bool,
@@ -43,6 +48,7 @@ impl ListRow {
             leading: None,
             title: title.into(),
             subtitle: None,
+            detail: None,
             subtitle_lines: 1,
             trailing: None,
             selected: false,
@@ -56,6 +62,12 @@ impl ListRow {
     }
     pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
         self.subtitle = Some(subtitle.into());
+        self
+    }
+    /// Rich facts under the title (badges, dotted facts) instead of a
+    /// plain subtitle; drawn as a quiet caption line.
+    pub fn detail(mut self, detail: impl IntoElement) -> Self {
+        self.detail = Some(detail.into_any_element());
         self
     }
     /// Let the subtitle wrap to this many lines (default 1, truncated with an
@@ -84,104 +96,103 @@ impl ListRow {
 }
 
 impl RenderOnce for ListRow {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
-        let interactive = self.on_click.is_some();
-        let hovered = window.use_keyed_state(self.id.clone(), cx, |_, _| false);
-        let active = interactive && *hovered.read(cx);
-        let (rest, hover) = if self.selected {
-            (
-                p.selection,
-                p.selection.blend(p.accent.opacity(opacity::SELECTED_HOVER)),
-            )
+        let m = metrics(cx);
+        let fill = StateFill::row(&p, self.selected);
+        let min_height = if self.subtitle.is_some() || self.detail.is_some() {
+            m.row_tall
         } else {
-            (transparent_black(), p.accent)
-        };
-        let state = StateStyle::new(&p, rest, hover, hover, p.foreground);
-        // The focus ring is an inset shadow: no border, so focus never shifts layout.
-        let min_height = if self.subtitle.is_some() {
-            size::ROW_TALL
-        } else {
-            size::ROW
+            m.row
         };
         let lines = self.subtitle_lines;
-        let face = div()
-            .id(self.id.clone())
-            .relative()
-            .w_full()
-            .min_h(min_height)
-            .flex()
-            .items_center()
-            .gap(space::S12)
-            .px(space::S8)
-            .rounded(radius::MD)
-            .role(Role::ListItem)
-            .aria_label(self.title.clone())
-            .aria_selected(self.selected)
-            .when(interactive, |el| {
-                state
-                    .focus(el.focusable().tab_stop(true).cursor_pointer())
-                    .on_hover(move |value, _, cx| {
-                        hovered.update(cx, |state, cx| {
-                            *state = *value;
-                            cx.notify();
-                        })
-                    })
-            })
-            .when_some(self.on_click, |el, handler| {
-                el.on_click(move |event, window, cx| handler(event, window, cx))
-            })
-            .when(self.selected, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .left(space::S2)
-                        .top(space::S8)
-                        .bottom(space::S8)
-                        .w(space::S2)
-                        .rounded(radius::FULL)
-                        .bg(p.primary),
-                )
-            })
-            .when_some(self.leading, |el, leading| {
-                el.child(div().flex_none().child(leading))
-            })
-            .child(
+        let mut children: Vec<AnyElement> = Vec::new();
+        if self.selected {
+            children.push(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
+                    .absolute()
+                    .left_0()
+                    .top(LIST_MARKER_INSET)
+                    .bottom(LIST_MARKER_INSET)
+                    .w(LIST_MARKER)
+                    .rounded(radius::PILL)
+                    .bg(p.accent)
+                    .shadow(lighting::marker(&p))
+                    .into_any_element(),
+            );
+        }
+        if let Some(leading) = self.leading {
+            children.push(div().flex_none().child(leading).into_any_element());
+        }
+        children.push(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text(TextRole::Body)
+                        .weight(Weight::Semibold)
+                        .text_color(p.ink_1)
+                        .truncate()
+                        .child(self.title.clone()),
+                )
+                .when_some(self.subtitle, |el, subtitle| {
+                    el.child(
                         div()
-                            .text(TextSize::Base)
-                            .text_color(p.foreground)
-                            .truncate()
-                            .child(self.title),
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_3)
+                            .when(lines <= 1, |el| el.truncate())
+                            .when(lines > 1, |el| el.clamp_lines(lines))
+                            .child(subtitle),
                     )
-                    .when_some(self.subtitle, |el, subtitle| {
-                        el.child(
-                            div()
-                                .text(TextSize::Sm)
-                                .text_color(p.muted_foreground)
-                                .when(lines <= 1, |el| el.truncate())
-                                .when(lines > 1, |el| el.clamp_lines(lines))
-                                .child(subtitle),
-                        )
-                    }),
+                })
+                .when_some(self.detail, |el, detail| {
+                    el.child(
+                        div()
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_3)
+                            .child(detail),
+                    )
+                })
+                .into_any_element(),
+        );
+        if let Some(trailing) = self.trailing {
+            children.push(div().flex_none().child(trailing).into_any_element());
+        }
+        match self.on_click {
+            Some(handler) => row_style(
+                Pressable::new(self.id, Role::ListItem)
+                    .name(self.title)
+                    .selected(self.selected)
+                    .fill(fill)
+                    .on_click_rc(Some(handler)),
+                min_height,
             )
-            .when_some(self.trailing, |el, trailing| {
-                el.child(div().flex_none().child(trailing))
-            });
-        let key = (self.id, "fill");
-        div().w_full().px(INSET).child(state_fill(
-            face,
-            ElementId::from(key),
-            active,
-            rest,
-            hover,
-            FEEDBACK,
-            cx,
-        ))
+            .children(children)
+            .into_any_element(),
+            None => row_style(div(), min_height)
+                .id(self.id)
+                .role(Role::ListItem)
+                .aria_label(self.title)
+                .aria_selected(self.selected)
+                .bg(fill.rest)
+                .children(children)
+                .into_any_element(),
+        }
     }
+}
+
+/// Geometry shared by static and interactive rows.
+fn row_style<E: Styled>(el: E, min_height: Pixels) -> E {
+    el.relative()
+        .w_full()
+        .min_h(min_height)
+        .flex()
+        .items_center()
+        .gap(space::S12)
+        .px(LIST_ROW_PAD_X)
+        .py(LIST_ROW_PAD_Y)
+        .rounded(radius::ROW)
 }

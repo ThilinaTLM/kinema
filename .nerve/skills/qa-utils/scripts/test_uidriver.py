@@ -8,7 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from uidriver import (  # noqa: E402
-    DriverError, Rect, Session, audit, build_tree, format_tree, image_diff, parse_selector)
+    DENSITIES, PROFILES, DriverError, Rect, Session, audit, build_tree, distinct_times, format_tree, image_diff,
+    motion_bursts, parse_selector, sweep_density)
 
 VIEWPORT = Rect(0, 0, 400, 300)
 
@@ -126,6 +127,20 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(rules(audit(s, "desktop")), [])
 
 
+class DensityTests(unittest.TestCase):
+    def test_sweep_keeps_the_session_density_unless_asked(self):
+        self.assertEqual(sweep_density("phone", None, "pointer"), "pointer")
+        self.assertEqual(sweep_density("tv", None, "touch"), "touch")
+        self.assertEqual(sweep_density("phone", "tv", "pointer"), "tv")
+
+    def test_auto_follows_the_profile_input(self):
+        self.assertEqual([sweep_density(p, "auto", "pointer") for p in ("phone", "tablet", "tv", "desktop")],
+                         ["touch", "touch", "tv", "pointer"])
+        self.assertTrue(all(spec["density"] in DENSITIES for spec in PROFILES.values()))
+        with self.assertRaises(DriverError):
+            sweep_density("phone", "compact", "pointer")
+
+
 class DiffTests(unittest.TestCase):
     def test_changed_pixels_bounds_and_size_mismatch(self):
         from PIL import Image
@@ -143,6 +158,23 @@ class DiffTests(unittest.TestCase):
             self.assertTrue(Path(result["image"]).exists())
             self.assertEqual(image_diff(a, b, threshold=9)["changed_pixels"], 0)
             self.assertFalse(image_diff(a, c)["same_size"])
+
+
+class FrameRateTests(unittest.TestCase):
+    def test_compression_noise_is_not_a_distinct_frame(self):
+        diffs = [(0.0, 3), (1 / 60, 40), (2 / 60, 12), (3 / 60, 13)]
+        self.assertEqual(distinct_times(diffs), [1 / 60, 3 / 60])
+
+    def test_bursts_split_on_stillness_and_report_rate(self):
+        at_60 = [0.5 + i / 60 for i in range(13)]  # 200 ms of motion at 60 fps
+        at_30 = [2.0 + i / 30 for i in range(7)]   # 200 ms at the inactive-window cap
+        bursts = motion_bursts(at_60 + at_30 + [4.0])
+        self.assertEqual([b["frames"] for b in bursts], [13, 7, 1])
+        self.assertEqual([b["rate"] for b in bursts], [60.0, 30.0, None])
+        self.assertEqual(bursts[0]["ms"], 200)
+
+    def test_no_motion_is_no_burst(self):
+        self.assertEqual(motion_bursts([]), [])
 
 
 if __name__ == "__main__":

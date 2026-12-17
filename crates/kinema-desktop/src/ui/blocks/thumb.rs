@@ -9,7 +9,7 @@ use crate::ui::theme::opacity;
 use crate::{
     ui::motion::{self, AnimateExt},
     ui::theme::motion::timing,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{Palette, palette, space},
 };
 use gpui::{prelude::*, *};
@@ -129,7 +129,7 @@ impl RenderOnce for Thumb {
             .flex_none()
             .overflow_hidden()
             .rounded(self.radius)
-            .bg(p.muted)
+            .bg(p.surface_3)
             .aspect_ratio(self.ratio);
         frame = match self.width {
             Some(width) => frame.w(width),
@@ -150,10 +150,10 @@ impl RenderOnce for Thumb {
             );
         }
         if dim > 0. {
-            frame = frame.child(div().absolute().inset_0().bg(ink.background.opacity(dim)));
+            frame = frame.child(div().absolute().inset_0().bg(ink.canvas.opacity(dim)));
         }
         if layers.skeleton {
-            let sheen = div().absolute().inset_0().bg(p.accent);
+            let sheen = div().absolute().inset_0().bg(p.surface_4);
             frame = frame.child(if motion::reduced(cx) {
                 sheen.opacity(opacity::STATIC_PULSE).into_any_element()
             } else {
@@ -171,9 +171,9 @@ impl RenderOnce for Thumb {
                     .items_center()
                     .justify_center()
                     .px(space::S8)
-                    .text(TextSize::Base)
+                    .text(TextRole::Body)
                     .weight(Weight::Semibold)
-                    .text_color(p.subtle_foreground)
+                    .text_color(p.ink_3)
                     .child(label.to_owned()),
             );
         }

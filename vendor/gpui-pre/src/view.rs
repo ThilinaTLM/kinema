@@ -323,6 +323,9 @@ struct ViewElementCacheKey {
     bounds: Bounds<Pixels>,
     content_mask: ContentMask<Pixels>,
     text_style: TextStyle,
+    /// Kinema patch: a view prepainted without accessibility recorded no
+    /// nodes, so it must not be reused once accessibility is active.
+    a11y_active: bool,
 }
 
 impl<V: View> Element for ViewElement<V> {
@@ -531,6 +534,7 @@ fn prepaint_view(
                     && element_state.cache_key.bounds == bounds
                     && element_state.cache_key.content_mask == content_mask
                     && element_state.cache_key.text_style == text_style
+                    && element_state.cache_key.a11y_active == window.a11y.is_active()
                     && !window.dirty_views.contains(&entity_id)
                     && !window.refreshing
                 {
@@ -566,6 +570,7 @@ fn prepaint_view(
                             bounds,
                             content_mask,
                             text_style,
+                            a11y_active: window.a11y.is_active(),
                         },
                     },
                 )

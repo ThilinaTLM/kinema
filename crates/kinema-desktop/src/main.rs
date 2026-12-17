@@ -25,6 +25,7 @@ fn run_desktop() -> ExitCode {
         ui::primitives::assets::init(cx);
         ui::primitives::text_input::bind_keys(cx);
         ui::primitives::menu::bind_keys(cx);
+        ui::primitives::popover::bind_keys(cx);
         ui::views::main_window::bind_keys(cx);
         ui::views::player::bind_keys(cx);
         ui::theme::watch_os_motion(cx);
@@ -51,6 +52,8 @@ fn run_desktop() -> ExitCode {
             }),
             ..Default::default()
         };
+        // The header is the title bar (`ui::blocks::window_frame`).
+        let options = ui::blocks::window_frame::client_decorated(options);
         match cx.open_window(options, |window, cx| {
             cx.new(|cx| ui::views::main_window::MainWindow::new(window, cx))
         }) {

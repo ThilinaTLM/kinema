@@ -96,6 +96,19 @@
 //!
 //! These are cleared at the start of a frame, and re-populated during painting.
 //!
+//! ### Cached views
+//!
+//! A cached view ([`AnyView::cached`]) that is reused does not prepaint or
+//! paint its elements, so it pushes no nodes and registers no listeners.
+//! (Kinema patch.) To keep its subtree, the builder logs what each frame
+//! contributes ([`A11yRecord`]): finished nodes with their depth, bounds,
+//! focusable ids, focus and active descendant. Prepaint ranges carry an index
+//! into that log, and [`A11y::reuse_prepaint`] replays the previous frame's
+//! records for a reused range under the current parent, as hitboxes and the
+//! dispatch tree are replayed. Action listeners are moved over the same way
+//! by [`A11y::reuse_paint`], like mouse listeners. A view cached while
+//! accessibility was inactive is not reused once it becomes active.
+//!
 //! [`NodeId`]: accesskit::NodeId
 
 use crate::*;
@@ -107,6 +120,7 @@ use accesskit::{Action, NodeId, TreeUpdate};
 use collections::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use std::hash::{Hash, Hasher};
+use std::ops::Range;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -149,6 +163,13 @@ pub(crate) struct A11y {
     pub(crate) focus_ids: FxHashMap<NodeId, FocusId>,
     pub(crate) node_bounds: FxHashMap<NodeId, Bounds<Pixels>>,
     pub(crate) action_listeners: FxHashMap<NodeId, Vec<(Action, A11yActionListener)>>,
+    /// The previous frame's listeners, moved into [`Self::action_listeners`]
+    /// when a cached view reuses its paint.
+    rendered_action_listeners: FxHashMap<NodeId, Vec<(Action, A11yActionListener)>>,
+    /// Node ids in the order their action listeners were registered this
+    /// frame; paint ranges index into it.
+    action_log: Vec<NodeId>,
+    rendered_action_log: Vec<NodeId>,
     /// The window's title, used to label the root node so assistive
     /// technology can tell windows apart.
     window_title: Option<SharedString>,
@@ -177,6 +198,9 @@ impl A11y {
             focus_ids: FxHashMap::default(),
             node_bounds: FxHashMap::default(),
             action_listeners: FxHashMap::default(),
+            rendered_action_listeners: FxHashMap::default(),
+            action_log: Vec::new(),
+            rendered_action_log: Vec::new(),
             window_title,
             last_focus_without_node: None,
             debug: debug::A11yDebug::default(),
@@ -223,6 +247,125 @@ impl A11y {
 
     pub(crate) fn set_focusable(&mut self, node_id: NodeId, focus_id: FocusId) {
         self.focus_ids.insert(node_id, focus_id);
+        self.nodes
+            .log
+            .push(A11yRecord::Focusable(node_id, focus_id));
+    }
+
+    pub(crate) fn set_node_bounds(&mut self, node_id: NodeId, bounds: Bounds<Pixels>) {
+        self.node_bounds.insert(node_id, bounds);
+        self.nodes.log.push(A11yRecord::Bounds(node_id, bounds));
+    }
+
+    pub(crate) fn add_action_listener(
+        &mut self,
+        node_id: NodeId,
+        action: Action,
+        listener: A11yActionListener,
+    ) {
+        self.action_listeners
+            .entry(node_id)
+            .or_default()
+            .push((action, listener));
+        self.action_log.push(node_id);
+    }
+
+    /// Index into this frame's record log, for prepaint ranges.
+    pub(crate) fn prepaint_index(&self) -> usize {
+        self.nodes.log.len()
+    }
+
+    /// Index into this frame's action-listener log, for paint ranges.
+    pub(crate) fn paint_index(&self) -> usize {
+        self.action_log.len()
+    }
+
+    /// Replays the previous frame's records in `range` (a reused cached
+    /// view's prepaint) under the node currently on top of the stack.
+    pub(crate) fn reuse_prepaint(&mut self, range: Range<usize>) {
+        let rendered = std::mem::take(&mut self.nodes.rendered_log);
+        self.replay(&rendered, range);
+        self.nodes.rendered_log = rendered;
+    }
+
+    fn replay(&mut self, rendered: &[A11yRecord], range: Range<usize>) {
+        let nodes = &mut self.nodes;
+        let Some(records) = rendered.get(range) else {
+            debug_assert!(false, "a11y: reused prepaint range outside the last frame");
+            return;
+        };
+        let Some(top_depth) = records
+            .iter()
+            .filter_map(|record| match record {
+                A11yRecord::Node { depth, .. } => Some(*depth),
+                _ => None,
+            })
+            .min()
+        else {
+            return;
+        };
+        let parent_depth = nodes.ids_stack.len();
+        for record in records {
+            match record {
+                A11yRecord::Node {
+                    id,
+                    depth,
+                    node,
+                    #[cfg(debug_assertions)]
+                    info,
+                } => {
+                    if !nodes.seen_ids.insert(*id) {
+                        debug_assert!(false, "Duplicate a11y node id: {id:?} in a reused view.");
+                        continue;
+                    }
+                    if *depth == top_depth
+                        && let Some(parent) = nodes.nodes_stack.last_mut()
+                    {
+                        parent.push_child(*id);
+                    }
+                    nodes.all_nodes.push((*id, node.clone()));
+                    #[cfg(debug_assertions)]
+                    if let Some(info) = info {
+                        nodes.node_info.insert(*id, info.clone());
+                    }
+                    nodes.log.push(A11yRecord::Node {
+                        id: *id,
+                        depth: parent_depth + (*depth - top_depth),
+                        node: node.clone(),
+                        #[cfg(debug_assertions)]
+                        info: info.clone(),
+                    });
+                    continue;
+                }
+                A11yRecord::Bounds(id, bounds) => {
+                    self.node_bounds.insert(*id, *bounds);
+                }
+                A11yRecord::Focusable(id, focus_id) => {
+                    self.focus_ids.insert(*id, *focus_id);
+                }
+                A11yRecord::Focus(id) => nodes.set_focus(*id),
+                A11yRecord::ActiveDescendant(id) => nodes.set_active_descendant(*id),
+            }
+            nodes.log.push(record.clone());
+        }
+    }
+
+    /// Moves the previous frame's action listeners registered in `range` (a
+    /// reused cached view's paint) into this frame.
+    pub(crate) fn reuse_paint(&mut self, range: Range<usize>) {
+        let Some(ids) = self.rendered_action_log.get(range) else {
+            debug_assert!(false, "a11y: reused paint range outside the last frame");
+            return;
+        };
+        for id in ids {
+            self.action_log.push(*id);
+            if let Some(listeners) = self.rendered_action_listeners.remove(id) {
+                self.action_listeners
+                    .entry(*id)
+                    .or_default()
+                    .extend(listeners);
+            }
+        }
     }
 
     /// Report `node_id` as the currently-focused node, if it is present in the
@@ -246,6 +389,7 @@ impl A11y {
             // later focus on a node-less element logs again.
             self.last_focus_without_node = None;
             self.nodes.set_focus(node_id);
+            self.nodes.log.push(A11yRecord::Focus(node_id));
         } else {
             // The element registered a focus handle and an id, but never got a
             // node because it has no role.
@@ -268,6 +412,9 @@ impl A11y {
         }
         if self.nodes.has_node(node_id) && self.nodes.focus_is_ancestor_of_current() {
             self.nodes.set_active_descendant(node_id);
+            self.nodes
+                .log
+                .push(A11yRecord::ActiveDescendant(node_id));
         }
     }
 
@@ -275,7 +422,8 @@ impl A11y {
     pub(crate) fn begin_frame(&mut self) {
         self.focus_ids.clear();
         self.node_bounds.clear();
-        self.action_listeners.clear();
+        self.rendered_action_listeners = std::mem::take(&mut self.action_listeners);
+        self.rendered_action_log = std::mem::take(&mut self.action_log);
         self.nodes.begin_frame(self.window_title.as_ref());
     }
 
@@ -368,6 +516,25 @@ impl<'a> A11ySubtreeBuilder<'a> {
     }
 }
 
+/// What a frame contributed to the tree, in order, so a reused cached view
+/// can replay its part. See "Cached views" in the module docs.
+#[derive(Clone)]
+pub(crate) enum A11yRecord {
+    /// A finished node (popped, or pushed as a leaf), with `depth` the number
+    /// of its ancestors on the stack, the root included.
+    Node {
+        id: NodeId,
+        depth: usize,
+        node: accesskit::Node,
+        #[cfg(debug_assertions)]
+        info: Option<debug::NodeDebugInfo>,
+    },
+    Bounds(NodeId, Bounds<Pixels>),
+    Focusable(NodeId, FocusId),
+    Focus(NodeId),
+    ActiveDescendant(NodeId),
+}
+
 pub(crate) struct A11yNodeBuilder {
     ids_stack: SmallVec<[NodeId; 16]>,
     nodes_stack: SmallVec<[accesskit::Node; 16]>,
@@ -385,6 +552,10 @@ pub(crate) struct A11yNodeBuilder {
     active_descendant: Option<NodeId>,
     #[cfg(debug_assertions)]
     node_info: FxHashMap<NodeId, debug::NodeDebugInfo>,
+    /// This frame's records; prepaint ranges index into it.
+    log: Vec<A11yRecord>,
+    /// The previous frame's records, replayed for reused cached views.
+    rendered_log: Vec<A11yRecord>,
 }
 
 impl A11yNodeBuilder {
@@ -398,12 +569,24 @@ impl A11yNodeBuilder {
             active_descendant: None,
             #[cfg(debug_assertions)]
             node_info: FxHashMap::default(),
+            log: Vec::new(),
+            rendered_log: Vec::new(),
         }
     }
 
     /// Records provenance for a node already pushed this frame. Debug builds only.
     #[cfg(debug_assertions)]
     pub(crate) fn record_node_info(&mut self, id: NodeId, info: debug::NodeDebugInfo) {
+        // A leaf is logged before its provenance is known.
+        if let Some(A11yRecord::Node {
+            id: logged,
+            info: logged_info,
+            ..
+        }) = self.log.last_mut()
+            && *logged == id
+        {
+            *logged_info = Some(info.clone());
+        }
         self.node_info.insert(id, info);
     }
 
@@ -452,6 +635,13 @@ impl A11yNodeBuilder {
         if let Some(parent) = self.nodes_stack.last_mut() {
             parent.push_child(id);
         }
+        self.log.push(A11yRecord::Node {
+            id,
+            depth: self.ids_stack.len(),
+            node: node.clone(),
+            #[cfg(debug_assertions)]
+            info: None,
+        });
         self.all_nodes.push((id, node));
         true
     }
@@ -466,6 +656,13 @@ impl A11yNodeBuilder {
         debug_assert!(self.ids_stack.len() > 1, "pop would remove the root node");
 
         if let (Some(id), Some(node)) = (self.ids_stack.pop(), self.nodes_stack.pop()) {
+            self.log.push(A11yRecord::Node {
+                id,
+                depth: self.ids_stack.len(),
+                node: node.clone(),
+                #[cfg(debug_assertions)]
+                info: self.node_info.get(&id).cloned(),
+            });
             self.all_nodes.push((id, node));
         }
     }
@@ -478,6 +675,7 @@ impl A11yNodeBuilder {
         self.seen_ids.clear();
         #[cfg(debug_assertions)]
         self.node_info.clear();
+        self.rendered_log = std::mem::take(&mut self.log);
         let mut root_node = accesskit::Node::new(accesskit::Role::Window);
         if let Some(title) = window_title {
             root_node.set_label(title.to_string());

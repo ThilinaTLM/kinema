@@ -25,8 +25,10 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
 2. **Read [learnings.md](learnings.md)**: "Driver" and the section for your scene (confirmed quirks, such as unnamed elements).
 3. **Start a session** on the scene that shows your change: `$D start --scene browse-live --profile desktop`. Scenes are listed in `SCENES` and `SETTINGS_SCENES` in `crates/kinema-desktop/src/design_lab.rs`; prefer `-live` scenes, which render the production views with fixture data.
    - Size: `--profile NAME` (table below) or `--size WxH`. The default, 1280×800, is `tablet-landscape`, not desktop.
-   - `--reduce-motion` keeps screenshots stable; leave it off when you check motion. `--light` for Light mode, `--scale 2` for HiDPI.
+   - `--reduce-motion` keeps screenshots stable; leave it off when you check motion. `--light` for Light mode, `--scale 2` for HiDPI, `--density touch|tv` for touch or TV metrics (default `pointer`, the desktop app).
    - Parallel sessions: `--session NAME` before the command on every call (`$D --session phone tree`).
+   - Title bar: Xvfb gets server decorations; start with `KINEMA_LAB_FRAME=client` in the environment to see the client-drawn header and window controls.
+   - Streams states: `KINEMA_LAB_STREAMS=account|checking|loading|none|failed` with a `*-streams` scene seeds account presence or a list state.
 4. **Observe:** `$D tree -i` lists interactive elements as `e12 button 'Settings' [x, y, w, h] [states]`. Drop `-i` to see containers too.
 5. **Act** on a ref from the last `tree`/`find`, a selector, or `X,Y`. Every action waits for the UI to settle before it returns. When an action opens or closes a window (Settings, for example), the output says so with a `note:` line.
 6. **Verify** with a fresh `tree`, `find`, `wait`, `shot` or `diff`. Look at screenshots yourself with your image reader. A command that exited 0 only means the input was sent.
@@ -45,16 +47,16 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
 | Wait | `wait SELECTOR [--gone] [--timeout 10]`, `settle` (`settled`, `animating` or `unsettled`) |
 | Screenshot | `shot out.png [--annotate]`; `--annotate` draws each ref and box |
 | Recording | `record start out.mp4 [--fps 30]` … actions … `record stop --strip` |
-| Look at a video | `frames video.mp4 [out.png] [--fps 4] [--crop X,Y,W,H]`: grid of timestamped frames (max 48); `--crop` enlarges one region |
+| Look at a video | `frames video.mp4 [out.png] [--fps 4] [--crop X,Y,W,H]`: grid of timestamped frames (max 48); `--crop` enlarges one region. `--rate` prints distinct frames/s per burst of motion instead |
 | Compare images | `diff before.png after.png [--out marked.png] [--threshold N]`; exit 1 when they differ |
 | Layout audit | `audit --profile phone` for the current size |
-| Every size at once | `sweep [--profiles phone,tv] [--out DIR]` |
+| Every size at once | `sweep [--profiles phone,tv] [--out DIR] [--density auto\|NAME]` |
 
 **Targets:** a ref (`e12`), a selector, or `X,Y` in window pixels. Selectors: `role`, `role:text` (case-insensitive substring of the name), `role=Exact name`, `role~regex`; an empty role matches any (`:Settings`). Roles are AT-SPI names: `button`, `toggle button`, `entry`, `page tab`, `page tab list`, `list item`, `check box`, `radio button`, `combo box`, `menu item`, `dialog`, `scroll pane`. A ref is re-found by its role/name path, so after the UI changes a ref may report as stale. Run `tree` again then.
 
 **Windows:** every command works on the *active* window: `tree`, input, `shot`, `record`, `audit` and `sweep`, with coordinates relative to that window. A session starts on the main window. A window that opens (Settings is a separate window) stays inactive until you run `window`. If the active window closes, the driver falls back to the main window and says so.
 
-**Recordings** are for motion (transitions, hover feedback, spinners); a screenshot is cheaper for a static state. You cannot watch an MP4, so read the PNG from `record stop --strip` or `frames`; raise `--fps` and add `--crop` for a short transition on one element. A recording keeps the window and size it had at `record start`, so resize and switch windows first.
+**Recordings** are for motion (transitions, hover feedback, spinners); a screenshot is cheaper for a static state. You cannot watch an MP4, so read the PNG from `record stop --strip` or `frames`; raise `--fps` and add `--crop` for a short transition on one element. A recording keeps the window and size it had at `record start`, so resize and switch windows first. The active window is X-focused, so it renders at up to 60 fps (GPUI caps unfocused windows at 30): check smoothness with `record start --fps 60` and `frames --rate --crop` on the animating element, at 1024×640 or smaller, since larger windows can be limited by Xvfb presentation (about 30 fps at 1440×900).
 
 **Comparing:** `diff` only lossless screenshots from `shot`. Frames taken from an MP4 carry compression noise and differ in a large share of pixels even when nothing moved.
 
@@ -62,14 +64,16 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
 
 ## Layout audits
 
-`sweep` resizes the active window through the profiles, with the pointer parked outside it, and writes per profile a screenshot, an annotated screenshot (findings boxed in red) and the findings, plus `contact.png` (all sizes) and `report.json`, to `target/ui-driver/sweeps/` or `--out`. Read `contact.png` first, then the annotated image of each profile with findings.
+`sweep` resizes the active window through the profiles at the session's density, with the pointer parked outside it, and writes per profile a screenshot, an annotated screenshot (findings boxed in red) and the findings, plus `contact.png` (all sizes) and `report.json`, to `target/ui-driver/sweeps/` or `--out`. Read `contact.png` first, then the annotated image of each profile with findings.
 
-| Profile | Logical size | Minimum target |
-| --- | --- | --- |
-| `phone`, `phone-landscape` | 360×780, 780×360 | 48 |
-| `tablet`, `tablet-landscape` | 800×1280, 1280×800 | 48 |
-| `tv` | 960×540 (1080p at 2×) | 48, and every element must take focus |
-| `desktop` | 1440×900 | 24 |
+With `--density auto` it relaunches the lab at each profile's density (column below; UI state resets), and `--density NAME` uses one density everywhere.
+
+| Profile | Logical size | Minimum target | `auto` density |
+| --- | --- | --- | --- |
+| `phone`, `phone-landscape` | 360×780, 780×360 | 48 | touch |
+| `tablet`, `tablet-landscape` | 800×1280, 1280×800 | 48 | touch |
+| `tv` | 960×540 (1080p at 2×) | 48, and every element must take focus | tv |
+| `desktop` | 1440×900 | 24 | pointer |
 
 | Rule | Means | Usually fix by |
 | --- | --- | --- |
@@ -81,7 +85,7 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
 
 `not-focusable` checks only the elements in the tree, and grids create items as they scroll into view. Whether a remote can reach everything is a traversal question: press `Tab` and the arrow keys, and check `[focused]` and that the focused item is scrolled fully into view.
 
-Judge findings against your change: `small-target` on touch profiles is expected until touch metrics exist, while a new `overlap` or `cut-off` at desktop size is a regression. Report counts per profile before and after, and look at the images, because the audit sees only elements in the tree.
+Judge findings against your change: `small-target` on touch profiles is expected at pointer density (use `--density auto` to audit touch metrics), while a new `overlap` or `cut-off` at desktop size is a regression. Report counts per profile before and after, and look at the images, because the audit sees only elements in the tree.
 
 ## Done
 

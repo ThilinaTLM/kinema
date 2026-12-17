@@ -1,9 +1,13 @@
 //! Offline v3 native design lab. No application services or legacy presentation.
 use crate::{app_state::Resource, ui, ui::views::settings};
+mod frame_probe;
+mod gallery;
+mod layout_scene;
 mod motion_scene;
+mod overlays_scene;
 mod tokens_scene;
 
-use std::{rc::Rc, sync::Arc};
+use std::sync::Arc;
 
 use gpui::{prelude::*, *};
 
@@ -14,8 +18,7 @@ use crate::{
     ui::blocks::ViewState,
     ui::blocks::poster_card::{CardOpened, MembershipRequested, PosterCard},
     ui::blocks::state_toggle::{StateToggle, ToggleKind, ToggleStatus},
-    ui::blocks::toolbar::NotificationBell,
-    ui::blocks::toolbar::{Toolbar, ToolbarChip, ToolbarGroup},
+    ui::blocks::toolbar::{LogoMark, NotificationBell, Toolbar, ToolbarChip, ToolbarGroup},
     ui::primitives::Badge,
     ui::primitives::BadgeTone,
     ui::primitives::Card,
@@ -24,11 +27,11 @@ use crate::{
     ui::primitives::Section,
     ui::primitives::Skeleton,
     ui::primitives::SkeletonText,
-    ui::primitives::alert::{Alert, AlertTone},
+    ui::primitives::Tabs,
+    ui::primitives::alert::AlertTone,
     ui::primitives::button::{Button, ButtonSize, ButtonVariant},
-    ui::primitives::choice_card::ChoiceTile,
     ui::primitives::icon::{Icon, IconName},
-    ui::primitives::menu::{ContextMenuExt, Menu, MenuItem, Select},
+    ui::primitives::menu::{Menu, MenuItem, Select},
     ui::primitives::popover::Popover,
     ui::primitives::progress::Progress,
     ui::primitives::scroll_area::ScrollArea,
@@ -39,14 +42,13 @@ use crate::{
     ui::primitives::text_input::TextInput,
     ui::primitives::toast::Toast,
     ui::primitives::tooltip::tooltip,
-    ui::theme::layout::controls::TOAST_WIDTH,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{self, Mode, Palette, layout, size, space as s},
 };
 
 actions!(design_lab, [NextFocus, PreviousFocus]);
 
-const SCENES: [&str; 59] = [
+const SCENES: [&str; 65] = [
     "patterns",
     "patterns-states",
     "detail-live-tmdb-movie",
@@ -76,6 +78,7 @@ const SCENES: [&str; 59] = [
     // wheel-scrolls the page to show the header scrim over long content.
     "detail-live-window-tmdb-movie",
     "detail-live-window-tmdb-movie-scrolled",
+    "detail-live-window-tmdb-movie-long-title",
     "detail-live-window-tmdb-movie-streams",
     "detail-live-window-tmdb-series",
     "detail-live-window-tmdb-series-scrolled",
@@ -110,7 +113,17 @@ const SCENES: [&str; 59] = [
     "library",
     "states",
     "tokens",
+    // Metrics of the active `--density` and controls sized by them.
+    "density",
     "motion",
+    // Size classes: the window class, and `adaptive` panes of fixed widths.
+    "adaptive",
+    // Layout primitives: Stack, Cluster, Split, ResponsiveGrid.
+    "layout",
+    // `overlay::Anchored` placements and an open popover / menu, presented for
+    // the window (bottom sheets with `--density touch` at phone size).
+    "overlays",
+    "overlays-menu",
 ];
 
 /// Entry point deliberately branches before any Kit initialization.
@@ -128,6 +141,30 @@ pub fn run_native() {
         .unwrap_or_else(|| "components".into());
     let light = args.iter().any(|a| a == "--light");
     let reduce = args.iter().any(|a| a == "--reduce-motion");
+    // `--density pointer|touch|tv` picks the component metrics (default pointer).
+    let density = args
+        .iter()
+        .position(|a| a == "--density")
+        .map(|i| {
+            args.get(i + 1)
+                .and_then(|name| theme::Density::from_name(name))
+                .unwrap_or_else(|| panic!("--density requires one of pointer, touch, tv"))
+        })
+        .unwrap_or_default();
+    // `--frame client|client-tiled|caption|traffic-lights|native` draws that window
+    // frame whatever the session grants (Xvfb has no compositor, so X11
+    // falls back to server decorations). Default: what the platform gives.
+    // `KINEMA_LAB_FRAME` sets the same for drivers that cannot pass flags.
+    let frame = args
+        .iter()
+        .position(|a| a == "--frame")
+        .and_then(|i| args.get(i + 1))
+        .map(|name| {
+            crate::ui::blocks::window_frame::FrameOverride::parse(name).unwrap_or_else(|| {
+                panic!("--frame requires client, client-tiled, caption, traffic-lights or native")
+            })
+        })
+        .or_else(crate::ui::blocks::window_frame::FrameOverride::from_env);
     // `--size WxH` opens the lab window at that logical size (default 1280x800).
     let window_size = args
         .iter()
@@ -147,6 +184,7 @@ pub fn run_native() {
             ui::primitives::assets::init(cx);
             ui::primitives::text_input::bind_keys(cx);
             ui::primitives::menu::bind_keys(cx);
+            ui::primitives::popover::bind_keys(cx);
             crate::ui::views::main_window::bind_keys(cx);
             cx.bind_keys([
                 KeyBinding::new("tab", NextFocus, Some("KinemaLab")),
@@ -154,12 +192,63 @@ pub fn run_native() {
             ]);
             theme::set_mode(if light { Mode::Light } else { Mode::Dark }, cx);
             theme::set_reduce_motion(reduce, cx);
+            // Production fixtures install Settings, which applies the fixture
+            // coordinator's (System) theme; the lab flag wins afterwards.
+            // Report the decorations each window was granted (stderr, once
+            // the platform has configured them): evidence for frame support.
+            cx.spawn(async move |cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(800))
+                    .await;
+                cx.update(|cx| {
+                    for handle in cx.windows() {
+                        let _ = handle.update(cx, |_, window, cx| {
+                            let controls = window.window_controls();
+                            eprintln!(
+                                "lab frame: decorations={:?} kind={:?} maximize={} minimize={} window_menu={} maximized={}",
+                                window.window_decorations(),
+                                crate::ui::blocks::window_frame::frame_kind(window, cx),
+                                controls.maximize,
+                                controls.minimize,
+                                controls.window_menu,
+                                window.is_maximized(),
+                            );
+                        });
+                    }
+                });
+            })
+            .detach();
+            cx.defer(move |cx| {
+                use crate::settings::{MotionChoice, ThemeChoice};
+                theme::apply_preferences(
+                    if light {
+                        ThemeChoice::Light
+                    } else {
+                        ThemeChoice::Dark
+                    },
+                    if reduce {
+                        MotionChoice::Always
+                    } else {
+                        MotionChoice::System
+                    },
+                    cx,
+                );
+                theme::set_reduce_motion(reduce, cx);
+                cx.refresh_windows();
+            });
+            theme::set_density(density, cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
                 }
             })
             .detach();
+            if let Some(frame) = frame {
+                cx.set_global(frame);
+            }
+            // Production windows draw their own frame; lab component scenes
+            // keep the window manager's.
+            let production = scene.contains("-live") || SETTINGS_SCENES.contains(&scene.as_str());
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: point(px(0.), px(0.)),
@@ -170,6 +259,11 @@ pub fn run_native() {
                     ..Default::default()
                 }),
                 ..Default::default()
+            };
+            let options = if production {
+                crate::ui::blocks::window_frame::client_decorated(options)
+            } else {
+                options
             };
             // P4: production Settings scenes (registration lives in the appended block).
             if SETTINGS_SCENES.contains(&scene.as_str()) {
@@ -343,7 +437,7 @@ pub fn run_native() {
                 .unwrap_or_else(|error| panic!("library-live window: {error}"));
             } else if scene.starts_with("browse-live") {
                 cx.open_window(options, |window, cx| {
-                    cx.new(|cx| {
+                    let main = cx.new(|cx| {
                         let coordinator = cx.new(|cx| {
                             use crate::controllers::coordinator::{AppCoordinator, BrowseTitle};
                             use kinema_core::{
@@ -448,7 +542,8 @@ pub fn run_native() {
                             window,
                             cx,
                         )
-                    })
+                    });
+                    frame_probe::Probed::wrap(main.into(), cx)
                 })
                 .unwrap_or_else(|error| panic!("browse-live window: {error}"));
             } else {
@@ -467,21 +562,80 @@ fn row() -> Div {
 fn col() -> Div {
     div().flex().flex_col().gap(s::S8)
 }
+/// `adaptive` scene: the window's size class, then panes of fixed widths
+/// whose content is built by `adaptive` for the pane's own class (actions
+/// stack when compact, sit in a row otherwise).
+fn adaptive_scene(window: &Window, p: Palette, m: theme::Metrics) -> Div {
+    let describe = |class: layout::SizeClass, size: Size<Pixels>| {
+        let width = match class.width {
+            layout::WidthClass::Compact => "Compact",
+            layout::WidthClass::Medium => "Medium",
+            layout::WidthClass::Expanded => "Expanded",
+        };
+        let height = if class.compact_height {
+            " · compact height"
+        } else {
+            ""
+        };
+        format!(
+            "{width}{height} · {:.0} × {:.0}",
+            f32::from(size.width),
+            f32::from(size.height)
+        )
+    };
+    let viewport = window.viewport_size();
+    let mut page = col()
+        .px(m.page_inset.x)
+        .py(m.page_inset.y)
+        .gap(layout::GRID_GAP)
+        .child(heading("Size classes · window and adaptive panes"))
+        .child(div().text_color(p.ink_2).child(format!(
+            "Window: {}",
+            describe(layout::window_class(window), viewport)
+        )));
+    for (i, width) in [360., 720., 960.].into_iter().enumerate() {
+        page = page.child(
+            div()
+                .w(px(width))
+                .h(px(140.))
+                .bg(p.surface_1)
+                .border_1()
+                .border_color(p.separator)
+                .rounded(theme::radius::POSTER)
+                .child(ui::primitives::adaptive(move |container, _, _| {
+                    let actions = div()
+                        .flex()
+                        .gap(s::S8)
+                        .when(container.class.is_compact(), |el| el.flex_col())
+                        .child(Button::new(("adaptive-primary", i), "Primary action"))
+                        .child(
+                            Button::new(("adaptive-secondary", i), "Secondary action")
+                                .variant(ButtonVariant::Secondary),
+                        );
+                    col()
+                        .size_full()
+                        .p(s::S12)
+                        .child(
+                            div()
+                                .text(TextRole::BodySm)
+                                .text_color(p.ink_2)
+                                .child(describe(container.class, container.size)),
+                        )
+                        .child(actions)
+                })),
+        );
+    }
+    page
+}
+
 fn heading(label: &'static str) -> Div {
     div()
-        .text(TextSize::Lg)
+        .text(TextRole::Title)
         .weight(Weight::Semibold)
         .child(label)
 }
 fn action(label: &'static str, checked: bool) -> MenuItem {
-    MenuItem::Action {
-        label: label.into(),
-        shortcut: None,
-        icon: None,
-        disabled_reason: None,
-        checked,
-        handler: Rc::new(|_, _| {}),
-    }
+    MenuItem::action(label, |_, _| {}).checked(checked)
 }
 fn card_menu() -> Vec<MenuItem> {
     vec![
@@ -523,14 +677,9 @@ fn art(index: usize, width: u32, height: u32) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
 }
 
-fn grid(width: f32) -> (usize, f32) {
-    let available = (width - 2. * f32::from(size::PAGE_INSET)).max(1.);
-    let gap = f32::from(layout::GRID_GAP);
-    let columns = ((available + gap) / (172. + gap)).floor().max(2.) as usize;
-    (
-        columns,
-        (available - (columns - 1) as f32 * gap) / columns as f32,
-    )
+/// The Browse poster grid at the Medium poster size.
+fn grid(width: f32, inset: Pixels) -> (usize, f32) {
+    crate::ui::views::browse::columns(width, 172., inset)
 }
 
 fn action_column(window: &Window) -> Pixels {
@@ -541,14 +690,14 @@ fn action_column(window: &Window) -> Pixels {
     }
 }
 fn selected_row(el: Stateful<Div>, palette: Palette) -> Stateful<Div> {
-    el.bg(palette.selection).child(
+    el.bg(palette.accent_wash).child(
         div()
             .absolute()
             .left_0()
             .top_0()
             .bottom_0()
             .w(s::S2)
-            .bg(palette.primary),
+            .bg(palette.accent),
     )
 }
 const EPISODES: [(&str, &str, &str); 8] = [
@@ -586,12 +735,14 @@ struct Lab {
     movie_watched: bool,
     show_saved: bool,
     episode_watched: [bool; 8],
-    checked: bool,
     scroll: ScrollHandle,
     motion: Option<Entity<motion_scene::MotionScene>>,
+    overlays: Option<Entity<overlays_scene::OverlayScene>>,
+    gallery: Option<Entity<gallery::Gallery>>,
     context: Option<Entity<Menu>>,
     _startup: Option<Task<()>>,
     focus: FocusHandle,
+    probe: Option<frame_probe::FrameProbe>,
 }
 impl Lab {
     fn new(scene: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -773,10 +924,18 @@ impl Lab {
         };
         let motion =
             (scene == "motion").then(|| cx.new(|cx| motion_scene::MotionScene::new(window, cx)));
+        let overlays = scene.starts_with("overlays").then(|| {
+            let menu = scene == "overlays-menu";
+            cx.new(|cx| overlays_scene::OverlayScene::new(menu, window, cx))
+        });
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        let gallery = (!SCENES.contains(&scene.as_str()) || scene == "components")
+            .then(|| cx.new(|cx| gallery::Gallery::new(window, cx)));
         Self {
+            gallery,
             focus,
+            probe: frame_probe::FrameProbe::from_env(),
             _startup: startup,
             sheet: matches!(scene.as_str(), "sheet" | "sheet-ready"),
             selected_file: (scene == "sheet-ready").then_some(0),
@@ -799,9 +958,9 @@ impl Lab {
             movie_watched: true,
             show_saved: true,
             episode_watched: [true, true, false, false, true, false, false, false],
-            checked: true,
             scroll: ScrollHandle::new(),
             motion,
+            overlays,
             context,
         }
     }
@@ -809,54 +968,26 @@ impl Lab {
     fn toolbar(&self, cx: &mut Context<Self>) -> Div {
         let library = self.scene.starts_with("library");
         let weak = cx.entity().downgrade();
-        let scope = Popover::new("lab-scope")
-            .trigger_with(move |open| {
-                ToolbarChip::new(
-                    if library {
-                        IconName::Library
-                    } else {
-                        IconName::Compass
-                    },
-                    if library { "Library" } else { "Discover" },
-                )
-                .open(open)
-            })
-            .content_with(move |handle, _, _| {
-                let tile = move |to_library: bool| {
-                    let weak = weak.clone();
-                    let handle = handle.clone();
-                    ChoiceTile::new(
-                        ("lab-scope", usize::from(to_library)),
-                        if to_library {
-                            IconName::Library
-                        } else {
-                            IconName::Compass
-                        },
-                        if to_library { "Library" } else { "Discover" },
-                        if to_library {
-                            "Titles you saved, with watch progress."
-                        } else {
-                            "Popular titles and catalogues from your provider."
-                        },
-                    )
-                    .selected(library == to_library)
-                    .on_click(move |window, cx| {
-                        handle.dismiss(window, cx);
-                        let _ = weak.update(cx, |this, cx| {
-                            this.scene = if to_library { "library" } else { "browse" }.into();
-                            let placeholder = if to_library {
-                                "Search your Library\u{2026}"
-                            } else {
-                                "Search movies\u{2026}"
-                            };
-                            this.search
-                                .update(cx, |field, cx| field.set_placeholder(placeholder, cx));
-                            cx.notify();
-                        });
-                    })
+        let scope = Tabs::new(
+            "lab-scope",
+            [(false, "Discover".into()), (true, "Library".into())],
+            library,
+        )
+        .label("Scope")
+        .on_change(move |to_library: &bool, _, cx| {
+            let to_library = *to_library;
+            let _ = weak.update(cx, |this, cx| {
+                this.scene = if to_library { "library" } else { "browse" }.into();
+                let placeholder = if to_library {
+                    "Search your Library"
+                } else {
+                    "Search movies and series"
                 };
-                div().flex().gap(s::S8).child(tile(false)).child(tile(true))
+                this.search
+                    .update(cx, |field, cx| field.set_placeholder(placeholder, cx));
+                cx.notify();
             });
+        });
         let kind = if library {
             Segmented::new(
                 "library-kind",
@@ -867,51 +998,59 @@ impl Lab {
                 ],
                 self.kind,
             )
-            .icons([IconName::Layers, IconName::Film, IconName::Tv])
         } else {
             Segmented::new(
                 "kind",
                 [(0, "Movies".into()), (1, "Series".into())],
                 self.kind.min(1),
             )
-            .icons([IconName::Film, IconName::Tv])
         }
-        .toolbar()
+        .size(crate::ui::theme::ControlSize::Md)
         .on_change(cx.listener(|this, value, _, cx| {
             this.kind = *value;
             cx.notify();
         }));
-        div().relative().flex_none().h(size::TOOLBAR_HEIGHT).child(
-            Toolbar::new()
-                .leading(scope)
-                .leading(kind)
-                .center(self.search.clone())
-                .trailing(
-                    ToolbarChip::new(IconName::Filters, "Filters").count(usize::from(library)),
-                )
-                .trailing(
-                    ToolbarGroup::new()
-                        .child(
-                            Button::icon_button("transfers", IconName::Transfers, "Transfers")
-                                .badge(2),
-                        )
-                        .divider()
-                        .child(Button::icon_button(
-                            "settings",
-                            IconName::Settings,
-                            "Settings",
-                        ))
-                        .child(Button::icon_button(
-                            "overflow",
-                            IconName::MoreHorizontal,
-                            "More",
-                        )),
-                ),
-        )
+        div()
+            .relative()
+            .flex_none()
+            .h(theme::metrics(cx).toolbar_height())
+            .child(
+                Toolbar::new()
+                    .leading(LogoMark)
+                    .leading(scope)
+                    .leading(kind)
+                    .center(self.search.clone())
+                    .trailing(
+                        ToolbarChip::new(IconName::Filters, "Filters").count(usize::from(library)),
+                    )
+                    .trailing(
+                        ToolbarGroup::new()
+                            .child(Button::icon_button(
+                                "transfers",
+                                IconName::Transfers,
+                                "Transfers",
+                            ))
+                            .child(NotificationBell::new(1, false))
+                            .child(Button::icon_button(
+                                "settings",
+                                IconName::Settings,
+                                "Settings",
+                            ))
+                            .child(Button::icon_button(
+                                "overflow",
+                                IconName::MoreHorizontal,
+                                "More",
+                            )),
+                    ),
+            )
     }
     fn browse(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let (columns, width) = grid(f32::from(window.viewport_size().width));
-        let mut rows = col().gap(layout::GRID_GAP).p(size::PAGE_INSET);
+        let m = theme::metrics(cx);
+        let (columns, width) = grid(f32::from(window.viewport_size().width), m.page_inset.x);
+        let mut rows = col()
+            .gap(layout::GRID_GAP)
+            .px(m.page_inset.x)
+            .py(m.page_inset.y);
         for chunk in self.cards.chunks(columns) {
             for card in chunk {
                 card.update(cx, |card, _| card.width = width);
@@ -945,10 +1084,10 @@ impl Lab {
                 row()
                     .id(("file-choice", i))
                     .w_full()
-                    .h(size::ROW_TALL)
+                    .h(theme::metrics(cx).row_tall)
                     .justify_between()
                     .border_b_1()
-                    .border_color(p.border)
+                    .border_color(p.separator)
                     .child(
                         Radio::new(("file-radio", i), name, self.selected_file == Some(i))
                             .on_select(move |_, cx| {
@@ -960,9 +1099,9 @@ impl Lab {
                     )
                     .child(
                         div()
-                            .text(TextSize::Sm)
+                            .text(TextRole::BodySm)
                             .mono()
-                            .text_color(p.muted_foreground)
+                            .text_color(p.ink_2)
                             .child(size),
                     ),
             );
@@ -976,7 +1115,7 @@ impl Lab {
                             .gap(s::S4)
                             .child(
                                 div()
-                                    .text(TextSize::Sm)
+                                    .text(TextRole::BodySm)
                                     .mono()
                                     .child("Quiet.Orbit.2024.1080p.WEB-DL"),
                             )
@@ -986,8 +1125,8 @@ impl Lab {
                                     .child(Badge::quality("HDR"))
                                     .child(
                                         div()
-                                            .text(TextSize::Sm)
-                                            .text_color(p.muted_foreground)
+                                            .text(TextRole::BodySm)
+                                            .text_color(p.ink_2)
                                             .child("via Real-Debrid · fixture"),
                                     ),
                             ),
@@ -995,14 +1134,14 @@ impl Lab {
                     .child(
                         row()
                             .gap(s::S8)
-                            .text_color(p.success)
+                            .text_color(p.ok)
                             .child(
                                 div()
-                                    .text(TextSize::Base)
+                                    .text(TextRole::Body)
                                     .weight(Weight::Semibold)
                                     .child("① Prepared"),
                             )
-                            .child(Icon::new(IconName::Check).color(p.success)),
+                            .child(Icon::new(IconName::Check).color(p.ok)),
                     )
                     .child(
                         col()
@@ -1012,8 +1151,8 @@ impl Lab {
                     )
                     .child(
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.subtle_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_3)
                             .child("Fixture only · no player will be started"),
                     ),
             )
@@ -1049,296 +1188,211 @@ impl Lab {
                 });
             })
     }
-    fn components(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The active density's metrics, every density's values side by side, and
+    /// the controls they size. Compare with `--density pointer|touch|tv`.
+    fn density(&self, cx: &mut Context<Self>) -> Div {
+        use crate::ui::theme::{ControlSize, Density, Metrics};
         let p = *theme::palette(cx);
-        let weak = cx.entity().downgrade();
-        let mut buttons = col().child(heading("Buttons · rest / disabled / busy"));
-        for (i, (name, variant)) in [
-            ("Primary", ButtonVariant::Primary),
-            ("Secondary", ButtonVariant::Secondary),
-            ("Ghost", ButtonVariant::Ghost),
-            ("Destructive", ButtonVariant::Destructive),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            buttons = buttons.child(
+        let m = theme::metrics(cx);
+        let cell = |text: String, w: Pixels| div().w(w).tabular().child(text);
+        let column = s::S48 * 2.;
+        let mut table = col().gap(s::S4).text(TextRole::BodySm).child(
+            row()
+                .text_color(p.ink_2)
+                .child(cell("metric".into(), column))
+                .children(Density::ALL.map(|d| cell(d.name().into(), column))),
+        );
+        type Row = (&'static str, fn(&Metrics) -> String);
+        let rows: [Row; 16] = [
+            ("control Sm", |m| {
+                format!("{}", f32::from(m.control(ControlSize::Sm)))
+            }),
+            ("control Md", |m| {
+                format!("{}", f32::from(m.control(ControlSize::Md)))
+            }),
+            ("row", |m| format!("{}", f32::from(m.row))),
+            ("row_tall", |m| format!("{}", f32::from(m.row_tall))),
+            ("chip", |m| format!("{}", f32::from(m.chip))),
+            ("icon / icon_sm", |m| {
+                format!("{} / {}", f32::from(m.icon), f32::from(m.icon_sm))
+            }),
+            ("icon_weight", |m| format!("{:?}", m.icon_weight)),
+            ("icon_target", |m| format!("{}", f32::from(m.icon_target))),
+            ("min_target", |m| format!("{}", f32::from(m.min_target))),
+            ("page_inset x / y", |m| {
+                format!(
+                    "{} / {}",
+                    f32::from(m.page_inset.x),
+                    f32::from(m.page_inset.y)
+                )
+            }),
+            ("toolbar_height", |m| {
+                format!("{}", f32::from(m.toolbar_height()))
+            }),
+            ("page_top", |m| format!("{}", f32::from(m.page_top()))),
+            ("focus_ring", |m| format!("{}", f32::from(m.focus_ring))),
+            ("type_step", |m| m.type_step.to_string()),
+            ("Body size / line", |m| {
+                let spec = m.text(TextRole::Body);
+                format!("{} / {}", f32::from(spec.size), f32::from(spec.line_height))
+            }),
+            ("Title size / line", |m| {
+                let spec = m.text(TextRole::Title);
+                format!("{} / {}", f32::from(spec.size), f32::from(spec.line_height))
+            }),
+        ];
+        for (name, read) in rows {
+            table = table.child(
                 row()
-                    .child(Button::new(("rest", i), name).variant(variant))
-                    .child(
-                        Button::new(("disabled", i), name)
-                            .variant(variant)
-                            .disabled(true),
-                    )
-                    .child(Button::new(("busy", i), name).variant(variant).busy(true)),
+                    .child(cell(name.into(), column).text_color(p.ink_2))
+                    .children(Density::ALL.map(|d| {
+                        let text = read(&Metrics::for_density(d));
+                        if d == m.density {
+                            cell(text, column).weight(Weight::Semibold)
+                        } else {
+                            cell(text, column)
+                        }
+                    })),
             );
         }
-        let controls = col()
-            .child(buttons)
+        let header = div().relative().flex_none().h(m.toolbar_height()).child(
+            Toolbar::new()
+                .leading(ToolbarChip::new(IconName::Filters, "Filters").count(2))
+                .leading(
+                    Segmented::new("den-kind", [(0, "Movies".into()), (1, "Series".into())], 0)
+                        .size(crate::ui::theme::ControlSize::Md),
+                )
+                .center(self.search.clone())
+                .trailing(
+                    ToolbarGroup::new()
+                        .child(Button::icon_button(
+                            "den-transfers",
+                            IconName::Transfers,
+                            "Transfers",
+                        ))
+                        .child(Button::icon_button(
+                            "den-settings",
+                            IconName::Settings,
+                            "Settings",
+                        )),
+                ),
+        );
+        let glyphs = [
+            IconName::Play,
+            IconName::Search,
+            IconName::Bookmark,
+            IconName::Settings,
+            IconName::Bell,
+            IconName::Download,
+        ];
+        let type_and_icons = col()
+            .gap(s::S8)
+            .child(heading("Type and icons at this density"))
             .child(
                 row()
-                    .child(Button::icon_button("icon", IconName::Play, "Play"))
-                    .child(Button::icon_button("badge", IconName::Transfers, "Transfers").badge(2))
+                    .gap(s::S16)
+                    .children(glyphs.map(|name| Icon::new(name).color(p.ink_1)))
                     .child(
-                        Button::icon_button(
-                            "icon-disabled",
-                            IconName::Settings,
-                            "Settings unavailable",
-                        )
-                        .disabled(true),
-                    )
-                    .child(
-                        Button::icon_button("icon-busy", IconName::Refresh, "Refreshing")
-                            .busy(true),
-                    )
-                    .child(
-                        Button::icon_button("icon-toggled", IconName::Info, "Information")
-                            .selected(true)
-                            .toggled(true),
+                        div()
+                            .text_at(TextRole::Caption, &m)
+                            .text_color(p.ink_3)
+                            .child(format!("{} px · {:?}", f32::from(m.icon), m.icon_weight)),
                     ),
             )
             .child(
-                Segmented::new(
-                    "specimen-kind",
-                    [(0, "Movies".into()), (1, "Series".into())],
-                    self.kind,
-                )
-                .on_change(cx.listener(|this, value, _, cx| {
-                    this.kind = *value;
-                    cx.notify();
-                })),
+                div()
+                    .text_at(TextRole::Title, &m)
+                    .text_color(p.ink_1)
+                    .child("Episode 3 · Low Tide"),
+            )
+            .child(
+                div()
+                    .text_at(TextRole::Body, &m)
+                    .text_color(p.ink_2)
+                    .child("A visitor uncovers a secret by the distant shore."),
+            );
+        let controls = col()
+            .gap(s::S12)
+            .child(type_and_icons)
+            .child(heading("Controls"))
+            .child(
+                row()
+                    .child(Button::new("den-sm", "Small").size(ButtonSize::Sm))
+                    .child(
+                        Button::new("den-md", "Medium")
+                            .size(ButtonSize::Md)
+                            .variant(ButtonVariant::Primary)
+                            .icon(IconName::Play),
+                    )
+                    .child(Button::icon_button(
+                        "den-icon",
+                        IconName::Info,
+                        "Information",
+                    ))
+                    .child(Segmented::new(
+                        "den-view",
+                        [(0, "Grid".into()), (1, "List".into())],
+                        1,
+                    )),
             )
             .child(
                 row()
                     .child(
-                        Switch::new("switch", "Live search", self.checked).on_change(
-                            move |value, _, cx| {
-                                let _ = weak.update(cx, |this, cx| {
-                                    this.checked = value;
-                                    cx.notify();
-                                });
-                            },
-                        ),
+                        div()
+                            .w(m.control(ControlSize::Md) * 6.)
+                            .child(self.select.clone()),
                     )
-                    .child(Checkbox::new("checkbox", "Remember", true)),
+                    .child(
+                        div()
+                            .w(m.control(ControlSize::Md) * 6.)
+                            .child(self.inputs[1].clone()),
+                    ),
             )
             .child(
                 row()
-                    .child(Switch::new("switch-off", "Off", false))
-                    .child(Checkbox::new("check-disabled", "Disabled", true).disabled(true)),
+                    .gap(s::S16)
+                    .child(Switch::new("den-switch", "Switch", true))
+                    .child(Checkbox::new("den-check", "Checkbox", true))
+                    .child(Radio::new("den-radio", "Radio", true)),
             )
-            .child(heading("Chips · unknown rating is absent"))
             .child(
                 row()
                     .child(Badge::rating(Some(8.1)))
-                    .child(Badge::rating(Some(0.)))
-                    .child(Badge::rating(None))
                     .child(Badge::series())
-                    .child(Badge::quality("2160P"))
-                    .child(Badge::quality("HDR")),
+                    .child(Badge::new("Ready").tone(BadgeTone::Success)),
             )
             .child(
-                row().children(
-                    [
-                        (BadgeTone::Neutral, "Info"),
-                        (BadgeTone::Success, "Ready"),
-                        (BadgeTone::Warning, "Stale"),
-                        (BadgeTone::Destructive, "Failed"),
-                    ]
-                    .into_iter()
-                    .map(|(tone, text)| Badge::new(text).tone(tone)),
+                Card::new()
+                    .raised(true)
+                    .py(s::S4)
+                    .child(ListRow::new("den-row", "One-line row").on_click(|_, _, _| {}))
+                    .child(
+                        ListRow::new("den-row-tall", "Two-line row")
+                            .subtitle("Subtitle line")
+                            .on_click(|_, _, _| {}),
+                    ),
+            );
+        col().child(header).child(
+            col()
+                .gap(layout::GRID_GAP)
+                .px(m.page_inset.x)
+                .py(m.page_inset.y)
+                .child(
+                    div()
+                        .text(TextRole::Headline)
+                        .weight(Weight::Semibold)
+                        .child(format!("Density · {}", m.density.name())),
+                )
+                .child(
+                    row()
+                        .items_start()
+                        .gap(s::S48)
+                        .child(controls)
+                        .child(col().child(heading("Metrics (px)")).child(table)),
                 ),
-            )
-            .child(heading("Progress · 42% / indeterminate"))
-            .child(Progress::new("determinate", 0.42))
-            .child(Progress::indeterminate("indeterminate"))
-            .child(
-                row()
-                    .child(
-                        Button::new("open-sheet", "Open Play sheet").on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.selected_file = None;
-                                this.sheet = true;
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .child(
-                        Popover::new("specimen-popover")
-                            .trigger(Button::new("popover-button", "Transfers"))
-                            .content(
-                                col()
-                                    .child(heading("Transfers"))
-                                    .child("Nothing playing or downloading")
-                                    .child("Cache 8.1 of 20 GiB"),
-                            ),
-                    ),
-            )
-            .child(
-                row()
-                    .child(
-                        div()
-                            .id("context-target")
-                            .p(s::S8)
-                            .bg(p.secondary)
-                            .child("Right-click / Shift+F10")
-                            .context_menu("specimen-context", |_, _| card_menu()),
-                    )
-                    .child(
-                        div()
-                            .id("tooltip-target")
-                            .child("Hover for tooltip")
-                            .tooltip(tooltip("Bundled Inter · native GPUI tooltip")),
-                    ),
-            );
-        let mut editors = col().child(heading("TextInput · editable states"));
-        for (i, label) in [
-            "Empty / placeholder",
-            "Filled",
-            "Invalid",
-            "Disabled",
-            "Secret",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            editors = editors.child(
-                col()
-                    .gap(s::S2)
-                    .child(
-                        div()
-                            .text(TextSize::Sm)
-                            .text_color(p.muted_foreground)
-                            .child(label),
-                    )
-                    .child(self.inputs[i].clone()),
-            );
-        }
-        editors = editors
-            .child(heading("SearchField / Select"))
-            .child(self.search.clone())
-            .child(self.select.clone())
-            .child(heading("Notices"));
-        for (kind, label) in [
-            (AlertTone::Info, "Fixture information"),
-            (AlertTone::Success, "Ready to launch"),
-            (AlertTone::Warning, "Saved results · refresh failed"),
-            (AlertTone::Error, "Couldn't reach provider"),
-            (AlertTone::Empty, "No matching titles"),
-        ] {
-            editors = editors.child(Alert::new(kind, label));
-        }
-        editors = editors.child(heading("Toasts"));
-        for (i, (kind, title, body, action)) in [
-            (
-                AlertTone::Success,
-                "Added to Library",
-                Some("Dune: Part Two"),
-                None,
-            ),
-            (
-                AlertTone::Info,
-                "Removed from Library",
-                Some("Dune"),
-                Some("Undo"),
-            ),
-            (
-                AlertTone::Warning,
-                "Showing previous results",
-                Some("TMDB request timed out."),
-                Some("Retry"),
-            ),
-            (
-                AlertTone::Error,
-                "Cleanup failed",
-                Some("Application service unavailable or busy. Retry."),
-                None,
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let mut toast = Toast::new(("lab-toast", i), kind, title).on_close(|_, _| {});
-            if let Some(body) = body {
-                toast = toast.body(body);
-            }
-            if let Some(action) = action {
-                toast = toast.action(Button::new(("lab-toast-action", i), action));
-            }
-            editors = editors.child(div().w(TOAST_WIDTH).child(toast));
-        }
-        editors = editors.child(heading("Notification bell")).child(
-            div()
-                .flex()
-                .gap(s::S8)
-                .child(NotificationBell::new(0, false))
-                .child(NotificationBell::new(3, false))
-                .child(NotificationBell::new(12, true)),
-        );
-        let mut typography = col().child(heading("Type scale"));
-        typography = typography
-            .child(
-                div()
-                    .text(TextSize::Xxl)
-                    .weight(Weight::Bold)
-                    .child("DISPLAY · Quiet Orbit"),
-            )
-            .child(
-                div()
-                    .text(TextSize::Xl)
-                    .weight(Weight::Semibold)
-                    .child("TITLE · Play"),
-            )
-            .child(
-                div()
-                    .text(TextSize::Lg)
-                    .weight(Weight::Semibold)
-                    .child("HEADING · North Harbor"),
-            )
-            .child(div().text(TextSize::Base).child("BODY · A distant shore"))
-            .child(
-                div()
-                    .text(TextSize::Base)
-                    .weight(Weight::Semibold)
-                    .child("BODY STRONG · Open"),
-            )
-            .child(div().text(TextSize::Sm).child("SMALL · 2024 · 118 min"))
-            .child(
-                div()
-                    .text(TextSize::Xs)
-                    .weight(Weight::Semibold)
-                    .child("CAPTION · 2160P"),
-            )
-            .child(
-                div()
-                    .text(TextSize::Sm)
-                    .mono()
-                    .child("MONO · release.1080p.mkv"),
-            );
-        col()
-            .p(s::S20)
-            .gap(s::S16)
-            .child(
-                row()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text(TextSize::Xl)
-                            .weight(Weight::Semibold)
-                            .child("Kinema / native design lab"),
-                    )
-                    .child("v3 · fixture only · no services"),
-            )
-            .child(
-                row()
-                    .items_start()
-                    .gap(s::S24)
-                    .child(div().flex_1().min_w_0().child(controls))
-                    .child(div().flex_1().min_w_0().child(editors))
-                    .child(div().flex_1().min_w_0().child(typography)),
-            )
-            .child(self.patterns(window, cx))
+        )
     }
+
     fn menus(&self, cx: &mut Context<Self>) -> Div {
         let p = *theme::palette(cx);
         col()
@@ -1374,7 +1428,7 @@ impl Lab {
                                     .content(
                                         col()
                                             .w(px(352.))
-                                            .bg(p.card)
+                                            .bg(p.surface_2)
                                             .child(heading("Transfers"))
                                             .child("North Harbor · S01E02")
                                             .child("Downloading 1.4 / 4.2 GiB · serving")
@@ -1398,18 +1452,18 @@ impl Lab {
             .tab_stop(true)
             .flex()
             .items_center()
-            .h(size::CONTROL_SM)
+            .h(theme::metrics(cx).control(theme::ControlSize::Sm))
             .px(s::S12)
             .gap(s::S6)
-            .text(TextSize::Base)
+            .text(TextRole::Body)
             .weight(Weight::Semibold)
-            .border(size::FOCUS_RING)
-            .border_color(dark.background.opacity(0.))
-            .text_color(dark.muted_foreground)
+            .border(theme::metrics(cx).focus_ring)
+            .border_color(dark.canvas.opacity(0.))
+            .text_color(dark.ink_2)
             .cursor_pointer()
-            .hover(move |el| el.bg(dark.accent))
-            .focus_visible(move |el| el.border_color(dark.ring))
-            .child(Icon::new(IconName::ChevronDown).color(dark.muted_foreground))
+            .hover(move |el| el.bg(dark.surface_4))
+            .focus_visible(move |el| el.border_color(dark.accent_text))
+            .child(Icon::new(IconName::ChevronDown).color(dark.ink_2))
             .child("Details & provenance")
             .on_click(cx.listener(|this, _, _, cx| {
                 this.provenance_open = !this.provenance_open;
@@ -1500,8 +1554,8 @@ impl Lab {
                     .h(relative(0.40))
                     .bg(linear_gradient(
                         180.,
-                        linear_color_stop(p.background.opacity(0.), 0.),
-                        linear_color_stop(p.background, 1.),
+                        linear_color_stop(p.canvas.opacity(0.), 0.),
+                        linear_color_stop(p.canvas, 1.),
                     )),
             )
             .child(
@@ -1525,29 +1579,31 @@ impl Lab {
                             .min_w_0()
                             .max_w(px(640.))
                             .gap(s::S8)
-                            .text_color(dark.foreground)
-                            .child(div().text(TextSize::Xxl).weight(Weight::Bold).child(title))
+                            .text_color(dark.ink_1)
                             .child(
                                 div()
-                                    .text(TextSize::Sm)
-                                    .text_color(dark.muted_foreground)
-                                    .child(if series {
-                                        "2024 · 3 seasons · Drama · Mystery"
-                                    } else {
-                                        "2024 · 118 min · Drama · Sci-fi"
-                                    }),
+                                    .text(TextRole::Display)
+                                    .weight(Weight::Bold)
+                                    .child(title),
                             )
+                            .child(div().text(TextRole::BodySm).text_color(dark.ink_2).child(
+                                if series {
+                                    "2024 · 3 seasons · Drama · Mystery"
+                                } else {
+                                    "2024 · 118 min · Drama · Sci-fi"
+                                },
+                            ))
                             .child(
                                 row().child(Badge::rating(Some(8.1)).over_art(true)).child(
                                     div()
-                                        .text(TextSize::Sm)
-                                        .text_color(dark.subtle_foreground)
+                                        .text(TextRole::BodySm)
+                                        .text_color(dark.ink_3)
                                         .child("IMDb"),
                                 ),
                             )
                             .child(
                                 div()
-                                    .text(TextSize::Md)
+                                    .text(TextRole::BodyLg)
                                     .w_full()
                                     .max_w(px(640.))
                                     .line_clamp(4)
@@ -1589,19 +1645,19 @@ impl Lab {
                             .gap(s::S4)
                             .child(
                                 div()
-                                    .text(TextSize::Sm)
-                                    .text_color(p.subtle_foreground)
+                                    .text(TextRole::BodySm)
+                                    .text_color(p.ink_3)
                                     .child(label),
                             )
                             .child(
                                 div()
-                                    .text(TextSize::Sm)
-                                    .text_color(p.muted_foreground)
+                                    .text(TextRole::BodySm)
+                                    .text_color(p.ink_2)
                                     .child(value),
                             )
                     }),
                 ),
-        ).when(self.provenance_open, |el| el.child(div().px(s::S32).text(TextSize::Sm).text_color(p.subtle_foreground).child("Metadata: offline fixture · IMDb rating fixture 8.1 · no provider contacted")))
+        ).when(self.provenance_open, |el| el.child(div().px(s::S32).text(TextRole::BodySm).text_color(p.ink_3).child("Metadata: offline fixture · IMDb rating fixture 8.1 · no provider contacted")))
     }
 
     fn streams(&self, window: &Window, series: bool, cx: &mut Context<Self>) -> Div {
@@ -1611,9 +1667,9 @@ impl Lab {
             .w(action_column(window))
             .h_full()
             .flex_none()
-            .bg(p.surface)
+            .bg(p.surface_1)
             .border_l_1()
-            .border_color(p.border);
+            .border_color(p.separator);
         if series {
             streams = streams.child(
                 row()
@@ -1632,7 +1688,7 @@ impl Lab {
                     )
                     .child(
                         div()
-                            .text(TextSize::Base)
+                            .text(TextRole::Body)
                             .weight(Weight::Semibold)
                             .child(format!(
                                 "S01E{:02} · {}",
@@ -1673,16 +1729,16 @@ impl Lab {
                 col()
                     .id(("stream", i))
                     .relative()
-                    .h(size::ROW_TALL)
+                    .h(theme::metrics(cx).row_tall)
                     .gap(s::S4)
                     .px(s::S12)
                     .py(s::S8)
                     .border_b_1()
-                    .border_color(p.border)
+                    .border_color(p.separator)
                     .when(i == 1, |el| selected_row(el, p))
                     .child(
                         div()
-                            .text(TextSize::Sm)
+                            .text(TextRole::BodySm)
                             .mono()
                             .text_ellipsis()
                             .child(release.clone())
@@ -1693,15 +1749,15 @@ impl Lab {
                         row()
                             .child(Badge::quality(quality))
                             .when(i == 0, |el| el.child(Badge::quality("HDR")))
-                            .child(div().text(TextSize::Sm).child(if i == 0 {
+                            .child(div().text(TextRole::BodySm).child(if i == 0 {
                                 "18.2 GiB"
                             } else {
                                 "4.2 GiB"
                             }))
                             .child(
                                 div()
-                                    .text(TextSize::Sm)
-                                    .text_color(p.muted_foreground)
+                                    .text(TextRole::BodySm)
+                                    .text_color(p.ink_2)
                                     .child("412 seeds"),
                             ),
                     )
@@ -1722,9 +1778,9 @@ impl Lab {
             .w(action_column(window))
             .h_full()
             .flex_none()
-            .bg(p.surface)
+            .bg(p.surface_1)
             .border_l_1()
-            .border_color(p.border)
+            .border_color(p.separator)
             .child(
                 row()
                     .p(s::S16)
@@ -1732,8 +1788,8 @@ impl Lab {
                     .child(self.season.clone())
                     .child(
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.subtle_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_3)
                             .child("8 episodes"),
                     ),
             );
@@ -1742,19 +1798,19 @@ impl Lab {
                 row()
                     .id(("episode", i))
                     .relative()
-                    .h(size::ROW_TALL)
+                    .h(theme::metrics(cx).row_tall)
                     .px(s::S16)
                     .gap(s::S12)
                     .border_b_1()
-                    .border_color(p.border)
+                    .border_color(p.separator)
                     .cursor_pointer()
                     .when(i == self.selected_episode, |el| selected_row(el, p))
-                    .hover(move |el| el.bg(p.accent))
+                    .hover(move |el| el.bg(p.surface_4))
                     .child(
                         div()
-                            .text(TextSize::Sm)
+                            .text(TextRole::BodySm)
                             .mono()
-                            .text_color(p.subtle_foreground)
+                            .text_color(p.ink_3)
                             .child(format!("{:02}", i + 1)),
                     )
                     .child(
@@ -1767,7 +1823,7 @@ impl Lab {
                                     .justify_between()
                                     .child(
                                         div()
-                                            .text(TextSize::Base)
+                                            .text(TextRole::Body)
                                             .weight(Weight::Semibold)
                                             .child(title),
                                     )
@@ -1775,8 +1831,8 @@ impl Lab {
                                         row()
                                             .child(
                                                 div()
-                                                    .text(TextSize::Sm)
-                                                    .text_color(p.muted_foreground)
+                                                    .text(TextRole::BodySm)
+                                                    .text_color(p.ink_2)
                                                     .child(runtime),
                                             )
                                             .child({
@@ -1801,8 +1857,8 @@ impl Lab {
                             )
                             .child(
                                 div()
-                                    .text(TextSize::Sm)
-                                    .text_color(p.subtle_foreground)
+                                    .text(TextRole::BodySm)
+                                    .text_color(p.ink_3)
                                     .child(format!("Aired {date}")),
                             ),
                     )
@@ -1834,10 +1890,10 @@ impl Lab {
             .gap_0()
             .child(
                 row()
-                    .h(size::TOOLBAR_HEIGHT)
+                    .h(theme::metrics(cx).toolbar_height())
                     .flex_none()
                     .px(s::S20)
-                    .bg(p.surface)
+                    .bg(p.surface_1)
                     .child(
                         Button::icon_button("back", IconName::ArrowLeft, "Back").on_click(
                             cx.listener(|this, _, _, cx| {
@@ -1871,12 +1927,13 @@ impl Lab {
 
     fn states(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let p = *theme::palette(cx);
+        let m = theme::metrics(cx);
         let width = (f32::from(window.viewport_size().width)
-            - 2. * f32::from(size::PAGE_INSET)
+            - 2. * f32::from(m.page_inset.x)
             - f32::from(layout::GRID_GAP))
             / 2.;
-        let height = (f32::from(window.viewport_size().height - size::TOOLBAR_HEIGHT)
-            - 2. * f32::from(size::PAGE_INSET)
+        let height = (f32::from(window.viewport_size().height - m.toolbar_height())
+            - 2. * f32::from(m.page_inset.y)
             - 2. * f32::from(layout::GRID_GAP))
             / 3.;
         let fixtures = [
@@ -1911,7 +1968,10 @@ impl Lab {
             ),
             ("Stale · loaded titles stay visible", None, "", "", ""),
         ];
-        let mut specimens = col().p(size::PAGE_INSET).gap(layout::GRID_GAP);
+        let mut specimens = col()
+            .px(m.page_inset.x)
+            .py(m.page_inset.y)
+            .gap(layout::GRID_GAP);
         for (row_index, pair) in fixtures.chunks(2).enumerate() {
             let mut cells = row().items_start().gap(layout::GRID_GAP);
             for (j, &(label, icon, title, body, action_label)) in pair.iter().enumerate() {
@@ -1921,20 +1981,20 @@ impl Lab {
                     .h(px(height))
                     .gap(s::S12)
                     .p(s::S16)
-                    .bg(p.surface)
+                    .bg(p.surface_1)
                     .border_1()
-                    .border_color(p.border)
+                    .border_color(p.separator)
                     .child(
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.subtle_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_3)
                             .child(label),
                     );
                 if let Some(icon) = icon {
                     let ink = match icon {
-                        IconName::Warning => p.warning,
-                        IconName::Error => p.destructive,
-                        _ => p.muted_foreground,
+                        IconName::Warning => p.warn,
+                        IconName::Error => p.err,
+                        _ => p.ink_2,
                     };
                     cell = cell.child(
                         col()
@@ -1946,15 +2006,15 @@ impl Lab {
                             .child(Icon::new(icon).color(ink))
                             .child(
                                 div()
-                                    .text(TextSize::Lg)
+                                    .text(TextRole::Title)
                                     .weight(Weight::Semibold)
                                     .text_center()
                                     .child(title),
                             )
                             .child(
                                 div()
-                                    .text(TextSize::Sm)
-                                    .text_color(p.muted_foreground)
+                                    .text(TextRole::BodySm)
+                                    .text_color(p.ink_2)
                                     .text_center()
                                     .child(body),
                             )
@@ -1971,9 +2031,9 @@ impl Lab {
                                 div()
                                     .w(px(84.))
                                     .h(px(126.))
-                                    .bg(p.muted)
+                                    .bg(p.surface_3)
                                     .border_1()
-                                    .border_color(p.border)
+                                    .border_color(p.separator)
                             })),
                     );
                 } else {
@@ -2014,12 +2074,8 @@ impl Lab {
     /// Skeleton, badge, row, card, carousel and hero specimens (pattern layer).
     fn patterns(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let p = *theme::palette(cx);
-        let label = |text: &'static str| {
-            div()
-                .text(TextSize::Sm)
-                .text_color(p.subtle_foreground)
-                .child(text)
-        };
+        let label =
+            |text: &'static str| div().text(TextRole::BodySm).text_color(p.ink_3).child(text);
         let tones = [
             ("Neutral", BadgeTone::Neutral),
             ("Primary", BadgeTone::Primary),
@@ -2039,10 +2095,10 @@ impl Lab {
             )
             .child(
                 row().flex_wrap().children([
-                    Badge::new("4k").tone(BadgeTone::Primary).uppercase(true),
-                    Badge::new("hdr10").strong(true).uppercase(true),
+                    Badge::new("4k").tone(BadgeTone::Primary),
+                    Badge::new("hdr10").strong(true),
                     Badge::new("Dolby Vision").strong(true),
-                    Badge::new("HEVC").uppercase(true),
+                    Badge::new("HEVC"),
                     Badge::new("Cached")
                         .tone(BadgeTone::Success)
                         .icon(IconName::Check),
@@ -2082,10 +2138,10 @@ impl Lab {
                                 img(self.poster.clone())
                                     .w(s::S32)
                                     .h(s::S32)
-                                    .rounded(theme::radius::MD)
+                                    .rounded(theme::radius::CONTROL)
                                     .object_fit(ObjectFit::Cover),
                             )
-                            .trailing(Badge::new("1080p").uppercase(true))
+                            .trailing(Badge::new("1080p"))
                             .on_click(|_, _, _| {}),
                     )
                     .child(
@@ -2111,10 +2167,10 @@ impl Lab {
                             .child("Raised"),
                     )
                     .child(
-                        Card::new()
+                        Card::interactive("pat-card-lift", "Lift")
                             .raised(true)
                             .hover_lift(true)
-                            .on_click("pat-card-lift", |_, _, _| {})
+                            .on_click(|_, _, _| {})
                             .w(px(120.))
                             .h(px(72.))
                             .p(s::S12)
@@ -2137,8 +2193,8 @@ impl Lab {
                 div().child("2024").into_any_element(),
                 div().child("118 min").into_any_element(),
             ])
-            .meta_badge(Badge::new("4k").tone(BadgeTone::Primary).uppercase(true))
-            .meta_badge(Badge::new("hdr10").strong(true).uppercase(true))
+            .meta_badge(Badge::new("4k").tone(BadgeTone::Primary))
+            .meta_badge(Badge::new("hdr10").strong(true))
             .overview(
                 "A visitor uncovers a secret by the distant shore, and the harbor town that \
                  has kept it for generations is not ready to let it go. Across one long \
@@ -2198,7 +2254,7 @@ impl Lab {
                         Section::new("Section")
                             .count(10)
                             .trailing(Button::new("pat-section-action", "Sort").variant(ButtonVariant::Ghost))
-                            .child(div().text(TextSize::Base).text_color(p.muted_foreground).child(
+                            .child(div().text(TextRole::Body).text_color(p.ink_2).child(
                                 "Body content sits below a heading row with count and trailing action.",
                             )),
                     ),
@@ -2274,16 +2330,11 @@ impl Lab {
                 .min_w_0()
                 .p(s::S12)
                 .gap(s::S8)
-                .bg(p.surface)
+                .bg(p.surface_1)
                 .border_1()
-                .border_color(p.border)
-                .rounded(theme::radius::LG)
-                .child(
-                    div()
-                        .text(TextSize::Sm)
-                        .text_color(p.subtle_foreground)
-                        .child(name),
-                )
+                .border_color(p.separator)
+                .rounded(theme::radius::POSTER)
+                .child(div().text(TextRole::BodySm).text_color(p.ink_3).child(name))
                 .child(body)
         };
         let view = |id: &'static str, resource: &Resource<Vec<&'static str>>| {
@@ -2300,11 +2351,12 @@ impl Lab {
                 .into_any_element()
         };
         col()
-            .p(size::PAGE_INSET)
+            .px(theme::metrics(cx).page_inset.x)
+            .py(theme::metrics(cx).page_inset.y)
             .gap(layout::GRID_GAP)
             .child(
                 div()
-                    .text(TextSize::Lg)
+                    .text(TextRole::Title)
                     .weight(Weight::Semibold)
                     .child("Pattern states · ResourceView / StateView"),
             )
@@ -2337,6 +2389,9 @@ impl Lab {
 
 impl Render for Lab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(probe) = &self.probe {
+            probe.begin();
+        }
         let p = *theme::palette(cx);
         let content = match self.scene.as_str() {
             "browse" | "library" | "sheet" | "sheet-ready" => {
@@ -2345,13 +2400,26 @@ impl Render for Lab {
             "menus" => self.menus(cx).into_any_element(),
             "detail" | "series" | "series-streams" => self.detail(window, cx).into_any_element(),
             "states" => self.states(window, cx).into_any_element(),
+            "adaptive" => ScrollArea::new("adaptive-scroll", self.scroll.clone())
+                .child(adaptive_scene(window, p, theme::metrics(cx)))
+                .into_any_element(),
             "tokens" => ScrollArea::new("tokens-scroll", self.scroll.clone())
                 .child(tokens_scene::render(p, theme::theme(cx).mode))
+                .into_any_element(),
+            "density" => ScrollArea::new("density-scroll", self.scroll.clone())
+                .child(self.density(cx))
+                .into_any_element(),
+            "layout" => ScrollArea::new("layout-scroll", self.scroll.clone())
+                .child(layout_scene::render(p))
                 .into_any_element(),
             "motion" => match &self.motion {
                 Some(motion) => ScrollArea::new("motion-scroll", self.scroll.clone())
                     .child(motion.clone())
                     .into_any_element(),
+                None => div().into_any_element(),
+            },
+            "overlays" | "overlays-menu" => match &self.overlays {
+                Some(overlays) => overlays.clone().into_any_element(),
                 None => div().into_any_element(),
             },
             "patterns" => ScrollArea::new("patterns-scroll", self.scroll.clone())
@@ -2365,7 +2433,7 @@ impl Render for Lab {
                 )
                 .into_any_element(),
             _ => ScrollArea::new("components-scroll", self.scroll.clone())
-                .child(self.components(window, cx))
+                .children(self.gallery.clone())
                 .into_any_element(),
         };
         div()
@@ -2376,16 +2444,17 @@ impl Render for Lab {
             .on_action(|_: &PreviousFocus, window, cx| window.focus_prev(cx))
             .size_full()
             .relative()
-            .bg(p.background)
-            .text_color(p.foreground)
-            .text(TextSize::Base)
+            .bg(p.canvas)
+            .text_color(p.ink_1)
+            .text(TextRole::Body)
             .child(content)
             .when(self.sheet, |el| el.child(self.play_sheet(cx)))
+            .children(self.probe.as_ref().map(frame_probe::FrameProbe::end))
     }
 }
 
 // ── P4 Settings: append-only production fixture scene registrations ──────────
-const SETTINGS_SCENES: [&str; 17] = [
+const SETTINGS_SCENES: [&str; 21] = [
     // First-run welcome sheet over a plain canvas, one scene per step.
     "welcome-metadata",
     "welcome-debrid",
@@ -2393,14 +2462,21 @@ const SETTINGS_SCENES: [&str; 17] = [
     "welcome-playback-missing",
     "welcome-storage",
     "welcome-keyring-unavailable",
-    "settings-general",
-    "settings-accounts-no-token",
-    "settings-accounts",
-    "settings-accounts-no-subtitle-key",
-    "settings-accounts-login-entry",
+    // Services in the mockup's states: all set (account details), fresh,
+    // a rejected token, keyring unavailable, the connect panel open (and
+    // after a rejected paste, and for OpenSubtitles), and the phone layout.
+    "settings-services",
+    "settings-services-fresh",
+    "settings-services-rejected",
+    "settings-services-keyring",
+    "settings-services-connect",
+    "settings-services-connect-error",
+    "settings-services-connect-os",
+    "settings-services-phone",
     "settings-playback",
     "settings-playback-subtitles",
-    "settings-keyboard-mouse",
+    "settings-playback-custom",
+    "settings-shortcuts",
     "settings-storage",
     "settings-appearance",
     "settings-about",
@@ -2418,28 +2494,30 @@ fn open_settings_fixture(
     };
     use settings::{Section, SettingsWindow};
     let section = match scene {
-        "settings-accounts"
-        | "settings-accounts-no-token"
-        | "settings-accounts-no-subtitle-key"
-        | "settings-accounts-login-entry" => Section::Accounts,
-        "settings-playback" | "settings-playback-subtitles" => Section::Playback,
-        "settings-keyboard-mouse" => Section::KeyboardMouse,
+        "settings-playback" | "settings-playback-subtitles" | "settings-playback-custom" => {
+            Section::Playback
+        }
+        "settings-shortcuts" => Section::Shortcuts,
         "settings-storage" => Section::Storage,
         "settings-appearance" => Section::Appearance,
         "settings-about" => Section::About,
-        _ => Section::General,
+        _ => Section::Services,
     };
     options.window_bounds = Some(WindowBounds::Windowed(Bounds {
         origin: point(px(0.), px(0.)),
-        // The Accounts page is taller than the default capture.
-        size: size(
-            px(860.),
-            px(if section == Section::Accounts {
-                900.
-            } else {
-                600.
-            }),
-        ),
+        // The Services page is taller than the default capture.
+        size: if scene == "settings-services-phone" {
+            size(px(390.), px(760.))
+        } else {
+            size(
+                px(920.),
+                px(if section == Section::Services {
+                    900.
+                } else {
+                    640.
+                }),
+            )
+        },
     }));
     if scene.starts_with("welcome-") {
         options.window_bounds = Some(WindowBounds::Windowed(Bounds {
@@ -2461,13 +2539,16 @@ fn open_settings_fixture(
                 } else {
                     MotionChoice::System
                 },
-                metadata_priority: kinema_core::provider::ProviderPriority::new(
-                    if scene == "settings-accounts-no-token" {
-                        [kinema_core::provider::ProviderId::Tmdb]
-                    } else {
-                        [kinema_core::provider::ProviderId::Cinemeta]
-                    },
-                ),
+                metadata_priority: kinema_core::provider::ProviderPriority::new([
+                    kinema_core::provider::ProviderId::Cinemeta,
+                ]),
+                player: if scene == "settings-playback-custom" {
+                    crate::player::PlayerChoice::Custom(std::path::PathBuf::from(
+                        "/opt/players/mplayer",
+                    ))
+                } else {
+                    Default::default()
+                },
                 subtitle_languages: if scene == "settings-playback-subtitles" {
                     kinema_core::subtitle_languages::SubtitleLanguages::new(["en", "pt", "es"])
                         .unwrap_or_default()
@@ -2499,24 +2580,32 @@ fn open_settings_fixture(
                     view.fixture_environment(Err(kinema_mpv::PlaybackFailure::LibmpvUnavailable));
                 }
                 if keyring {
-                    view.fixture_keyring_unavailable();
+                    view.fixture_services(settings::FixtureServices::Keyring, cx);
                 }
                 view
             });
             return cx.new(|_| LabHost(welcome.into()));
         }
-        let no_token = scene == "settings-accounts-no-token";
-        let no_subtitle_key = scene == "settings-accounts-no-subtitle-key";
+        let services = match scene {
+            "settings-services-fresh"
+            | "settings-services-connect"
+            | "settings-services-connect-error"
+            | "settings-services-connect-os" => settings::FixtureServices::Fresh,
+            "settings-services-rejected" => settings::FixtureServices::Rejected,
+            "settings-services-keyring" => settings::FixtureServices::Keyring,
+            _ => settings::FixtureServices::Ready,
+        };
+        let connect = match scene {
+            "settings-services-connect" => Some(("rd", false)),
+            "settings-services-connect-error" => Some(("rd", true)),
+            "settings-services-connect-os" => Some(("os", false)),
+            _ => None,
+        };
         let view = cx.new(|cx| {
             let mut view = SettingsWindow::fixture(coordinator, section, window, cx);
-            if no_token {
-                view.fixture_tmdb_missing();
-            }
-            if no_subtitle_key {
-                view.fixture_opensubtitles_missing();
-            }
-            if scene == "settings-accounts-login-entry" {
-                view.fixture_login_entry(cx);
+            view.fixture_services(services, cx);
+            if let Some((service, rejected)) = connect {
+                view.fixture_connect(service, rejected, cx);
             }
             view
         });
@@ -2534,10 +2623,10 @@ impl Render for LabHost {
         div()
             .size_full()
             .relative()
-            .bg(p.background)
-            .text_color(p.foreground)
+            .bg(p.canvas)
+            .text_color(p.ink_1)
             .font_family(ui::theme::typography::UI_FAMILY)
-            .text(TextSize::Base)
+            .text(TextRole::Body)
             .child(self.0.clone())
     }
 }
@@ -2575,7 +2664,12 @@ impl ProductionScene {
                 } else {
                     MediaKind::Movie
                 },
-                name: title.name().into(),
+                // A long title steps the hero type down and wraps.
+                name: if scene.contains("long-title") {
+                    "The Quiet Orbit: Chronicles of the Last Engineer and the Signal Beyond".into()
+                } else {
+                    title.name().into()
+                },
                 overview: title.overview().map(str::to_owned),
                 release_info: Some("2024".into()),
                 poster_url: Some("https://image.tmdb.org/t/p/w500/show-poster.jpg".into()),
@@ -2651,6 +2745,19 @@ impl ProductionScene {
             });
             cx.new(|cx| Transfers::new(coordinator.clone(), cx)).into()
         } else {
+            // Saved (Local) titles keep their personal records in a throwaway
+            // store behind the real catalog worker, so Refresh re-reads them.
+            // `-failed` scenes have no store: their read fails visibly.
+            if let Some(records) = crate::ui::views::detail::fixture_records(series, scene)
+                .filter(|_| matches!(title, BrowseTitle::Local(_)))
+            {
+                match crate::ui::views::detail::fixture_store::spawn(&title, records) {
+                    Ok(worker) => {
+                        coordinator.update(cx, |c, cx| c.fixture_attach_store(worker, cx))
+                    }
+                    Err(error) => tracing::warn!(%error, "Lab store unavailable"),
+                }
+            }
             let palette =
                 (scene != "detail-live-no-art").then_some(crate::artwork::ArtworkPalette {
                     primary: [27, 73, 102],
@@ -2780,9 +2887,9 @@ impl Render for ProductionScene {
         div()
             .size_full()
             .relative()
-            .bg(p.background)
-            .text_color(p.foreground)
-            .text(TextSize::Base)
+            .bg(p.canvas)
+            .text_color(p.ink_1)
+            .text(TextRole::Body)
             // Keyboard traversal for native focus captures of production scenes.
             .key_context("KinemaLab")
             .track_focus(&self.focus)
@@ -2792,13 +2899,13 @@ impl Render for ProductionScene {
             .when(self.transfers, |el| {
                 el.child(
                     div()
-                        .h(size::TOOLBAR_HEIGHT)
+                        .h(theme::metrics(cx).toolbar_height())
                         .w_full()
                         .flex()
                         .justify_end()
                         .items_center()
                         .px(s::S20)
-                        .bg(p.surface)
+                        .bg(p.surface_1)
                         .child(
                             Popover::new("fixture-transfers")
                                 .trigger(
@@ -2827,6 +2934,8 @@ mod tests {
     use super::grid;
     #[test]
     fn grid_matches_spec_and_stretches() {
+        let inset = crate::ui::theme::Metrics::pointer().page_inset.x;
+        let grid = |width| grid(width, inset);
         let (columns, width) = grid(1280.);
         assert_eq!(columns, 6);
         assert!((width * 6. + 5. * 12. + 40. - 1280.).abs() < 0.001);

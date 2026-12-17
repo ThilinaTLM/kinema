@@ -312,3 +312,60 @@ its own hide and restore-on-movement behavior (X11/Wayland per hovered window,
 Windows per hovered HWND, macOS `NSCursor setHiddenUntilMouseMoves`). The
 player decides when to call it (see playback's player chrome rules). No native
 runtime evidence was gathered with this patch; every platform is unqualified.
+
+## Opt-in WGPU validation
+
+`0014-gpui-pre-wgpu-0.3.9.patch` changes the native `WgpuContext::instance`
+flags. Upstream uses `InstanceFlags::default()`, which wgpu derives from the
+build: every build with `debug_assertions` gets `DEBUG | VALIDATION`, so every
+debug frame pays for the Vulkan validation layer (when it is installed). The
+patch starts from wgpu's release flags (`VALIDATION_INDIRECT_CALL`) in every
+profile and switches to `InstanceFlags::debugging()` when `WGPU_VALIDATION` is
+set to anything but `0`, then applies wgpu's own `with_env()` so the other
+`WGPU_*` flag variables keep working. The web (wasm) instance and the
+test-only atlas instance are unchanged.
+
+Validation is now off unless asked for. The GPU-surface threading findings
+above came from validation runs: rerun native player probes and GPU-surface
+qualification with `WGPU_VALIDATION=1`, or the probe's GPU-error guard sees no
+validation messages. The pure flag policy was tested in a scratch crate
+against wgpu-types 29.0.4 (the backend's own test target does not build; see
+Validation limits). Lab measurement (Linux, NVIDIA, Xvfb, debug build): the
+validation layer is mapped only with the variable set, and costs about 2% more
+CPU for the same `browse` scroll (1,352 vs 1,322 ticks); frame throughput there
+is bound by presentation, not validation.
+
+## Accessibility of reused cached views
+
+`0015-gpui-pre-0.3.9.patch` fixes cached views (`AnyView::cached`,
+`Entity::cached`). A reused view does not prepaint or paint its elements, so
+upstream drops its AccessKit nodes, focus, bounds and action listeners for
+every frame it is reused, while hitboxes, mouse listeners, tab stops and the
+scene are replayed. The patch replays the accessibility state the same way:
+
+- `A11yNodeBuilder` logs, per frame, every finished node (popped or leaf) with
+  its depth and final contents, plus node bounds, focusable ids, focus and the
+  active descendant (`A11yRecord`). `PrepaintStateIndex` carries an index into
+  that log; `reuse_prepaint` replays the previous frame's records for the
+  range under the current parent node, re-logging them so the view can be
+  reused again. Deferred draws inside a reused view replay through their own
+  prepaint ranges.
+- Action listeners keep the previous frame's map; `PaintIndex` indexes a log
+  of node ids, and `reuse_paint` moves those listeners over, like mouse
+  listeners.
+- The view cache key includes whether accessibility is active, so a view
+  prepainted without a tree is not reused once a screen reader connects.
+- Test support: `TestWindow` stores the AccessKit callbacks and the last tree
+  update. `VisualTestContext::{simulate_a11y_activation, a11y_tree,
+  simulate_a11y_action}` (and `TestAppContext::simulate_window_a11y_activation`)
+  let tests drive the tree the way an adapter does.
+
+Replay costs one clone per accessibility node per frame, only while
+accessibility is active. GPUI's own unit-test target does not build here, so
+the regression test is Kinema's
+`ui::cached_view_a11y_tests` (`--features ui-probe-test`): it fails without
+the replay (the button disappears after the first reused frame) and passes
+with it (nodes, parent, focus and the Click action survive two reused frames).
+Linux lab check: with the `menus` context menu temporarily cached, `tree -i`
+listed all six menu items after repeated hover re-renders of the lab; without
+the replay it listed none.

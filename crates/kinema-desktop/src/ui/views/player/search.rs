@@ -701,8 +701,10 @@ impl PlayerWindow {
         let sheet = self.search.as_ref()?;
         let model = &sheet.model;
         let busy = model.adding.is_some();
-        let list_max = (window.viewport_size().height - player::SEARCH_SHEET_RESERVE)
-            .max(size::ROW_TALL * 2.)
+        let row_tall = metrics(cx).row_tall;
+        let list_max = (crate::ui::blocks::window_frame::content_size(window, cx).height
+            - player::SEARCH_SHEET_RESERVE)
+            .max(row_tall * 2.)
             .min(player::SEARCH_LIST_MAX);
         let mut out = Sheet::new("subtitle-search", "Search subtitles").on_dismiss({
             let weak = weak.clone();
@@ -759,8 +761,8 @@ impl PlayerWindow {
                     .child(div().children(filter))
                     .child(
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.muted_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_2)
                             .children(allowance),
                     ),
             );
@@ -770,11 +772,11 @@ impl PlayerWindow {
         }
         out = out.body(match &model.phase {
             Phase::Idle => div()
-                .text_color(p.muted_foreground)
+                .text_color(p.ink_2)
                 .child("Enter a title to search.")
                 .into_any_element(),
             Phase::Loading => div()
-                .text_color(p.muted_foreground)
+                .text_color(p.ink_2)
                 .child("Searching…")
                 .into_any_element(),
             Phase::Empty => Alert::new(AlertTone::Empty, "No subtitles found")
@@ -805,8 +807,8 @@ impl PlayerWindow {
                         .when(adding, |el| {
                             el.child(
                                 div()
-                                    .text(TextSize::Sm)
-                                    .text_color(p.muted_foreground)
+                                    .text(TextRole::BodySm)
+                                    .text_color(p.ink_2)
                                     .child("Adding…"),
                             )
                         });
@@ -824,7 +826,7 @@ impl PlayerWindow {
                     }
                     list = list.child(row);
                 }
-                let height = (size::ROW_TALL * results.len() as f32).min(list_max);
+                let height = (row_tall * results.len() as f32).min(list_max);
                 div()
                     .h(height)
                     .child(

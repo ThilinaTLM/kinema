@@ -5,15 +5,15 @@
 //! image beneath. Hosts position them absolutely inside a `Thumb`.
 use crate::ui::theme::opacity;
 use crate::{
-    ui::motion::interaction::focus_ring,
-    ui::primitives::tooltip::tooltip,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{Palette, palette, radius, size, space},
+    ui::motion::interaction::StateFill,
+    ui::primitives::Pressable,
+    ui::theme::typography::{TextRole, TypeExt, Weight},
+    ui::theme::{ControlSize, Palette, metrics, palette, radius, space},
 };
 use gpui::{prelude::*, *};
 use std::rc::Rc;
 
-/// A 20 px label chip, e.g. "Next up".
+/// A `Metrics::chip`-tall label chip, e.g. "Next up".
 #[derive(IntoElement)]
 pub struct OverlayBadge {
     text: SharedString,
@@ -39,19 +39,19 @@ impl RenderOnce for OverlayBadge {
         let dark = Palette::dark();
         let (bg, ink) = if self.accent {
             let p = palette(cx);
-            (p.primary, p.primary_foreground)
+            (p.accent, p.accent_ink)
         } else {
-            (dark.chip_on_art, dark.muted_foreground)
+            (dark.art_chip, dark.ink_2)
         };
         div()
-            .h(size::CHIP)
+            .h(metrics(cx).chip)
             .px(space::S6)
             .flex()
             .items_center()
-            .rounded(radius::SM)
+            .rounded(radius::CHIP)
             .bg(bg)
             .text_color(ink)
-            .text(TextSize::Xs)
+            .text(TextRole::Caption)
             .weight(Weight::Semibold)
             .child(self.text)
     }
@@ -59,7 +59,7 @@ impl RenderOnce for OverlayBadge {
 
 type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
-/// A 28 px icon button. Pointer events are consumed so a host card never also
+/// A `ControlSize::Sm` square icon button. Pointer events are consumed so a host card never also
 /// activates. `name` is both tooltip and accessible name.
 #[derive(IntoElement)]
 pub struct OverlayButton {
@@ -109,41 +109,30 @@ impl OverlayButton {
 impl RenderOnce for OverlayButton {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let dark = Palette::dark();
-        let p = *palette(cx);
-        let hover = dark.popover.opacity(opacity::OVERLAY_HOVER);
-        let mut button = div()
-            .id(self.id)
-            .role(Role::Button)
-            .aria_label(self.accessible.unwrap_or_else(|| self.name.clone()))
-            .size(size::CONTROL_SM)
+        let m = metrics(cx);
+        let hover = dark.surface_3.opacity(opacity::OVERLAY_HOVER);
+        let handler = self.on_click;
+        Pressable::new(self.id, Role::Button)
+            .name(self.accessible.unwrap_or_else(|| self.name.clone()))
+            .tooltip(self.name)
+            .disabled(self.inert)
+            .fill(StateFill::hover(dark.art_chip, hover))
+            .size(m.control(ControlSize::Sm))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .rounded(radius::MD)
-            .bg(dark.chip_on_art)
+            .rounded(radius::CONTROL)
             .children(self.child)
             // The card below never sees this activation.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .tooltip(tooltip(self.name));
-        if self.inert {
-            button = button.opacity(opacity::DISABLED_OVER_ART).cursor_default();
-        } else {
-            let handler = self.on_click;
-            button = button
-                .cursor_pointer()
-                .focusable()
-                .tab_stop(true)
-                .hover(move |el| el.bg(hover))
-                .focus_visible(move |el| el.shadow(vec![focus_ring(&p)]))
-                .on_click(move |event, window, cx| {
-                    cx.stop_propagation();
-                    if let Some(handler) = &handler {
-                        handler(event, window, cx);
-                    }
-                });
-        }
-        button
+            .when(self.inert, |el| el.opacity(opacity::DISABLED_OVER_ART))
+            .on_click(move |event, window, cx| {
+                cx.stop_propagation();
+                if let Some(handler) = &handler {
+                    handler(event, window, cx);
+                }
+            })
     }
 }

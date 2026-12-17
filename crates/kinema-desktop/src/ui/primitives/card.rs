@@ -1,16 +1,16 @@
-//! Surface container: radius MD, soft edge, optional elevation and hover lift.
-use crate::ui::theme::transparent;
-use std::rc::Rc;
-
+//! Surface container. Lamp: a panel is a tone with a rim, never an edge:
+//! `surface_1` with radius 14 and the key-light `rim` (raised cards sit on
+//! `surface_2` with `lift_1`), optional hover lighting and lift.
+//!
+//! [`Card::new`] is static content. [`Card::interactive`] is a [`Pressable`]
+//! button (named, focusable, Enter/Space activate) whose hover brightens the
+//! fill and, with `hover_lift`, raises the shadow on the `HOVER` spring.
 use gpui::{prelude::*, *};
 
 use crate::{
-    ui::motion::{
-        interaction::{focus_ring, lerp_shadows, state_spring},
-        transition::HOVER,
-    },
-    ui::primitives::button::ClickHandler,
-    ui::theme::{elevation, palette, radius, size},
+    ui::motion::{interaction::StateFill, transition::HOVER},
+    ui::primitives::pressable::{ClickHandler, Pressable},
+    ui::theme::{lighting, palette, radius, transparent},
 };
 
 #[derive(IntoElement)]
@@ -19,7 +19,8 @@ pub struct Card {
     children: Vec<AnyElement>,
     raised: bool,
     lift: bool,
-    action: Option<(ElementId, ClickHandler)>,
+    action: Option<(ElementId, SharedString)>,
+    on_click: Option<ClickHandler>,
 }
 
 impl Card {
@@ -30,6 +31,14 @@ impl Card {
             raised: false,
             lift: false,
             action: None,
+            on_click: None,
+        }
+    }
+    /// A focusable, clickable card named `name`. `id` must be stable across renders.
+    pub fn interactive(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Self {
+        Self {
+            action: Some((id.into(), name.into())),
+            ..Self::new()
         }
     }
     /// Soft resting shadow and the raised fill; for cards floating over a surface.
@@ -37,20 +46,18 @@ impl Card {
         self.raised = raised;
         self
     }
-    /// Raise the shadow and brighten the fill on hover. Only interactive cards
-    /// (see [`Card::on_click`]) react.
+    /// Raise the shadow on hover as well as brightening the fill. Only
+    /// interactive cards react.
     pub fn hover_lift(mut self, lift: bool) -> Self {
         self.lift = lift;
         self
     }
-    /// Make the card focusable and clickable (Enter/Space activate it). `id`
-    /// must be stable across renders.
+    /// Activation of an [`Card::interactive`] card (pointer, Enter/Space, tap).
     pub fn on_click(
         mut self,
-        id: impl Into<ElementId>,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.action = Some((id.into(), Rc::new(handler)));
+        self.on_click = Some(std::rc::Rc::new(handler));
         self
     }
 }
@@ -74,57 +81,52 @@ impl Styled for Card {
 }
 
 impl RenderOnce for Card {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
-        let rest_fill = if self.raised { p.card } else { p.surface };
-        let hover_fill = p.popover;
-        let rest_shadow = if self.raised {
-            elevation::sm(&p)
+        let rest_fill = if self.raised {
+            p.surface_2
         } else {
-            Vec::new()
+            p.surface_1
         };
-        let face = self
-            .base
-            .bg(rest_fill)
-            .border(size::HAIRLINE)
-            .border_color(p.border)
-            .rounded(radius::LG)
-            .shadow(rest_shadow.clone())
-            .children(self.children);
-        let Some((id, handler)) = self.action else {
-            return face.into_any_element();
+        let rest_shadow = if self.raised {
+            lighting::stack([lighting::rim(&p), lighting::lift_1(&p)])
+        } else {
+            lighting::rim(&p)
         };
-        let hovered = window.use_keyed_state(id.clone(), cx, |_, _| false);
-        let target = self.lift && *hovered.read(cx);
-        let face = face
-            .id(id.clone())
-            .role(Role::Button)
-            .focusable()
-            .tab_stop(true)
-            .cursor_pointer()
-            .focus_visible(move |s| s.shadow(vec![focus_ring(&p)]))
-            .on_hover(move |value, _, cx| {
-                hovered.update(cx, |state, cx| {
-                    *state = *value;
-                    cx.notify();
-                })
-            })
-            .on_click(move |event, window, cx| handler(event, window, cx));
-        if !self.lift {
-            return face.into_any_element();
-        }
-        // Resting shadow for a flat card is the lifted one at zero alpha.
-        let mut from = elevation::sm(&p);
-        if !self.raised {
-            for shadow in &mut from {
-                shadow.color = transparent(shadow.color);
+        let Some((id, name)) = self.action else {
+            return self
+                .base
+                .bg(rest_fill)
+                .rounded(radius::PANEL)
+                .shadow(rest_shadow)
+                .children(self.children)
+                .into_any_element();
+        };
+        let mut card = Pressable::new(id, Role::Button)
+            .name(name)
+            .on_click_rc(self.on_click)
+            .transition(HOVER)
+            .fill(StateFill::hover(
+                rest_fill,
+                if self.lift { p.surface_3 } else { rest_fill },
+            ));
+        *card.style() = self.base.style().clone();
+        let card = card.rounded(radius::PANEL);
+        let card = if self.lift {
+            // Resting shadow for a flat card is the lifted one at zero alpha.
+            let mut from = lighting::lift_1(&p);
+            if !self.raised {
+                for shadow in &mut from {
+                    shadow.color = transparent(shadow.color);
+                }
             }
-        }
-        let to = elevation::md(&p);
-        let apply = move |el: Stateful<Div>, t: f32| {
-            el.bg(rest_fill.blend(hover_fill.opacity(t)))
-                .shadow(lerp_shadows(&from, &to, t))
+            card.hover_shadow(
+                lighting::stack([lighting::rim(&p), from]),
+                lighting::stack([lighting::rim(&p), lighting::lift_2(&p)]),
+            )
+        } else {
+            card.shadow(rest_shadow)
         };
-        state_spring(face, (id, "lift"), target, HOVER, cx, apply)
+        card.children(self.children).into_any_element()
     }
 }

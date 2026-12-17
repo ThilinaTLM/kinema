@@ -1,7 +1,7 @@
 //! Session identity, telemetry and per-lease context actions.
 use super::*;
 use crate::ui::primitives::{Badge, ListRow};
-use crate::ui::theme::typography::{TextSize, TypeExt};
+use crate::ui::theme::typography::{TextRole, TypeExt};
 
 impl Transfers {
     pub(super) fn session_row(
@@ -40,9 +40,6 @@ impl Transfers {
             .flex()
             .flex_col()
             .gap(s::S4)
-            .pb(s::S8)
-            .border_b_1()
-            .border_color(p.border)
             .child(
                 ListRow::new(("session-row", i), identity)
                     .subtitle(session.file_name.clone())
@@ -62,18 +59,27 @@ impl Transfers {
                             value,
                         )),
                 )
-                .child(div().px(s::S12).text(TextSize::Sm).mono().child(format!(
-                    "{} / {}",
-                    crate::controllers::play_session::format_bytes(progress.downloaded_bytes),
-                    crate::controllers::play_session::format_bytes(progress.total_bytes)
-                )))
+                .child(
+                    div()
+                        .px(s::S12)
+                        .text(TextRole::BodySm)
+                        .tabular()
+                        .text_color(p.ink_2)
+                        .child(format!(
+                            "{} / {}",
+                            crate::controllers::play_session::format_bytes(
+                                progress.downloaded_bytes
+                            ),
+                            crate::controllers::play_session::format_bytes(progress.total_bytes)
+                        )),
+                )
             })
             .when_some(error, |row, error| {
                 row.child(
                     div()
                         .px(s::S12)
-                        .text(TextSize::Sm)
-                        .text_color(p.destructive)
+                        .text(TextRole::BodySm)
+                        .text_color(p.err)
                         .child(error),
                 )
             })

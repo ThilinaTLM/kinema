@@ -12,6 +12,7 @@ pub struct AmbientBackground {
     palette: Option<ArtworkPalette>,
     mode: Mode,
     children: Vec<AnyElement>,
+    corners: Corners<Pixels>,
 }
 impl AmbientBackground {
     pub fn new(palette: Option<ArtworkPalette>, mode: Mode) -> Self {
@@ -19,7 +20,13 @@ impl AmbientBackground {
             palette,
             mode,
             children: Vec::new(),
+            corners: Corners::default(),
         }
+    }
+    /// Round the wash to the window frame (`window_frame::frame_corners`).
+    pub fn corners(mut self, corners: Corners<Pixels>) -> Self {
+        self.corners = corners;
+        self
     }
 }
 impl ParentElement for AmbientBackground {
@@ -29,8 +36,8 @@ impl ParentElement for AmbientBackground {
 }
 fn wash_colors(palette: Option<ArtworkPalette>, mode: Mode) -> [Rgba; 2] {
     let (base, opacity) = match mode {
-        Mode::Dark => (Palette::dark().background, opacity::AMBIENT_DARK),
-        Mode::Light => (Palette::light().background, opacity::AMBIENT_LIGHT),
+        Mode::Dark => (Palette::dark().canvas, opacity::AMBIENT_DARK),
+        Mode::Light => (Palette::light().canvas, opacity::AMBIENT_LIGHT),
     };
     let base: Rgba = base.into();
     let Some(palette) = palette else {
@@ -50,7 +57,7 @@ fn wash_colors(palette: Option<ArtworkPalette>, mode: Mode) -> [Rgba; 2] {
 impl RenderOnce for AmbientBackground {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let [primary, secondary] = wash_colors(self.palette, self.mode);
-        div()
+        super::window_frame::rounded_to_frame(div(), self.corners)
             .size_full()
             .bg(linear_gradient(
                 WASH_ANGLE,

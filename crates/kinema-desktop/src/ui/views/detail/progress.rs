@@ -77,14 +77,6 @@ pub(super) fn visible_resume(
     point.filter(|p| p.resumable() && watched == Some(false))
 }
 
-/// Primary hero label. Movies show the timestamp only; series add `SxEy`.
-pub(super) fn resume_label(episode: Option<(u32, u32)>, point: ResumePoint) -> String {
-    match episode {
-        Some((s, e)) => format!("Resume \u{b7} S{s}E{e} \u{b7} {}", point.timestamp()),
-        None => format!("Resume \u{b7} {}", point.timestamp()),
-    }
-}
-
 /// Shown before Clear: watched is independent and a running player may save again.
 pub(super) const CLEAR_HELP: &str = "Watched status is not changed. If this is playing now, playback continues and can save a new position.";
 
@@ -237,8 +229,8 @@ impl Detail {
         for action in offered_actions(saved, shown) {
             let weak = weak.clone();
             let label = match action {
-                ProgressAction::PlayFromBeginning => "Play from beginning",
-                ProgressAction::Clear => "Clear saved progress",
+                ProgressAction::PlayFromBeginning => labels::PLAY_FROM_BEGINNING,
+                ProgressAction::Clear => labels::CLEAR_PROGRESS,
             };
             items.push(menu_item(label, move |_, cx| {
                 let _ = weak.update(cx, |d, cx| d.run_progress_action(action, episode, cx));
@@ -298,7 +290,7 @@ impl Detail {
                 .child(
                     div().flex_1().min_w_0().child(
                         Alert::new(AlertTone::Info, what).body(CLEAR_HELP).action(
-                            Button::new("progress-clear-confirm", "Clear saved progress")
+                            Button::new("progress-clear-confirm", labels::CLEAR_PROGRESS)
                                 .variant(ButtonVariant::Destructive)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.confirm_clear(target, cx)
@@ -321,26 +313,36 @@ impl Detail {
     /// 2 px elapsed line for an unwatched episode's artwork; nothing otherwise
     /// (unknown duration shows no fabricated percentage).
     pub(super) fn episode_progress_bar(&self, season: u32, number: u32, cx: &App) -> Option<Div> {
-        let p = *theme::palette(cx);
         let fraction = self.episode_view(season, number, cx).visible?.fraction()?;
-        Some(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom_0()
-                .h(s::S2)
-                .bg(p.border)
-                .child(div().h_full().w(relative(fraction)).bg(p.primary)),
-        )
+        Some(lamp_line(fraction, cx))
     }
+}
+
+/// The lamp progress line along the bottom of a still: a 3 px `accent`
+/// bar with its glow over a dark track.
+pub(super) fn lamp_line(fraction: f32, cx: &App) -> Div {
+    let p = *theme::palette(cx);
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .h(theme::layout::controls::PROGRESS_BAR)
+        .bg(p.backdrop)
+        .child(
+            div()
+                .h_full()
+                .w(relative(fraction.clamp(0., 1.)))
+                .bg(p.accent)
+                .shadow(theme::lighting::marker(&p)),
+        )
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        PlaybackIntent, ProgressAction, ResumePoint, intent_for, offered_actions, resume_label,
-        resume_offer, timestamp, visible_resume,
+        PlaybackIntent, ProgressAction, ResumePoint, intent_for, offered_actions, resume_offer,
+        timestamp, visible_resume,
     };
 
     const P: ResumePoint = ResumePoint {
@@ -387,15 +389,6 @@ mod tests {
             ..P
         };
         assert_eq!(visible_resume(Some(zero), Some(false)), None);
-    }
-
-    #[test]
-    fn labels_add_the_episode_only_for_series() {
-        assert_eq!(resume_label(None, P), "Resume \u{b7} 24:18");
-        assert_eq!(
-            resume_label(Some((2, 5)), P),
-            "Resume \u{b7} S2E5 \u{b7} 24:18"
-        );
     }
 
     #[test]
@@ -478,7 +471,14 @@ mod fixture_tests {
         d.read_with(cx, |d, cx| {
             let point = d.visible_progress(None, cx).expect("checkpoint shown");
             assert_eq!(point.timestamp(), "24:18");
-            assert_eq!(super::resume_label(None, point), "Resume \u{b7} 24:18");
+            let label = super::super::labels::primary(&super::super::labels::Primary::Resume {
+                episode: None,
+                at: point.timestamp(),
+            });
+            assert_eq!(
+                (label.label.as_str(), label.name.as_str()),
+                ("Resume", "Resume from 24:18")
+            );
         });
     }
 

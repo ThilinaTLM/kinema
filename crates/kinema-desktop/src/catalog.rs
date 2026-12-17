@@ -218,6 +218,17 @@ impl CatalogService {
         Self::open(&paths.data.join("catalog.sqlite3"))
     }
 
+    /// Design lab only: write synthetic canonical rows into the lab's
+    /// throwaway catalog in one transaction. Personal records are written
+    /// through `library_operation`, like the app does.
+    #[cfg(feature = "ui-probe")]
+    pub(crate) fn lab_seed(&mut self, sql: &str) -> Result<(), CatalogError> {
+        let tx = self.connection.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// The parent directory must exist. Opening errors never reset/delete a DB.
     pub(crate) fn open(path: &Path) -> Result<Self, CatalogError> {
         let endpoint = Url::parse(ENDPOINT).map_err(|_| CatalogError::Network)?;

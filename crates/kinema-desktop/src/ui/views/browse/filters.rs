@@ -99,7 +99,7 @@ impl DiscoverPanel {
                 sort = sort.child(
                     ChoiceChip::new(SharedString::from(format!("local-sort-{label}")), label)
                         .selected(local == value)
-                        .on_click(move |window, cx| apply_local(value, window, cx)),
+                        .on_click(move |_, window, cx| apply_local(value, window, cx)),
                 );
             }
             let panel = FilterPanel::new("Filters")
@@ -125,7 +125,7 @@ impl DiscoverPanel {
             let apply = apply.clone();
             ChoiceChip::new(SharedString::from(id), label)
                 .selected(selected)
-                .on_click(move |window, cx| apply(next.clone(), window, cx))
+                .on_click(move |_, window, cx| apply(next.clone(), window, cx))
         };
 
         let mut sort = FilterSection::new("Sort");
@@ -220,7 +220,7 @@ pub(crate) fn library_panel(
         status = status.child(
             ChoiceChip::new(SharedString::from(format!("library-status-{label}")), label)
                 .selected(filters.status == value)
-                .on_click(move |window, cx| apply(next, window, cx)),
+                .on_click(move |_, window, cx| apply(next, window, cx)),
         );
     }
     let mut sort = FilterSection::new("Sort");
@@ -231,7 +231,7 @@ pub(crate) fn library_panel(
         sort = sort.child(
             ChoiceChip::new(SharedString::from(format!("library-sort-{label}")), label)
                 .selected(filters.sort == value)
-                .on_click(move |window, cx| apply(next, window, cx)),
+                .on_click(move |_, window, cx| apply(next, window, cx)),
         );
     }
     let panel = FilterPanel::new("Filters").section(status).section(sort);

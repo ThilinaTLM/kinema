@@ -12,7 +12,7 @@ use crate::{
     ui::primitives::toast::{LogEntry, ToastHost, tone_mark_for},
     ui::primitives::{Icon, IconName},
     ui::theme::layout::controls::NOTIFICATION_LIST_MAX_HEIGHT,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{self, radius, size, space as s},
 };
 
@@ -51,8 +51,8 @@ fn row(entry: &LogEntry, new: bool, now: Instant, cx: &App) -> AnyElement {
         .gap(s::S12)
         .px(s::S8)
         .py(s::S8)
-        .rounded(radius::MD)
-        .when(new, |el| el.bg(p.accent))
+        .rounded(radius::CONTROL)
+        .when(new, |el| el.bg(p.surface_4))
         .child(tone_mark_for(entry.tone, cx))
         .child(
             div()
@@ -64,30 +64,25 @@ fn row(entry: &LogEntry, new: bool, now: Instant, cx: &App) -> AnyElement {
                 .pt(s::S4)
                 .child(
                     div()
-                        .text(TextSize::Base)
+                        .text(TextRole::Body)
                         .weight(Weight::Semibold)
-                        .text_color(p.foreground)
+                        .text_color(p.ink_1)
                         .child(entry.title.clone()),
                 )
                 .when_some(entry.body.clone(), |el, body| {
-                    el.child(
-                        div()
-                            .text(TextSize::Sm)
-                            .text_color(p.muted_foreground)
-                            .child(body),
-                    )
+                    el.child(div().text(TextRole::BodySm).text_color(p.ink_2).child(body))
                 })
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap(s::S6)
-                        .text(TextSize::Xs)
-                        .text_color(p.subtle_foreground)
+                        .text(TextRole::Caption)
+                        .text_color(p.ink_3)
                         .when(new, |el| {
                             el.child(
                                 div()
-                                    .text_color(p.primary_text)
+                                    .text_color(p.accent_text)
                                     .weight(Weight::Semibold)
                                     .child("New"),
                             )
@@ -115,6 +110,7 @@ pub(crate) fn panel(host: Entity<ToastHost>, cx: &mut App) -> AnyElement {
     let clear = host.downgrade();
     div()
         .w(size::POPOVER_WIDTH)
+        .max_w_full()
         .flex_none()
         .p(s::S4)
         .flex()
@@ -127,7 +123,7 @@ pub(crate) fn panel(host: Entity<ToastHost>, cx: &mut App) -> AnyElement {
                 .justify_between()
                 .child(
                     div()
-                        .text(TextSize::Lg)
+                        .text(TextRole::Title)
                         .weight(Weight::Semibold)
                         .child("Notifications"),
                 )
@@ -149,13 +145,13 @@ pub(crate) fn panel(host: Entity<ToastHost>, cx: &mut App) -> AnyElement {
                     .flex_col()
                     .items_center()
                     .gap(s::S8)
-                    .text_color(p.muted_foreground)
-                    .child(Icon::new(IconName::Bell).color(p.subtle_foreground))
-                    .child(div().text(TextSize::Base).child("No notifications"))
+                    .text_color(p.ink_2)
+                    .child(Icon::new(IconName::Bell).color(p.ink_3))
+                    .child(div().text(TextRole::Body).child("No notifications"))
                     .child(
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.subtle_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_3)
                             .child("Messages stay here after they close, until you quit."),
                     ),
             )

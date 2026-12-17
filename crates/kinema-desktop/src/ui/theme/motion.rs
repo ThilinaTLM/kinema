@@ -3,60 +3,94 @@
 
 use gpui::{Pixels, px};
 
-/// The three animation durations.
-pub mod duration {
-    use std::time::Duration;
-
-    /// Hover/pressed fills, toggles.
-    pub const FAST: Duration = Duration::from_millis(90);
-    /// Default: popups, disclosure, hover lift, column slide.
-    pub const NORMAL: Duration = Duration::from_millis(180);
-    /// Large surfaces: sheet, crossfade, flight, card overlay entry.
-    pub const SLOW: Duration = Duration::from_millis(280);
+/// A spring token: how fast (`response`, the period of the undamped
+/// oscillation) and how bouncy (`damping_ratio`, 1 = no overshoot). The
+/// runtime turns it into a GPUI spring with `k = (2π/response)²` and
+/// `c = 4πζ/response` (unit mass), so a retarget keeps its velocity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spring {
+    pub response: std::time::Duration,
+    pub damping_ratio: f32,
 }
 
-/// Easing curves. `Out` is the standard decelerating curve and never
-/// overshoots; `InOut` is the emphasized one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ease {
-    Linear,
-    Out,
-    InOut,
-}
+impl Spring {
+    /// Fills and press feedback; exits (settles in about 80 ms).
+    pub const SNAP: Spring = Spring::new(70, 1.0);
+    /// Popovers, menus, tooltips, hover light.
+    pub const QUICK: Spring = Spring::new(120, 0.9);
+    /// Sheets, columns, pages, crossfades, wheel glides.
+    pub const SMOOTH: Spring = Spring::new(220, 1.0);
+    /// Segmented thumb and switch knob: a light bounce.
+    pub const LIVELY: Spring = Spring::new(180, 0.75);
 
-impl Ease {
-    /// Eased progress for linear progress `t`; input is clamped to `0..=1`.
-    pub fn apply(self, t: f32) -> f32 {
-        let t = t.clamp(0.0, 1.0);
-        match self {
-            Ease::Linear => t,
-            Ease::Out => 1.0 - (1.0 - t).powi(3),
-            Ease::InOut => {
-                if t < 0.5 {
-                    4.0 * t * t * t
-                } else {
-                    1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
-                }
-            }
+    pub const ALL: [(&'static str, Spring); 4] = [
+        ("snap", Self::SNAP),
+        ("quick", Self::QUICK),
+        ("smooth", Self::SMOOTH),
+        ("lively", Self::LIVELY),
+    ];
+
+    const fn new(response_ms: u64, damping_ratio: f32) -> Self {
+        Self {
+            response: std::time::Duration::from_millis(response_ms),
+            damping_ratio,
         }
     }
+
+    /// `k = (2π / response)²`.
+    pub fn stiffness(self) -> f32 {
+        (std::f32::consts::TAU / self.response.as_secs_f32()).powi(2)
+    }
+
+    /// `c = 4πζ / response` (critical damping is `2√k` at unit mass).
+    pub fn damping(self) -> f32 {
+        2.0 * std::f32::consts::TAU * self.damping_ratio / self.response.as_secs_f32()
+    }
+}
+
+/// Settling tolerances: a spring stops once it is this close to its target
+/// (and its velocity is below the tolerance times its natural frequency).
+pub mod tolerance {
+    /// Opacity, color and other 0..1 effect progress.
+    pub const EFFECT: f32 = 0.004;
+    /// Positions in pixels.
+    pub const SPATIAL_PX: f32 = 0.25;
+}
+
+/// Where an entry starts: visible from its first frame.
+pub mod entry {
+    /// Effect progress of an entry's first frame (opacity 0.3).
+    pub const FROM: f32 = 0.3;
+    /// Scale a checkbox's check pops in from (`scale(.6)` to 1).
+    pub const CHECK_SCALE_FROM: f32 = 0.6;
+}
+
+/// Reduced motion keeps short crossfades and drops movement and loops.
+pub mod reduced {
+    use std::time::Duration;
+
+    /// Longest crossfade reduced motion keeps.
+    pub const MAX_FADE: Duration = Duration::from_millis(100);
 }
 
 /// Start delays.
 pub mod delay {
     use std::time::Duration;
 
-    /// Extra start delay per successive row.
-    pub const STAGGER: Duration = Duration::from_millis(30);
-    /// Hover intent: overlays start this long after the lift.
-    pub const INTENT: Duration = Duration::from_millis(60);
+    /// Extra start delay per staggered group (at most two groups).
+    pub const STAGGER: Duration = Duration::from_millis(20);
+    /// Most groups a stagger may have; later rows join the last group.
+    pub const STAGGER_GROUPS: usize = 2;
 }
 
-/// Travel distances for rise/slide/lift effects.
+/// Travel distances for rise and slide effects (at effect progress 0; an
+/// entry starting at `entry::FROM` travels 70 % of it).
 pub mod distance {
     use super::{Pixels, px};
 
     pub const SM: Pixels = px(4.0);
+    /// Popup entries: starts about 4 px low.
+    pub const ENTRY: Pixels = px(6.0);
     pub const MD: Pixels = px(8.0);
     pub const LG: Pixels = px(12.0);
 }
@@ -77,6 +111,8 @@ pub mod timing {
     pub const SCROLLBAR_IDLE: Duration = Duration::from_millis(600);
     /// Pause after which menu type-ahead starts a new prefix.
     pub const TYPEAHEAD_RESET: Duration = Duration::from_millis(700);
+    /// A player cache stall shorter than this shows no spinner.
+    pub const BUFFERING_SPINNER_DELAY: Duration = Duration::from_millis(300);
     /// Wait before a loading placeholder (skeleton) appears.
     pub const SKELETON_DELAY: Duration = Duration::from_millis(150);
     /// Period of looping skeleton/thumb pulses.
@@ -118,8 +154,21 @@ pub mod timing {
     pub const STATE_REDRAW_DEFER: Duration = Duration::from_millis(100);
     /// Period of the player metrics report.
     pub const METRICS_REPORT: Duration = Duration::from_secs(5);
-    /// Period of one indeterminate spinner/progress sweep.
-    pub const SPIN_PERIOD: Duration = Duration::from_millis(1000);
+    /// Period of one spinner turn.
+    pub const SPIN_PERIOD: Duration = Duration::from_millis(900);
+    /// Period of one comet sweep across an indeterminate progress bar.
+    pub const COMET_PERIOD: Duration = Duration::from_millis(1250);
+    /// Period of one loading-sheen pass across a placeholder.
+    pub const SHEEN_PERIOD: Duration = Duration::from_millis(1600);
+}
+
+/// Frame-rate caps of slow, ambient motion: a slow loop or countdown
+/// re-renders its view at most this often, instead of at the display rate.
+pub mod rate {
+    /// The loading sheen.
+    pub const SHEEN_FPS: f32 = 30.;
+    /// A toast's timer line.
+    pub const TIMER_FPS: f32 = 20.;
 }
 
 #[cfg(test)]
@@ -127,23 +176,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn durations_are_ordered() {
-        assert!(duration::FAST < duration::NORMAL && duration::NORMAL < duration::SLOW);
-    }
-
-    #[test]
-    fn easings_are_bounded_and_hit_the_ends() {
-        for ease in [Ease::Linear, Ease::Out, Ease::InOut] {
-            assert_eq!(ease.apply(0.0), 0.0);
-            assert!((ease.apply(1.0) - 1.0).abs() < 1e-6);
-            assert_eq!(ease.apply(-1.0), 0.0);
-            assert_eq!(ease.apply(2.0), 1.0);
-            let mut previous = 0.0;
-            for step in 0..=100 {
-                let value = ease.apply(step as f32 / 100.0);
-                assert!((previous..=1.0).contains(&value), "{ease:?} at {step}");
-                previous = value;
-            }
+    fn springs_follow_the_response_formula() {
+        for (name, spring) in Spring::ALL {
+            let response = spring.response.as_secs_f32();
+            let omega = std::f32::consts::TAU / response;
+            assert!((spring.stiffness() - omega * omega).abs() < 1e-2, "{name}");
+            // c / (2√k) is the damping ratio at unit mass.
+            let zeta = spring.damping() / (2.0 * spring.stiffness().sqrt());
+            assert!((zeta - spring.damping_ratio).abs() < 1e-4, "{name}");
         }
+        assert_eq!(Spring::SNAP.response.as_millis(), 70);
+        assert_eq!(Spring::QUICK.response.as_millis(), 120);
+        assert_eq!(Spring::SMOOTH.response.as_millis(), 220);
+        assert_eq!(Spring::LIVELY.response.as_millis(), 180);
+        assert_eq!(Spring::LIVELY.damping_ratio, 0.75);
     }
 }

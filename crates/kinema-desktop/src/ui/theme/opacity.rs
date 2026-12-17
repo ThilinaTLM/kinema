@@ -1,15 +1,11 @@
-//! Named alpha / mix levels (0..=1). Gathered from the `.opacity(n)` literals and
-//! module-local alpha constants that used to live in `ui/`; values are unchanged.
+//! Named alpha / mix levels (0..=1). Color roles with a fixed alpha (washes,
+//! rims, scrims) live in `Palette`; these are the levels components apply.
 
 // --- State mixes (see `Palette::hover` & co) -----------------------------------
-/// Neutral fill mixed toward `foreground` on hover.
-pub const HOVER_MIX: f32 = 0.05;
-/// Neutral fill mixed toward `foreground` while pressed.
-pub const PRESSED_MIX: f32 = 0.10;
-/// `primary` mixed toward `foreground` on hover.
-pub const PRIMARY_HOVER_MIX: f32 = 0.15;
-/// `primary` mixed toward black while pressed.
-pub const PRIMARY_PRESSED_MIX: f32 = 0.20;
+/// Neutral fill mixed toward `ink_1` on hover: one tone step.
+pub const HOVER_MIX: f32 = 0.045;
+/// Neutral fill mixed toward `ink_1` while pressed: two tone steps.
+pub const PRESSED_MIX: f32 = 0.09;
 
 // --- Surfaces -------------------------------------------------------------------
 /// Header glass fill: legible over bright art yet floating (was `GLASS_ALPHA`).
@@ -20,12 +16,12 @@ pub const OVERLAY_HOVER: f32 = 0.95;
 pub const CARD_TRANSLUCENT: f32 = 0.86;
 /// Soft list-row selected hover blend of `accent` (`list_row.rs` 0.5).
 pub const SELECTED_HOVER: f32 = 0.5;
-/// Status badge / alert wash over a surface (`badge.rs`, `alert.rs` 0.10).
-pub const BADGE_WASH: f32 = 0.10;
+/// Status washes (`Palette::ok_wash` & co): badges, alerts, toast icons.
+pub const STATUS_WASH: f32 = 0.10;
+/// The back layer of a duotone icon.
+pub const DUOTONE: f32 = 0.20;
 
 // --- Edges ----------------------------------------------------------------------
-/// Alert edge ink (`alert.rs` 0.28).
-pub const ALERT_EDGE: f32 = 0.28;
 /// Selected ("on") button edge of `primary` (`button.rs` 0.35).
 pub const SELECTED_EDGE: f32 = 0.35;
 /// Highlighted card edge of `primary` (`media_card.rs` ACCENT_EDGE_ALPHA).
@@ -38,6 +34,10 @@ pub const SELECTION_HOVER_GAIN: f32 = 1.4;
 pub const DESTRUCTIVE_EDGE: f32 = 0.4;
 /// Player slider track in `input` ink (`player_window.rs` 0.5).
 pub const TRACK: f32 = 0.5;
+/// The scrub rail (white), the buffered range over it, and the knob's halo.
+pub const SCRUB_RAIL: f32 = 0.18;
+pub const SCRUB_BUFFERED: f32 = 0.22;
+pub const SCRUB_HALO: f32 = 0.18;
 
 // --- Ink ------------------------------------------------------------------------
 /// Secondary ink on active segmented counts (`segmented.rs` 0.75).
@@ -50,8 +50,31 @@ pub const INK_FAINT: f32 = 0.45;
 pub const INK_REFRESH: f32 = 0.8;
 /// Disabled over-art button (`overlay.rs` 0.6).
 pub const DISABLED_OVER_ART: f32 = 0.6;
-/// Scrollbar thumb at idle (`scroll_area.rs` IDLE_ALPHA).
-pub const SCROLLBAR_IDLE: f32 = 0.35;
+
+// --- Lamp controls ----------------------------------------------------------------
+/// A disabled primary: `accent` over `canvas` at this level, dimmed but
+/// still recognisably the lamp.
+pub const DISABLED_LAMP: f32 = 0.35;
+/// Ink of a disabled primary: `accent` over `accent_ink` at this level.
+pub const DISABLED_LAMP_INK: f32 = 0.07;
+/// A spinner's track ring, in the spinner's ink.
+pub const SPINNER_TRACK: f32 = 0.18;
+/// A toast's timer line (`accent`).
+pub const TIMER_LINE: f32 = 0.7;
+/// The scrollbar thumb's ink (`ink_1`): thin and quiet, brighter on hover.
+pub const SCROLLBAR_INK: f32 = 0.28;
+pub const SCROLLBAR_INK_HOVER: f32 = 0.45;
+/// Peak of the loading sheen band (white), and the soft top light of a
+/// tinted poster placeholder.
+pub const SHEEN: f32 = 0.07;
+/// A menu separator: a faint ink line, inset.
+pub const MENU_SEPARATOR: f32 = 0.06;
+/// The play disc's soft white glow on hover.
+pub const DISC_GLOW: f32 = 0.22;
+/// Glass controls over artwork: white at rest and hovered.
+pub const GLASS_ON_ART: f32 = 0.10;
+pub const GLASS_ON_ART_HOVER: f32 = 0.16;
+pub const PLACEHOLDER_LIGHT: f32 = 0.06;
 
 // --- Imagery --------------------------------------------------------------------
 /// Darkening of a substitute image (`thumb.rs` FALLBACK_DIM).
@@ -73,11 +96,13 @@ pub const SKELETON_PULSE_SPAN: f32 = 0.5;
 pub const POSTER_SCRIM_PEAK: f32 = 0.92;
 /// Player bottom text scrim (`player_window.rs` 0.7).
 pub const PLAYER_SCRIM: f32 = 0.7;
-/// Peak opacity of the main-window header scrim (`main_window.rs` SCRIM_ALPHA).
-pub const HEADER_SCRIM: f32 = 0.92;
-/// Hero veil and side scrim defaults (`media_hero.rs`).
-pub const HERO_VEIL: f32 = 0.5;
-pub const HERO_SIDE_SCRIM: f32 = 0.55;
+/// Hero veil and side scrim defaults (`media_hero.rs`): an even veil over
+/// the backdrop, then the reading scrim from the start edge (its peak, and
+/// what it leaves over the far side), and a light shade at the end edge.
+pub const HERO_VEIL: f32 = 0.15;
+pub const HERO_SIDE_SCRIM: f32 = 0.95;
+pub const HERO_SIDE_SCRIM_FLOOR: f32 = 0.25;
+pub const HERO_END_SCRIM: f32 = 0.35;
 /// Ambient artwork wash peak, dark/light (`ambient_background.rs`).
 pub const AMBIENT_DARK: f32 = 0.14;
 pub const AMBIENT_LIGHT: f32 = 0.07;
@@ -101,14 +126,12 @@ mod tests {
         for v in [
             HOVER_MIX,
             PRESSED_MIX,
-            PRIMARY_HOVER_MIX,
-            PRIMARY_PRESSED_MIX,
             GLASS,
             OVERLAY_HOVER,
             CARD_TRANSLUCENT,
             SELECTED_HOVER,
-            BADGE_WASH,
-            ALERT_EDGE,
+            STATUS_WASH,
+            DUOTONE,
             SELECTED_EDGE,
             SELECTED_EDGE_STRONG,
             DESTRUCTIVE_EDGE,
@@ -118,7 +141,6 @@ mod tests {
             INK_FAINT,
             INK_REFRESH,
             DISABLED_OVER_ART,
-            SCROLLBAR_IDLE,
             DIM_FALLBACK,
             DIM_LOADING,
             DIM_MUTED,
@@ -128,7 +150,6 @@ mod tests {
             SKELETON_PULSE_MIN,
             POSTER_SCRIM_PEAK,
             PLAYER_SCRIM,
-            HEADER_SCRIM,
             HERO_VEIL,
             HERO_SIDE_SCRIM,
             AMBIENT_DARK,
@@ -141,7 +162,7 @@ mod tests {
             assert!((0.0..=1.0).contains(&v));
         }
         const {
-            assert!(HOVER_MIX < PRESSED_MIX && PRIMARY_HOVER_MIX < PRIMARY_PRESSED_MIX);
+            assert!(HOVER_MIX < PRESSED_MIX);
             assert!(SKELETON_PULSE_MIN + SKELETON_PULSE_SPAN <= 1.0);
         }
     }

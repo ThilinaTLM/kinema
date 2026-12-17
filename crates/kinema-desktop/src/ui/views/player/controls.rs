@@ -107,6 +107,13 @@ pub fn displayed_position(scrub: Option<Scrub>, position: f64, duration: f64, no
     }
 }
 
+/// The buffering spinner shows once a cache stall has lasted the delay.
+pub fn buffering_spinner_shown(since: Option<Instant>, now: Instant) -> bool {
+    since.is_some_and(|since| {
+        now.saturating_duration_since(since) >= timing::BUFFERING_SPINNER_DELAY
+    })
+}
+
 /// A pending seek is finished once it times out or the backend arrives.
 pub fn scrub_settled(scrub: Option<Scrub>, position: f64, now: Instant) -> bool {
     match scrub {
@@ -403,6 +410,21 @@ mod tests {
             10.
         );
     }
+    #[test]
+    fn buffering_spinner_waits_for_a_real_stall() {
+        let start = Instant::now();
+        assert!(!buffering_spinner_shown(None, start));
+        assert!(!buffering_spinner_shown(Some(start), start));
+        assert!(!buffering_spinner_shown(
+            Some(start),
+            start + timing::BUFFERING_SPINNER_DELAY / 2
+        ));
+        assert!(buffering_spinner_shown(
+            Some(start),
+            start + timing::BUFFERING_SPINNER_DELAY
+        ));
+    }
+
     #[test]
     fn chapter_lookup_and_ticks() {
         let c = chapters();

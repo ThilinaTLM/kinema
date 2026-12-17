@@ -1,11 +1,16 @@
 //! Top bar and dock chrome.
 use super::*;
+use crate::ui::blocks::window_frame::{self, WindowControls};
+use crate::ui::primitives::button::ButtonSize;
+use crate::ui::primitives::overlay::{Anchored, Placement};
 
 impl PlayerWindow {
     /// Measure with the bundled typography, not a character-count breakpoint.
     /// Remove the optional episode name before applying normal end truncation.
-    pub(super) fn chrome_title(&self, window: &Window) -> String {
-        let text_width = |text: &str, size: TextSize, weight: Weight| {
+    /// The budget is the frame's panel (not the window surface, which also
+    /// holds the client frame's shadow) minus the title row's insets and controls.
+    pub(super) fn chrome_title(&self, window: &Window, cx: &App) -> String {
+        let text_width = |text: &str, size: TextRole, weight: Weight| {
             let mut font = font(typography::UI_FAMILY);
             font.weight = weight.value();
             let run = TextRun {
@@ -21,10 +26,22 @@ impl PlayerWindow {
                 .shape_line(text.to_owned().into(), size.size(), &[run], None)
                 .width
         };
-        let available = window.viewport_size().width - DOCK_SIDE_INSET * 2. - s::S12 - s::S32;
+        let kind = window_frame::frame_kind(window, cx);
+        // Mirrors the title row: leading and trailing padding, the gap and
+        // either the frame's window controls or the player's own close button.
+        let trailing = if kind.draws_controls() {
+            window_frame::controls_width(window, cx)
+        } else {
+            s::S32
+        };
+        let available = window_frame::content_size(window, cx).width
+            - (DOCK_SIDE_INSET + kind.leading_inset(window))
+            - (DOCK_SIDE_INSET - s::S8)
+            - s::S12
+            - trailing;
         title_for_width(
             &self.title,
-            text_width(&self.title.full, TextSize::Base, Weight::Semibold),
+            text_width(&self.title.full, TextRole::Body, Weight::Semibold),
             available,
         )
         .to_owned()
@@ -53,17 +70,18 @@ impl PlayerWindow {
             .tracks
             .iter()
             .any(|t| t.kind == TrackKind::Subtitle && t.selected);
-        // Definite geometry: bottom-right of the menu sits just above the dock,
+        // Definite geometry: the menu opens above the dock's top-right corner,
         // aligned with its right edge (no measured-bounds round trip).
-        let viewport = window.viewport_size();
+        let frame = window_frame::content_bounds(window, cx);
+        let frame_kind = window_frame::frame_kind(window, cx);
         let dock_extent = if self.dock_height > Pixels::default() {
             self.dock_height
         } else {
             DOCK_ESTIMATE
         };
         let menu_anchor = point(
-            viewport.width - DOCK_SIDE_INSET,
-            viewport.height - DOCK_BOTTOM_INSET - dock_extent - s::S8,
+            frame.right() - DOCK_SIDE_INSET,
+            frame.bottom() - DOCK_BOTTOM_INSET - dock_extent,
         );
         let dock_entity = cx.entity();
         // (compact item, full wording for the tooltip)
@@ -170,6 +188,7 @@ impl PlayerWindow {
             .chain(transfer_items(&self.state, &self.transfer))
             .chain(requested.map(StatusItem::text))
             .collect();
+        let icon_sm = metrics(cx).icon_sm;
         let status = div()
             .id("player-status")
             .flex_1()
@@ -180,15 +199,11 @@ impl PlayerWindow {
             .items_center()
             .gap(s::S12)
             .px(s::S8)
-            .text(TextSize::Sm)
+            .text(TextRole::BodySm)
             .font_features(FontFeatures(vec![("tnum".into(), 1)].into()))
-            .text_color(p.muted_foreground)
+            .text_color(p.ink_2)
             .children(status_items.into_iter().map(|item| {
-                let color = if item.warn {
-                    p.warning
-                } else {
-                    p.muted_foreground
-                };
+                let color = if item.warn { p.warn } else { p.ink_2 };
                 div()
                     .flex_none()
                     .flex()
@@ -196,7 +211,7 @@ impl PlayerWindow {
                     .gap(s::S4)
                     .text_color(color)
                     .when_some(item.icon, |el, icon| {
-                        el.child(Icon::new(icon).size(size::ICON_SM).color(color))
+                        el.child(Icon::new(icon).size(icon_sm).color(color))
                     })
                     .child(item.text)
             }))
@@ -301,12 +316,17 @@ impl PlayerWindow {
                     .flex()
                     .items_center()
                     .gap(s::S12)
-                    .pl(DOCK_SIDE_INSET)
+                    .pl(DOCK_SIDE_INSET + frame_kind.leading_inset(window))
                     .pr(DOCK_SIDE_INSET - s::S8)
                     .pt(s::S12)
                     .pb(s::S4)
                     .occlude()
                     .bg(p.scrim)
+                    // The title row is the window's title bar with client
+                    // decorations: drag layer behind, our controls at the end.
+                    .when(frame_kind.header_is_titlebar(), |el| {
+                        el.child(window_frame::DragRegion::new("player-drag"))
+                    })
                     .child(
                         div()
                             .absolute()
@@ -324,15 +344,20 @@ impl PlayerWindow {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text(TextSize::Base)
+                            .text(TextRole::Body)
                             .weight(Weight::Semibold)
                             .truncate()
-                            .child(self.chrome_title(window)),
+                            .child(self.chrome_title(window, cx)),
                     )
-                    .child(
-                        self.control(CLOSE, "player-close", IconName::Close, "Close player")
-                            .on_click(|_, window, _| window.remove_window()),
-                    ),
+                    .when(!frame_kind.draws_controls(), |el| {
+                        el.child(
+                            self.control(CLOSE, "player-close", IconName::Close, "Close player")
+                                .on_click(|_, window, _| window.remove_window()),
+                        )
+                    })
+                    .when(frame_kind.draws_controls(), |el| {
+                        el.child(WindowControls::new())
+                    }),
             )
             .child(
                 // Edge-attached, full-bleed scrim fading up into the video; the
@@ -375,9 +400,10 @@ impl PlayerWindow {
                                     .flex()
                                     .items_center()
                                     .gap(s::S12)
-                                    .text(TextSize::Sm)
-                                    .mono()
-                                    .text_color(p.muted_foreground)
+                                    .text(TextRole::BodySm)
+                                    .weight(Weight::Medium)
+                                    .tabular()
+                                    .text_color(p.ink_2)
                                     .child(div().w(s::S48 + s::S16).child(format_clock(shown)))
                                     .child(
                                         div()
@@ -385,9 +411,9 @@ impl PlayerWindow {
                                             .min_w_0()
                                             .truncate()
                                             .text_center()
-                                            .text(TextSize::Base)
+                                            .text(TextRole::Body)
                                             .weight(Weight::Semibold)
-                                            .text_color(p.foreground)
+                                            .text_color(p.ink_1)
                                             .children(chapter),
                                     )
                                     .child(div().w(s::S48 + s::S16).text_right().child(
@@ -402,7 +428,7 @@ impl PlayerWindow {
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap(s::S8)
+                                    .gap(s::S4)
                                     .child(
                                         self.control(
                                             PLAY,
@@ -414,6 +440,8 @@ impl PlayerWindow {
                                             },
                                             shortcuts::tooltip(Sid::TogglePlayback),
                                         )
+                                        .variant(ButtonVariant::Disc)
+                                        .size(ButtonSize::Lg)
                                         .on_click(
                                             cx.listener(|view, _, _, cx| view.toggle_playback(cx)),
                                         ),
@@ -461,14 +489,11 @@ impl PlayerWindow {
             .child(self.volume_panel(window, cx))
             .when_some(self.menu.as_ref(), |el, open| {
                 el.child(
-                    deferred(
-                        anchored()
-                            .anchor(Anchor::BottomRight)
-                            .position(menu_anchor)
-                            .snap_to_window_with_margin(s::S8)
-                            .child(open.menu.clone()),
-                    )
-                    .priority(10),
+                    Anchored::point("player-menu", menu_anchor)
+                        .placement(Placement::TOP_END)
+                        .offset(s::S8)
+                        .presentation(open.menu.read(cx).presentation())
+                        .child(open.menu.clone()),
                 )
             })
             .into_any_element()

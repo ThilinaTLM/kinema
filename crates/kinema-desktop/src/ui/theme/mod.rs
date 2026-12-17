@@ -1,4 +1,4 @@
-//! Desktop v3 design tokens (see `docs/architecture/design-system.md`).
+//! Lamp design tokens (see `docs/architecture/design-system.md`).
 //!
 //! This is the only source of color, type and geometry for `ui` primitives, blocks
 //! and views. Views must not use raw color or size literals. Pure values and
@@ -7,8 +7,10 @@
 use gpui::{App, Global};
 
 pub mod color;
-pub mod elevation;
+pub mod icon;
 pub mod layout;
+pub mod lighting;
+pub mod metrics;
 pub mod motion;
 pub mod opacity;
 pub mod radius;
@@ -17,6 +19,8 @@ pub mod space;
 pub mod typography;
 
 pub use color::{Palette, transparent};
+pub use icon::{IconSize, IconWeight};
+pub use metrics::{ControlSize, Density, Metrics};
 
 /// Effective color scheme. Dark is the product default.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,6 +69,29 @@ pub fn theme(cx: &App) -> &Theme {
 pub fn palette(cx: &App) -> &Palette {
     &cx.global::<Theme>().palette
 }
+
+/// The active density's metrics; [`Metrics::pointer`] until [`set_density`]
+/// picks another.
+pub fn metrics(cx: &App) -> Metrics {
+    cx.try_global::<ActiveMetrics>()
+        .map(|active| active.0)
+        .unwrap_or_default()
+}
+
+pub fn density(cx: &App) -> Density {
+    metrics(cx).density
+}
+
+/// Switch every window to `density`'s metrics.
+pub fn set_density(density: Density, cx: &mut App) {
+    cx.set_global(ActiveMetrics(Metrics::for_density(density)));
+    cx.refresh_windows();
+}
+
+/// Kept beside [`Theme`] so mode and motion changes leave density alone.
+#[derive(Clone, Copy, Default)]
+struct ActiveMetrics(Metrics);
+impl Global for ActiveMetrics {}
 
 pub fn set_mode(mode: Mode, cx: &mut App) {
     let reduce = cx
@@ -236,8 +263,8 @@ mod tests {
     fn theme_new_selects_the_palette_for_the_mode() {
         let dark = Theme::new(Mode::Dark, false);
         let light = Theme::new(Mode::Light, true);
-        assert_eq!(dark.palette.background, Palette::dark().background);
-        assert_eq!(light.palette.background, Palette::light().background);
+        assert_eq!(dark.palette.canvas, Palette::dark().canvas);
+        assert_eq!(light.palette.canvas, Palette::light().canvas);
         assert!(light.reduce_motion && !dark.reduce_motion);
     }
 
@@ -272,6 +299,18 @@ mod motion_tests {
             assert!(theme(cx).reduce_motion);
             apply_preferences(ThemeChoice::Light, MotionChoice::System, cx);
             assert!(!theme(cx).reduce_motion);
+        });
+    }
+
+    #[gpui::test]
+    fn density_defaults_to_pointer_and_survives_mode_changes(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            assert_eq!(metrics(cx), Metrics::pointer());
+            set_density(Density::Tv, cx);
+            set_mode(Mode::Light, cx);
+            set_reduce_motion(true, cx);
+            assert_eq!(density(cx), Density::Tv);
+            assert_eq!(metrics(cx), Metrics::tv());
         });
     }
 

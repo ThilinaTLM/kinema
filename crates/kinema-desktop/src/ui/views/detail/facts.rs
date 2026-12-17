@@ -3,7 +3,7 @@
 //! The view model below is filled from the fields the providers expose today;
 //! richer title facts plug into `facts_view` without changing the layout.
 use super::*;
-use crate::ui::theme::typography::{TextSize, TypeExt, Weight};
+use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 use kinema_core::catalog::TitleFacts;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -237,9 +237,9 @@ impl Detail {
         let p = self.tinted_palette(cx);
         let caption = |text: SharedString| {
             div()
-                .text(TextSize::Xs)
+                .text(TextRole::Caption)
                 .weight(Weight::Medium)
-                .text_color(p.subtle_foreground)
+                .text_color(p.ink_3)
                 .child(text)
         };
         let ratings = view.ratings.iter().enumerate().map(|(i, tile)| {
@@ -256,18 +256,22 @@ impl Detail {
                         .flex()
                         .items_center()
                         .gap(s::S4)
-                        .child(Icon::new(IconName::StarFilled).color(p.primary_text))
+                        .child(
+                            Icon::new(IconName::Star)
+                                .style(crate::ui::primitives::IconStyle::Fill)
+                                .color(p.rating),
+                        )
                         .child(
                             div()
-                                .text(TextSize::Lg)
+                                .text(TextRole::Title)
                                 .weight(Weight::Bold)
-                                .text_color(p.foreground)
+                                .text_color(p.ink_1)
                                 .child(tile.value.clone()),
                         )
                         .child(
                             div()
-                                .text(TextSize::Sm)
-                                .text_color(p.subtle_foreground)
+                                .text(TextRole::BodySm)
+                                .text_color(p.ink_3)
                                 .child("/10"),
                         ),
                 )
@@ -281,28 +285,15 @@ impl Detail {
                 .child(caption((*label).into()))
                 .child(
                     div()
-                        .text(TextSize::Sm)
+                        .text(TextRole::BodySm)
                         .weight(Weight::Medium)
-                        .text_color(p.foreground)
+                        .text_color(p.ink_1)
                         .child(value.clone()),
                 )
                 .into_any_element()
         });
-        let divider = || {
-            div()
-                .flex_none()
-                .w(size::HAIRLINE)
-                .h(s::S24)
-                .bg(p.border)
-                .into_any_element()
-        };
-        let mut items: Vec<AnyElement> = Vec::new();
-        for (i, item) in ratings.chain(facts).enumerate() {
-            if i > 0 {
-                items.push(divider());
-            }
-            items.push(item);
-        }
+        // No dividers: the facts separate by space alone.
+        let items: Vec<AnyElement> = ratings.chain(facts).collect();
         Some(
             div()
                 .id("detail-key-facts")
@@ -311,7 +302,7 @@ impl Detail {
                 .flex()
                 .flex_wrap()
                 .items_center()
-                .gap_x(s::S16)
+                .gap_x(s::S24)
                 .gap_y(s::S8)
                 .py(s::S4)
                 .children(items),
@@ -330,15 +321,14 @@ impl Detail {
             .gap(s::S4)
             .child(
                 div()
-                    .text(TextSize::Xs)
-                    .weight(Weight::Semibold)
-                    .text_color(p.subtle_foreground)
-                    .child(label.to_uppercase()),
+                    .text(TextRole::Overline)
+                    .text_color(p.ink_3)
+                    .child(crate::ui::theme::typography::caps(label)),
             )
             .child(
                 div()
-                    .text(TextSize::Base)
-                    .text_color(p.foreground)
+                    .text(TextRole::Body)
+                    .text_color(p.ink_1)
                     .child(value.to_owned()),
             )
     }
@@ -350,17 +340,15 @@ impl Detail {
             .w(tile)
             .h(tile * CAST_PHOTO_ASPECT)
             .relative()
-            .overflow_hidden()
-            .rounded(radius::LG)
-            .bg(p.muted)
-            .border(size::HAIRLINE)
-            .border_color(p.poster_edge)
+            .rounded(radius::POSTER)
+            .bg(p.surface_2)
+            .shadow(theme::lighting::lift_1(&p))
             .flex()
             .items_center()
             .justify_center()
-            .text(TextSize::Xl)
+            .text(TextRole::Headline)
             .weight(Weight::Semibold)
-            .text_color(p.subtle_foreground)
+            .text_color(p.ink_3)
             .child(initials(&member.name));
         if let Some(image) = self.image(
             member.profile_url.as_deref(),
@@ -373,9 +361,17 @@ impl Detail {
                     .absolute()
                     .inset_0()
                     .size_full()
+                    .rounded(radius::POSTER)
                     .object_fit(ObjectFit::Cover),
             );
         }
+        let photo = photo.child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(radius::POSTER)
+                .shadow(theme::lighting::inner_edge(p.poster_edge)),
+        );
         div()
             .w(tile)
             .flex_none()
@@ -386,17 +382,16 @@ impl Detail {
             .child(
                 div()
                     .pt(s::S4)
-                    .text(TextSize::Sm)
-                    .weight(Weight::Medium)
+                    .text(TextRole::Label)
                     .weight(Weight::Semibold)
-                    .text_color(p.foreground)
+                    .text_color(p.ink_1)
                     .truncate()
                     .child(member.name.clone()),
             )
             .children(member.role.clone().map(|role| {
                 div()
-                    .text(TextSize::Sm)
-                    .text_color(p.subtle_foreground)
+                    .text(TextRole::Caption)
+                    .text_color(p.ink_3)
                     .truncate()
                     .child(role)
             }))
@@ -409,7 +404,11 @@ impl Detail {
         width: Pixels,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let fit = fit_grid(width, geometry::CAST_MIN, geometry::CAST_MAX, s::S12);
+        let grid = ResponsiveGrid::new(
+            width,
+            GridSpec::new(geometry::CAST_MIN, geometry::CAST_MAX, s::S12),
+        );
+        let fit = grid.fit();
         let total = cast.len();
         let visible = layout::cast_visible(total, fit.cols, self.cast_expanded);
         let toggle = layout::cast_has_toggle(total, fit.cols);
@@ -417,7 +416,7 @@ impl Detail {
         let cards: Vec<Div> = cast
             .iter()
             .take(visible)
-            .map(|member| self.cast_card(member, fit.tile, cx))
+            .map(|member| self.cast_card(member, fit.item, cx))
             .collect();
         div()
             .id("detail-cast")
@@ -426,16 +425,7 @@ impl Detail {
             .flex_col()
             .gap(s::S12)
             .child(Section::new("Cast").count(total))
-            .child(
-                div()
-                    .id("detail-cast-grid")
-                    .w_full()
-                    .flex()
-                    .flex_wrap()
-                    .gap_x(s::S12)
-                    .gap_y(s::S16)
-                    .children(cards),
-            )
+            .child(grid.row_gap(s::S16).id("detail-cast-grid").children(cards))
             .when(toggle, |el| {
                 el.child(
                     div().w_full().flex().justify_center().pt(s::S4).child(
@@ -492,32 +482,28 @@ impl Detail {
             section = section.child(
                 div()
                     .id("detail-about")
-                    .text(TextSize::Xl)
+                    .text(TextRole::Headline)
                     .weight(Weight::Semibold)
-                    .text_color(p.foreground)
+                    .text_color(p.ink_1)
                     .child("About the series"),
             );
         }
         if !view.details.is_empty() {
-            let gap = s::S24;
-            let fit = fit_grid(
+            let grid = ResponsiveGrid::new(
                 width,
-                crate::ui::theme::layout::detail::DETAIL_FACT_MIN,
-                crate::ui::theme::layout::detail::DETAIL_FACT_MAX,
-                gap,
+                GridSpec::new(
+                    crate::ui::theme::layout::detail::DETAIL_FACT_MIN,
+                    crate::ui::theme::layout::detail::DETAIL_FACT_MAX,
+                    s::S24,
+                ),
+            )
+            .row_gap(s::S16);
+            let item = grid.item_width();
+            let grid = grid.id("detail-facts-grid").children(
+                view.details
+                    .iter()
+                    .map(|(label, value)| self.detail_item(label, value, item, cx)),
             );
-            let grid = div()
-                .id("detail-facts-grid")
-                .w_full()
-                .flex()
-                .flex_wrap()
-                .gap_x(gap)
-                .gap_y(s::S16)
-                .children(
-                    view.details
-                        .iter()
-                        .map(|(label, value)| self.detail_item(label, value, fit.tile, cx)),
-                );
             section = if self.is_series() {
                 section.child(grid)
             } else {
@@ -595,8 +581,8 @@ impl Detail {
                         div()
                             .flex()
                             .gap(s::S12)
-                            .text(TextSize::Sm)
-                            .text_color(p.subtle_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_3)
                             .child(div().w(geometry::FACT_LABEL_WIDTH).flex_none().child(label))
                             .child(div().flex_1().min_w_0().child(value))
                     }),
@@ -605,8 +591,8 @@ impl Detail {
                 div()
                     .id("detail-attribution")
                     .pt(s::S4)
-                    .text(TextSize::Sm)
-                    .text_color(p.subtle_foreground)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_3)
                     .child(text)
             }))
             .into_any_element()

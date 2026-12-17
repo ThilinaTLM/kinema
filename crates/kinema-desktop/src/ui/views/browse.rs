@@ -18,8 +18,9 @@ use crate::{
     ui::primitives::icon::IconName,
     ui::primitives::menu::MenuItem,
     ui::primitives::toast::ToastSpec,
-    ui::theme::typography::{TextSize, TypeExt},
-    ui::theme::{self, Mode, opacity, size, theme},
+    ui::primitives::{GridSpec, grid_columns},
+    ui::theme::typography::{TextRole, TypeExt},
+    ui::theme::{self, Mode, opacity, theme},
 };
 use gpui::{prelude::*, *};
 use kinema_core::{
@@ -30,7 +31,7 @@ use kinema_core::{
 use layout::{LoadingLayout, SearchRow, card_rows, navigate_rows, search_rows};
 pub(crate) use library::{LibraryFilters, Scope};
 use library::{ScopeContext, membership_status, movie_watched, refocus};
-use std::{cmp::Ordering, rc::Rc};
+use std::cmp::Ordering;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Sort {
@@ -58,14 +59,17 @@ pub(crate) fn rating_order(a: Option<f32>, b: Option<f32>) -> Ordering {
         _ => Ordering::Equal,
     }
 }
-pub(crate) fn columns(width: f32, preferred: f32) -> (usize, f32) {
-    let available = (width - 2. * f32::from(size::PAGE_INSET)).max(0.);
-    let gap = f32::from(theme::layout::GRID_GAP);
-    let count = ((available + gap) / (preferred + gap)).floor().max(2.) as usize;
-    (
-        count,
-        ((available - (count - 1) as f32 * gap) / count as f32).max(1.),
-    )
+/// Poster columns and width for a window `width` wide with `inset` px page
+/// sides: posters about `preferred` wide, at least two per row, stretched to
+/// end flush with the insets (fractional widths, so no sliver is left at the
+/// edge).
+pub(crate) fn columns(width: f32, preferred: f32, inset: Pixels) -> (usize, f32) {
+    let available = (width - 2. * f32::from(inset)).max(0.);
+    let spec = GridSpec::preferred(px(preferred), theme::layout::GRID_GAP)
+        .min_columns(2)
+        .fractional();
+    let fit = grid_columns(px(available), spec);
+    (fit.cols, f32::from(fit.item))
 }
 /// Peak alpha of the (amber, violet) corner glows. Not artwork-derived.
 fn brand_wash_alphas(mode: Mode) -> (f32, f32) {
@@ -271,9 +275,9 @@ impl Browse {
             .absolute()
             .inset_0()
             .overflow_hidden()
-            .bg(p.background)
-            .child(glow(135., p.primary, amber, 0.62))
-            .child(glow(315., p.brand_wash, violet, 0.62))
+            .bg(p.canvas)
+            .child(glow(135., p.accent, amber, 0.62))
+            .child(glow(225., p.brand_wash, violet, 0.62))
     }
     #[cfg(all(test, feature = "ui-probe-test"))]
     pub(crate) fn card_keys(&self) -> Vec<String> {
@@ -635,7 +639,10 @@ impl Browse {
             if cell.sig != Some(sig) {
                 cell.sig = Some(sig);
                 let items = card_menu(weak.clone(), self.coordinator.clone(), &cell.title, sig);
-                cell.card.update(cx, |card, _| card.menu = items);
+                cell.card.update(cx, |card, cx| {
+                    card.menu = items;
+                    cx.notify();
+                });
             }
         }
         if let Some(row) = self.pending_scroll
@@ -655,14 +662,8 @@ fn action_item(
     disabled_reason: Option<&str>,
     handler: impl Fn(&mut Window, &mut App) + 'static,
 ) -> MenuItem {
-    MenuItem::Action {
-        label: label.to_owned().into(),
-        shortcut: None,
-        icon: None,
-        disabled_reason: disabled_reason.map(|r| r.to_owned().into()),
-        checked: false,
-        handler: Rc::new(handler),
-    }
+    MenuItem::action(label.to_owned(), handler)
+        .disabled_because(disabled_reason.map(|r| r.to_owned().into()))
 }
 
 /// Context menu for one card; Library and watched commands act on the clicked title.
@@ -732,11 +733,7 @@ fn card_menu(
         let weak = browse.clone();
         let target = title.clone();
         items.push(action_item(
-            if watched {
-                "Mark as unwatched"
-            } else {
-                "Mark as watched"
-            },
+            super::detail::labels::mark(watched),
             blocked,
             move |_, cx| {
                 let target = target.clone();
@@ -837,6 +834,7 @@ impl Browse {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (AnyElement, bool) {
+        let m = theme::metrics(cx);
         let state = self.coordinator.read(cx);
         let query = state.query.trim().to_owned();
         let errors =
@@ -884,7 +882,10 @@ impl Browse {
             self.search_scroll.top_item().saturating_sub(overscan)
                 ..(self.search_scroll.bottom_item() + 1 + overscan).min(rows.len())
         } else {
-            let screen = (f32::from(window.viewport_size().height) / row_height).ceil() as usize;
+            let screen =
+                (f32::from(crate::ui::blocks::window_frame::content_size(window, cx).height)
+                    / row_height)
+                    .ceil() as usize;
             0..rows.len().min(screen + 2 + overscan)
         };
         let visible_cards: Vec<usize> = rows[visible]
@@ -975,8 +976,8 @@ impl Browse {
                             .into_any_element()
                     } else {
                         div()
-                            .text(TextSize::Sm)
-                            .text_color(p.muted_foreground)
+                            .text(TextRole::BodySm)
+                            .text_color(p.ink_2)
                             .child(format!("No {noun} match “{query}”."))
                             .into_any_element()
                     }
@@ -1048,16 +1049,18 @@ impl Browse {
                             .get(&cell.title.key())
                             .cloned()
                             .or(image);
-                        cell.card.update(cx, |card, _| {
-                            card.width = width;
-                            card.set_art(image);
+                        cell.card.update(cx, |card, cx| {
+                            // Cached views re-render only when notified.
+                            if card.set_layout(width, image) {
+                                cx.notify();
+                            }
                         });
                         cards.push(
                             div()
                                 .id(("poster-cell", index))
                                 .flex_none()
                                 .w(px(width))
-                                .child(cell.card.clone())
+                                .child(PosterCard::cached_in(&cell.card, width))
                                 .into_any_element(),
                         );
                     }
@@ -1083,9 +1086,9 @@ impl Browse {
             .on_scroll_wheel(wheel)
             // Rows scroll under the transparent header; the inset keeps the
             // first header clear of it at scroll top.
-            .pt(size::PAGE_TOP)
-            .pb(size::PAGE_INSET)
-            .px(size::PAGE_INSET)
+            .pt(m.page_top())
+            .pb(m.page_inset.y)
+            .px(m.page_inset.x)
             .flex()
             .flex_col()
             .gap(theme::layout::GRID_GAP)
@@ -1099,6 +1102,7 @@ impl Render for Browse {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync(window, cx);
         let p = *theme::palette(cx);
+        let m = theme::metrics(cx);
         let preferred = self
             .coordinator
             .read(cx)
@@ -1106,7 +1110,11 @@ impl Render for Browse {
             .as_ref()
             .map(|s| s.poster_size.preferred_width())
             .unwrap_or(172.);
-        let (cols, width) = columns(f32::from(window.viewport_size().width), preferred);
+        let (cols, width) = columns(
+            f32::from(crate::ui::blocks::window_frame::content_size(window, cx).width),
+            preferred,
+            m.page_inset.x,
+        );
         if cols != self.cols {
             let anchor = self.scroll.0.borrow().base_handle.logical_scroll_top().0 * self.cols;
             self.cols = cols;
@@ -1141,7 +1149,7 @@ impl Render for Browse {
         };
         let filtered = library && self.library.is_filtered(&query);
         let mut is_list = !(count == 0 && !busy);
-        let top_inset = size::PAGE_TOP;
+        let top_inset = m.page_top();
         let content = if let Some((content, list)) = search {
             is_list = list;
             content
@@ -1232,7 +1240,10 @@ impl Render for Browse {
             let layout = LoadingLayout::new(
                 count,
                 cols,
-                (f32::from(window.viewport_size().height) / row_height).ceil() as usize + 2,
+                (f32::from(crate::ui::blocks::window_frame::content_size(window, cx).height)
+                    / row_height)
+                    .ceil() as usize
+                    + 2,
                 busy,
                 append_in_flight,
             );
@@ -1250,7 +1261,11 @@ impl Render for Browse {
                     // Only the multi-row viewport pass may evict offscreen art.
                     for (i, cell) in this.cells.iter().enumerate() {
                         if range.len() > 1 && (i < range.start * cols || i >= range.end * cols) {
-                            cell.card.update(cx, |card, _| card.set_art(None));
+                            cell.card.update(cx, |card, cx| {
+                                if card.set_art(None) {
+                                    cx.notify();
+                                }
+                            });
                         }
                     }
                     if range.len() > 1 {
@@ -1338,16 +1353,18 @@ impl Render for Browse {
                                     .get(&cell.title.key())
                                     .cloned()
                                     .or(image);
-                                cell.card.update(cx, |card, _| {
-                                    card.width = width;
-                                    card.set_art(image);
+                                cell.card.update(cx, |card, cx| {
+                                    // Cached views re-render only when notified.
+                                    if card.set_layout(width, image) {
+                                        cx.notify();
+                                    }
                                 });
                                 cards.push(
                                     div()
                                         .id(("poster-cell", index))
                                         .flex_none()
                                         .w(px(width))
-                                        .child(cell.card.clone())
+                                        .child(PosterCard::cached_in(&cell.card, width))
                                         .into_any_element(),
                                 );
                             }
@@ -1374,8 +1391,8 @@ impl Render for Browse {
             // Rows scroll under the transparent header; the inset keeps the
             // first row clear of it at scroll top.
             .pt(top_inset)
-            .pb(size::PAGE_INSET)
-            .px(size::PAGE_INSET)
+            .pb(m.page_inset.y)
+            .px(m.page_inset.x)
             .size_full()
             .into_any_element()
         };
@@ -1386,9 +1403,9 @@ impl Render for Browse {
         } else {
             div()
                 .size_full()
-                .px(size::PAGE_INSET)
-                .pb(size::PAGE_INSET)
-                .pt(size::PAGE_TOP)
+                .px(m.page_inset.x)
+                .pb(m.page_inset.y)
+                .pt(m.page_top())
                 .child(content)
                 .into_any_element()
         };
@@ -1401,9 +1418,9 @@ impl Render for Browse {
             .relative()
             .flex()
             .flex_col()
-            .bg(p.background)
-            .text_color(p.foreground)
-            .text(TextSize::Base)
+            .bg(p.canvas)
+            .text_color(p.ink_1)
+            .text(TextRole::Body)
             .child(self.brand_wash(cx))
             .child(self.wheel.probe(&self.scroll.0.borrow().base_handle))
             .child(self.search_wheel.probe(&self.search_scroll))
@@ -1436,7 +1453,9 @@ impl Render for Browse {
                     return;
                 }
                 let page_rows =
-                    (f32::from(window.viewport_size().height) / row_height).floor() as usize;
+                    (f32::from(crate::ui::blocks::window_frame::content_size(window, cx).height)
+                        / row_height)
+                        .floor() as usize;
                 let target = if this.search_mode {
                     navigate_rows(current, key, &card_rows(&this.search_rows), page_rows)
                 } else {
@@ -1469,10 +1488,11 @@ mod tests {
     use super::*;
     #[::core::prelude::v1::test]
     fn grid_fills_width() {
-        let (n, w) = columns(1280., 172.);
+        let inset = theme::Metrics::pointer().page_inset.x;
+        let (n, w) = columns(1280., 172., inset);
         assert_eq!(n, 6);
         assert!((n as f32 * w + (n - 1) as f32 * 12. + 40. - 1280.).abs() < 0.01);
-        assert_eq!(columns(100., 172.).0, 2);
+        assert_eq!(columns(100., 172., inset).0, 2);
     }
     #[::core::prelude::v1::test]
     fn brand_wash_is_faint_and_dimmer_in_light() {

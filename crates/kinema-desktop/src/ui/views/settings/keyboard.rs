@@ -1,69 +1,113 @@
-//! Keyboard & mouse section.
+//! Shortcuts section: one card of keycaps per group of player shortcuts.
 use super::*;
+use crate::player_shortcuts::ShortcutEntry;
+use crate::ui::primitives::kbd::Kbd;
 
-impl SettingsWindow {
-    pub(super) fn keyboard_mouse(&self, mut body: Div, p: theme::Palette) -> Div {
-        body = body.child(keyboard_mouse_reference(&p));
-        body
+/// The headline's ⓘ.
+pub(super) const INTRO: &str = "These work in the Kinema player. mpv and VLC use their own.";
+
+/// How one reference entry is drawn: alternatives of key combinations
+/// ("Space / K" → [["Space"], ["K"]], "Shift+←" → [["Shift", "←"]]), or
+/// plain text for mouse gestures.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Keys<'a> {
+    Caps(Vec<Vec<&'a str>>),
+    Text(&'a str),
+}
+pub(super) fn keys(spec: &str) -> Keys<'_> {
+    if spec.contains("click") {
+        return Keys::Text(spec);
+    }
+    Keys::Caps(
+        spec.split(" / ")
+            .map(|combo| {
+                // A lone "+" is a key, not a separator.
+                if combo == "+" {
+                    vec![combo]
+                } else {
+                    combo.split('+').filter(|key| !key.is_empty()).collect()
+                }
+            })
+            .collect(),
+    )
+}
+
+fn keycaps(entry: &ShortcutEntry, p: &theme::Palette) -> AnyElement {
+    match keys(entry.keys) {
+        Keys::Text(text) => div()
+            .text(TextRole::Body)
+            .text_color(p.ink_3)
+            .child(text)
+            .into_any_element(),
+        Keys::Caps(alternatives) => {
+            let mut caps = div().flex().items_center().gap(s::S4);
+            for (index, combo) in alternatives.into_iter().enumerate() {
+                if index > 0 {
+                    caps = caps.child(
+                        div()
+                            .text(TextRole::Caption)
+                            .text_color(p.ink_4)
+                            .child("or"),
+                    );
+                }
+                for key in combo {
+                    caps = caps.child(Kbd::new(key));
+                }
+            }
+            caps.into_any_element()
+        }
     }
 }
 
-pub(super) fn keyboard_mouse_reference(p: &theme::Palette) -> AnyElement {
-    let mut root = div().flex().flex_col().gap(s::S24).child(text(
-        "Reference for the embedded Kinema player only. These are not global shortcuts and do not apply to external mpv or VLC. Rebinding is not available yet.",
-        p.muted_foreground,
-    ));
-    for group in crate::player_shortcuts::reference_groups() {
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .border_t(size::HAIRLINE)
-            .border_color(p.border);
-        for entry in group.entries {
-            list = list.child(
+impl SettingsWindow {
+    pub(super) fn shortcuts(&self, body: Div, compact: bool, p: &theme::Palette) -> Div {
+        let cards = crate::player_shortcuts::reference_groups()
+            .iter()
+            .enumerate()
+            .map(|(index, group)| {
                 div()
+                    .id(("shortcut-group", index))
+                    .role(Role::List)
+                    .aria_label(group.title)
                     .flex()
-                    .flex_wrap()
-                    .items_baseline()
-                    .justify_between()
-                    .gap_x(s::S16)
-                    .gap_y(s::S4)
-                    .py(s::S8)
-                    .border_b(size::HAIRLINE)
-                    .border_color(p.border)
-                    .child(div().flex_1().min_w(s::S48 * 3.).child(entry.label))
+                    .flex_col()
+                    .px(s::S16)
+                    .pt(s::S12)
+                    .pb(s::S12)
+                    .rounded(theme::radius::POPOVER)
+                    .bg(p.surface_1)
+                    .shadow(theme::lighting::rim(p))
                     .child(
                         div()
-                            .text(TextSize::Sm)
-                            .weight(Weight::Medium)
-                            .text_color(p.muted_foreground)
-                            .child(entry.keys),
-                    ),
-            );
-        }
-        root = root.child(
+                            .mb(s::S6)
+                            .text(TextRole::Overline)
+                            .text_color(p.ink_3)
+                            .child(typography::caps(group.title)),
+                    )
+                    .children(group.entries.iter().map(|entry| {
+                        div()
+                            .id(SharedString::from(format!("shortcut-{}", entry.label)))
+                            .role(Role::ListItem)
+                            .aria_label(SharedString::from(format!(
+                                "{}: {}",
+                                entry.label, entry.keys
+                            )))
+                            .min_h(theme::layout::settings::SHORTCUT_ROW)
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(s::S12)
+                            .text_color(p.ink_2)
+                            .child(div().min_w_0().child(entry.label))
+                            .child(div().flex_none().child(keycaps(entry, p)))
+                    }))
+            });
+        body.child(
             div()
-                .flex()
-                .flex_col()
-                .gap(s::S8)
-                .child(
-                    div()
-                        .text(TextSize::Lg)
-                        .weight(Weight::Semibold)
-                        .child(group.title),
-                )
-                .child(list),
-        );
+                .grid()
+                .grid_cols(if compact { 1 } else { 2 })
+                .gap(s::S12)
+                .children(cards),
+        )
     }
-    root.child(
-        div()
-            .flex()
-            .flex_col()
-            .gap(s::S4)
-            .text(TextSize::Sm)
-            .text_color(p.subtle_foreground)
-            .child(crate::player_shortcuts::FOCUS_NOTE)
-            .child(crate::player_shortcuts::MEDIA_NOTE),
-    )
-    .into_any_element()
 }

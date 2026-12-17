@@ -42,16 +42,14 @@ impl PlayerWindow {
         let view = cx.weak_entity();
         let action = |label: String, shortcut: Option<String>, checked: bool, run: MenuRun| {
             let view = view.clone();
-            MenuItem::Action {
-                label: label.into(),
-                shortcut: shortcut.map(Into::into),
-                icon: None,
-                disabled_reason: None,
-                checked,
-                handler: Rc::new(move |_, cx| {
-                    let run = run.clone();
-                    let _ = view.update(cx, |view, cx| run(view, cx));
-                }),
+            let item = MenuItem::action(label, move |_, cx| {
+                let run = run.clone();
+                let _ = view.update(cx, |view, cx| run(view, cx));
+            })
+            .checked(checked);
+            match shortcut {
+                Some(keys) => item.shortcut(keys),
+                None => item,
             }
         };
         let position = self.state.position;
@@ -131,17 +129,13 @@ impl PlayerWindow {
                         Rc::new(|view, cx| view.request_subtitle_files(cx)),
                     ));
                     let weak = view.clone();
-                    items.push(MenuItem::Action {
-                        label: "Search online".into(),
-                        shortcut: None,
-                        icon: None,
-                        disabled_reason: self.search_unavailable_reason().map(Into::into),
-                        checked: false,
-                        handler: Rc::new(move |window, cx| {
+                    items.push(
+                        MenuItem::action("Search online", move |window, cx| {
                             let _ =
                                 weak.update(cx, |view, cx| view.open_subtitle_search(window, cx));
-                        }),
-                    });
+                        })
+                        .disabled_because(self.search_unavailable_reason().map(Into::into)),
+                    );
                 }
                 items
             }

@@ -4,12 +4,22 @@
 //! placeholder may refine the hint). Tab moves from the field to the clear
 //! button, which appears only for non-empty text, is a named `Button`, and is
 //! activated with Enter/Space or a click; clearing returns focus to the field.
-//! Keyboard focus draws a ring that follows the field radius.
+//! Focus draws the field's inset lamp ring inside its edge (a well, see
+//! [`field`](super::field)); the clear button is a [`Pressable`] with its own
+//! halo. The header field is glass instead of a well and fades to the glass
+//! hover fill like the other header controls; it shows the same focus ring.
 use crate::{
+    ui::motion::{
+        interaction::{StateFill, hover_state},
+        transition::FEEDBACK,
+    },
+    ui::primitives::Pressable,
+    ui::primitives::field::{FieldState, field_look},
     ui::primitives::icon::{Icon, IconName},
+    ui::primitives::kbd::Kbd,
     ui::primitives::text_input::{TextInput, TextInputEvent},
-    ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{palette, radius, size, space},
+    ui::theme::layout::controls::{FIELD_GLYPH, FIELD_PAD_X},
+    ui::theme::{ControlSize, lighting, metrics, palette, radius, space},
 };
 use gpui::{prelude::*, *};
 
@@ -119,77 +129,70 @@ impl Focusable for SearchField {
 impl Render for SearchField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *palette(cx);
-        let (fill, hover, edge) = if self.toolbar {
-            p.glass()
-        } else {
-            (p.secondary, p.secondary, p.input)
-        };
+        let m = metrics(cx);
         let nonempty = !self.text(cx).is_empty();
         let focus = self.input.read(cx).focus_handle(cx);
         let focused = focus.is_focused(window);
-        let ring = focused && window.last_input_was_keyboard();
-        let gap_ring = |color: Hsla, spread: Pixels| {
-            BoxShadow::new(Pixels::ZERO, Pixels::ZERO, color).spread_radius(spread)
+        let (hovered, on_hover) = hover_state("kinema-search-field", window, cx);
+        let (fill, hover, light) = if self.toolbar {
+            let (fill, hover, _) = p.glass();
+            let light = if focused {
+                lighting::field_focus(&p)
+            } else {
+                lighting::rim(&p)
+            };
+            (fill, hover, light)
+        } else {
+            let (fill, light) = field_look(
+                FieldState {
+                    focused,
+                    hovered,
+                    ..Default::default()
+                },
+                &p,
+            );
+            (fill, fill, light)
         };
-        div()
+        let corner = if self.toolbar {
+            radius::POSTER
+        } else {
+            radius::CONTROL
+        };
+        let field = div()
             .id("kinema-search-field")
+            .relative()
             .flex()
             .items_center()
-            .gap(space::S4)
+            .gap(space::S8)
             .h(if self.toolbar {
-                size::TOOLBAR_CONTROL
+                m.toolbar_control()
             } else {
-                size::CONTROL_SM
+                m.control(ControlSize::Md)
             })
             .w_full()
-            .pl(if self.toolbar { space::S12 } else { space::S8 })
-            .pr(space::S2)
-            .rounded(if self.toolbar { radius::LG } else { radius::MD })
-            .bg(fill)
-            .when(self.toolbar && !focused, |el| {
-                el.hover(move |s| s.bg(hover))
+            .pl(if self.toolbar {
+                space::S12
+            } else {
+                FIELD_PAD_X
             })
-            .border(size::HAIRLINE)
-            .border_color(if focused { p.primary } else { edge })
-            // Keyboard focus ring follows the host radius: 2 px gap, then 2 px ring.
-            .when(ring, |el| {
-                el.shadow(vec![
-                    gap_ring(p.background, size::FOCUS_RING),
-                    gap_ring(p.ring, size::FOCUS_RING * 2.),
-                ])
-            })
-            .child(Icon::new(IconName::Search).color(p.muted_foreground))
+            .pr(space::S4)
+            .rounded(corner)
+            .on_hover(on_hover)
+            .shadow(light)
+            .text_color(if focused { p.ink_2 } else { p.ink_3 })
+            .child(Icon::new(IconName::Search).size(FIELD_GLYPH).inherit())
             .child(div().flex_1().min_w(Pixels::ZERO).child(self.input.clone()))
             .when_some(
                 self.shortcut_hint.clone().filter(|_| !nonempty),
-                |s, hint| {
-                    s.child(
-                        div()
-                            .flex_none()
-                            .mr(space::S6)
-                            .px(space::S6)
-                            .h(size::CHIP)
-                            .flex()
-                            .items_center()
-                            .rounded(radius::SM)
-                            .bg(p.accent)
-                            .text(TextSize::Xs)
-                            .weight(Weight::Semibold)
-                            .text_color(p.subtle_foreground)
-                            .child(hint),
-                    )
-                },
+                |s, hint| s.child(div().flex_none().mr(space::S4).child(Kbd::new(hint))),
             )
             .when(nonempty, |s| {
                 s.child(
-                    div()
-                        .id("clear-search")
-                        .role(Role::Button)
-                        .aria_label("Clear search")
-                        .tab_stop(true)
-                        .track_focus(&self.clear_focus)
-                        .rounded(radius::SM)
-                        .focus_visible(move |s| s.border_2().border_color(p.ring))
+                    Pressable::new("clear-search", Role::Button)
+                        .name("Clear search")
+                        .focus_handle(self.clear_focus.clone())
+                        .fill(StateFill::hover(transparent_black(), p.surface_4))
+                        .rounded(radius::CHIP)
                         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                             if event.keystroke.key == "enter" || event.keystroke.key == "space" {
                                 this.input.update(cx, |input, cx| input.set_text("", cx));
@@ -197,19 +200,24 @@ impl Render for SearchField {
                                 cx.stop_propagation();
                             }
                         }))
-                        .size(size::ICON_TARGET - space::S4)
+                        .size(m.icon_target - space::S4)
                         .flex()
                         .items_center()
                         .justify_center()
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.accent).text_color(p.foreground))
-                        .child(Icon::new(IconName::Close).color(p.muted_foreground))
+                        .child(Icon::new(IconName::Close).color(p.ink_2))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.input.update(cx, |input, cx| input.set_text("", cx));
                             this.focus(window, cx);
                         })),
                 )
-            })
+            });
+        // Only the header field reacts to hover; focus holds the rest fill.
+        let fill = if self.toolbar && !focused {
+            StateFill::hover(fill, hover)
+        } else {
+            StateFill::fixed(fill)
+        };
+        fill.apply(field, "search-field-fill", hovered, true, FEEDBACK, cx)
     }
 }
 

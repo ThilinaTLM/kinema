@@ -1,65 +1,77 @@
-//! The one button: variants, sizes, square/icon form, selected state, busy
-//! sweep, badge and tooltip. GPUI generates Enter/Space clicks.
+//! The one button: variants, sizes, square/icon form, toggled state, busy
+//! spinner, count badge, shortcut and tooltip. GPUI generates Enter/Space
+//! clicks.
 //!
-//! `Button::icon_button` replaces the old `IconButton` and the `Icon`/`Secondary`
-//! kinds of the old `ActionButton` map to `.square(true)` on a `Md` button.
+//! Lamp: every button is a tone with a rim, no edge. Hover is one tone step
+//! up and pressed two; the primary is the lamp (`accent` with a white top
+//! highlight) and glows on hover. Ghost buttons are ink only until hovered.
+//! Disabled buttons drop to `surface_2` with `ink_4` (a dimmed lamp for the
+//! primary); busy ones keep their width and swap the label for a spinner.
 //!
-//! Accessibility: `Role::Button`; the accessible name is `name(..)`, else the
-//! tooltip, else the label (icon-only buttons therefore need a tooltip or
-//! name). `toggled(..)` (implied by `selected(..)`) reports toggled/mixed.
-//! Disabled and busy buttons drop the tab stop, the focus handle's tab stop
-//! and the click action; GPUI has no `disabled` attribute, so assistive
-//! technology sees a button without a click action. Tab focuses, Enter/Space
-//! activate. The focus ring is a transparent out-of-flow border that follows
-//! the face radius plus gap and is never removed. A selected button also gets
-//! a tinted fill, ink and edge, but that is colour-only for the glyph: pair it
-//! with `toggled` semantics and a distinct label or glyph where it matters.
+//! Built on [`Pressable`]: `Role::Button`; the accessible name is `name(..)`,
+//! else the tooltip, else the label (icon-only buttons therefore need a
+//! tooltip or name). `toggled(..)` (implied by `selected(..)`) reports a
+//! [`ToggleState`]. Disabled and busy buttons drop the tab stop and the click
+//! action; GPUI has no `disabled` attribute, so assistive technology sees a
+//! button without a click action. Tab focuses, Enter/Space activate; focus
+//! is Pressable's halo. A selected button also gets the `accent_wash` fill
+//! and `accent_text` ink, and its glyph is drawn filled: pair it with a
+//! distinct label or glyph where it matters.
 use std::rc::Rc;
 
 use gpui::{prelude::*, *};
 
 use crate::{
-    ui::motion::{self, AnimateExt, interaction::state_fill, transition::FEEDBACK},
+    ui::motion::interaction::StateFill,
     ui::primitives::Icon,
     ui::primitives::IconName,
-    ui::theme::motion::timing,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{Palette, opacity, palette, radius, size, space},
+    ui::primitives::Spinner,
+    ui::primitives::pressable::{ClickHandler, Pressable, ToggleState},
+    ui::theme::layout::controls::{
+        BUTTON_GAP_MD, BUTTON_GAP_SM, BUTTON_PAD_LG, BUTTON_PAD_MD, BUTTON_PAD_SM, SPINNER_INLINE,
+    },
+    ui::theme::typography::{TextRole, TypeExt, Weight},
+    ui::theme::{ControlSize, Palette, lighting, metrics, opacity, palette, radius, transparent},
 };
-
-pub type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonVariant {
-    /// Brand fill: the one main action of a row.
+    /// The lamp: the one main action of a context.
     Primary,
-    /// Neutral control fill with an edge.
+    /// A raised tone (`surface_3` and a rim): the default.
     #[default]
     Secondary,
-    /// No fill or edge until hovered.
+    /// Ink only until hovered.
     Ghost,
-    /// Transparent fill with a control edge.
-    Outline,
-    /// Destructive ink and edge on a transparent fill (was `Danger`).
+    /// A quieter tone (`surface_2`), for actions next to a stronger one.
+    Quiet,
+    /// The secondary tone with `err` ink (was `Danger`).
     Destructive,
+    /// A round white disc with dark ink: the player's play/pause, the one
+    /// solid control on the cinema surface.
+    Disc,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonSize {
-    /// 28 px tall (was `Compact`).
+    /// [`ControlSize::Sm`] tall (28 px at pointer density).
     #[default]
     Sm,
-    /// 32 px tall (was `Large`).
+    /// [`ControlSize::Md`] tall (32 px at pointer density).
     Md,
-    /// 28 × 28 px square, glyph only; the name comes from tooltip/name.
+    /// `Md` tall and square, glyph only; the name comes from tooltip/name.
     Icon,
+    /// [`ControlSize::Lg`] tall (40 px at pointer density): hero actions
+    /// over artwork. Combine with `square(true)` for the icon form.
+    Lg,
 }
 
 impl ButtonSize {
-    const fn height(self) -> Pixels {
+    const fn control(self) -> ControlSize {
         match self {
-            Self::Sm | Self::Icon => size::CONTROL_SM,
-            Self::Md => size::CONTROL,
+            Self::Sm => ControlSize::Sm,
+            Self::Md | Self::Icon => ControlSize::Md,
+            Self::Lg => ControlSize::Lg,
         }
     }
 }
@@ -80,31 +92,178 @@ pub struct Button {
     badge: Option<usize>,
     over_art: bool,
     tooltip: Option<SharedString>,
-    /// Selected look (tinted fill, edge and ink); ignored when disabled.
+    /// Selected look (wash fill and lamp ink); ignored when disabled.
     selected: bool,
     /// Toggle semantics; `None` for ordinary actions and unknown state.
-    aria_toggled: Option<bool>,
-    /// Report `Toggled::Mixed` when `aria_toggled` is `Some(false)`.
-    aria_mixed: bool,
+    aria_toggled: Option<ToggleState>,
     /// Custom leading glyph (e.g. a watch mark) drawn instead of `icon`.
     glyph: Option<AnyElement>,
     /// Muted trailing text after the label (e.g. a count).
     sub: Option<SharedString>,
     /// Accessible name overriding tooltip and label.
     aria_name: Option<SharedString>,
+    /// Sits on a raised panel (a toast, a menu): one tone above it.
+    in_panel: bool,
 }
 
-/// Colours of the selected state: `(rest, hover, ink, edge)`.
-pub(crate) fn selected_colors(p: &Palette) -> (Hsla, Hsla, Hsla, Hsla) {
-    let hover = p
-        .selection
-        .alpha((p.selection.a * opacity::SELECTION_HOVER_GAIN).min(1.0));
-    (
-        p.selection,
-        hover,
-        p.primary_text,
-        p.primary.opacity(opacity::SELECTED_EDGE),
-    )
+/// Colours of a button state: fills, ink and the light on its face.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Look {
+    pub fill: StateFill,
+    pub ink: (Hsla, Hsla),
+    pub light: (Vec<BoxShadow>, Vec<BoxShadow>),
+}
+
+impl Look {
+    fn steady(fill: StateFill, ink: Hsla, light: Vec<BoxShadow>) -> Self {
+        Self {
+            fill,
+            ink: (ink, ink),
+            light: (light.clone(), light),
+        }
+    }
+}
+
+/// The look of `variant` (selected or disabled) on palette `p`. `over_art`
+/// gives the secondary and ghost variants the glass of artwork banners.
+pub(crate) fn look(
+    variant: ButtonVariant,
+    selected: bool,
+    disabled: bool,
+    over_art: bool,
+    p: &Palette,
+) -> Look {
+    let rim = lighting::rim(p);
+    if disabled {
+        return match variant {
+            ButtonVariant::Primary => Look::steady(
+                StateFill::fixed(p.canvas.blend(p.accent.opacity(opacity::DISABLED_LAMP))),
+                p.accent_ink
+                    .blend(p.accent.opacity(opacity::DISABLED_LAMP_INK)),
+                Vec::new(),
+            ),
+            ButtonVariant::Ghost => {
+                Look::steady(StateFill::fixed(transparent_black()), p.ink_4, Vec::new())
+            }
+            ButtonVariant::Disc => Look::steady(
+                StateFill::fixed(p.ink_1.opacity(opacity::DISABLED_OVER_ART)),
+                p.canvas,
+                Vec::new(),
+            ),
+            _ if over_art => Look::steady(
+                StateFill::fixed(p.ink_1.opacity(opacity::GLASS_ON_ART)),
+                p.ink_4,
+                Vec::new(),
+            ),
+            _ => Look::steady(StateFill::fixed(p.surface_2), p.ink_4, Vec::new()),
+        };
+    }
+    if selected && !matches!(variant, ButtonVariant::Primary | ButtonVariant::Disc) {
+        let hover = p
+            .accent_wash
+            .alpha((p.accent_wash.a * opacity::SELECTION_HOVER_GAIN).min(1.0));
+        return Look {
+            fill: StateFill::new(p.accent_wash, hover, hover),
+            ink: (p.accent_text, p.accent_text),
+            light: (Vec::new(), Vec::new()),
+        };
+    }
+    match variant {
+        ButtonVariant::Primary => {
+            let glow = lighting::glow(p.accent_glow);
+            let mut rest = lighting::rim_accent();
+            rest.extend(glow.iter().map(|g| BoxShadow {
+                color: transparent(g.color),
+                ..g.clone()
+            }));
+            let mut hover = lighting::rim_accent_hover();
+            hover.extend(glow);
+            Look {
+                fill: StateFill::new(p.accent, p.accent_hi, p.accent_lo),
+                ink: (p.accent_ink, p.accent_ink),
+                light: (rest, hover),
+            }
+        }
+        ButtonVariant::Disc => {
+            // Like the lamp: the glow layers exist at rest, transparent.
+            let glow = lighting::glow(p.ink_1.opacity(opacity::DISC_GLOW));
+            let rest = glow
+                .iter()
+                .map(|g| BoxShadow {
+                    color: transparent(g.color),
+                    ..g.clone()
+                })
+                .collect();
+            Look {
+                fill: StateFill::new(p.ink_1, p.ink_1, p.ink_2),
+                ink: (p.canvas, p.canvas),
+                light: (rest, glow),
+            }
+        }
+        ButtonVariant::Ghost if over_art => Look {
+            fill: StateFill::new(
+                transparent_black(),
+                p.ink_1.opacity(opacity::GLASS_ON_ART),
+                p.ink_1.opacity(opacity::GLASS_ON_ART_HOVER),
+            ),
+            ink: (p.ink_1, p.ink_1),
+            light: (Vec::new(), Vec::new()),
+        },
+        ButtonVariant::Ghost => Look {
+            fill: StateFill::new(transparent_black(), p.surface_3, p.surface_4),
+            ink: (p.ink_2, p.ink_1),
+            light: (Vec::new(), Vec::new()),
+        },
+        _ if over_art => Look {
+            fill: StateFill::new(
+                p.ink_1.opacity(opacity::GLASS_ON_ART),
+                p.ink_1.opacity(opacity::GLASS_ON_ART_HOVER),
+                p.ink_1.opacity(opacity::GLASS_ON_ART_HOVER),
+            ),
+            ink: (
+                if variant == ButtonVariant::Destructive {
+                    p.err
+                } else {
+                    p.ink_1
+                },
+                if variant == ButtonVariant::Destructive {
+                    p.err
+                } else {
+                    p.ink_1
+                },
+            ),
+            light: (lighting::rim_strong(p), lighting::rim_strong(p)),
+        },
+        ButtonVariant::Quiet => Look {
+            fill: StateFill::new(p.surface_2, p.surface_3, p.surface_4),
+            ink: (p.ink_1, p.ink_1),
+            light: (rim.clone(), rim),
+        },
+        ButtonVariant::Secondary | ButtonVariant::Destructive => {
+            let ink = if variant == ButtonVariant::Destructive {
+                p.err
+            } else {
+                p.ink_1
+            };
+            Look {
+                fill: StateFill::new(p.surface_3, p.surface_4, p.surface_5),
+                ink: (ink, ink),
+                light: (rim.clone(), rim),
+            }
+        }
+    }
+}
+
+/// A control inside a raised panel (a toast, a menu) is one tone above it:
+/// the secondary steps shift up two tones (`surface_5` at rest).
+pub(crate) fn raised(look: Look, p: &Palette) -> Look {
+    if look.fill.rest != p.surface_3 {
+        return look;
+    }
+    Look {
+        fill: StateFill::new(p.surface_5, p.hover(p.surface_5), p.pressed(p.surface_5)),
+        ..look
+    }
 }
 
 impl Button {
@@ -125,10 +284,10 @@ impl Button {
             tooltip: None,
             selected: false,
             aria_toggled: None,
-            aria_mixed: false,
             glyph: None,
             sub: None,
             aria_name: None,
+            in_panel: false,
         }
     }
     /// Ghost, square, glyph-only button. `label` is both the accessible name
@@ -154,7 +313,7 @@ impl Button {
         self.size = size;
         self
     }
-    /// Glyph-only 28 px wide box at the chosen height; the label becomes the
+    /// Glyph-only box as wide as it is tall; the label becomes the
     /// accessible name and default tooltip.
     pub fn square(mut self, square: bool) -> Self {
         self.square = square;
@@ -204,19 +363,21 @@ impl Button {
         self.selected = selected;
         self
     }
-    /// Expose toggle semantics without changing the look.
-    pub fn toggled(mut self, on: bool) -> Self {
-        self.aria_toggled = Some(on);
+    /// Expose toggle semantics (`bool` or a tri-state) without changing the look.
+    pub fn toggled(mut self, state: impl Into<ToggleState>) -> Self {
+        self.aria_toggled = Some(state.into());
         self
     }
-    /// Report a partial state while `toggled(false)`.
-    pub fn mixed(mut self, mixed: bool) -> Self {
-        self.aria_mixed = mixed;
-        self
-    }
-    /// Dark-surface ink and fills regardless of theme, for dark artwork banners.
+    /// Glass over artwork (dark ink and translucent white fills, whatever
+    /// the theme), for buttons on banners and backdrops.
     pub fn over_art(mut self, over_art: bool) -> Self {
         self.over_art = over_art;
+        self
+    }
+    /// The button sits on a raised panel (a toast, a menu, a sheet) and
+    /// steps one tone above it.
+    pub fn in_panel(mut self, in_panel: bool) -> Self {
+        self.in_panel = in_panel;
         self
     }
     pub fn busy(mut self, busy: bool) -> Self {
@@ -238,17 +399,14 @@ impl Button {
         self.square || self.size == ButtonSize::Icon
     }
     /// Disabled and busy buttons are inert: no tab stop, no click action.
+    #[cfg(test)]
     fn is_blocked(&self) -> bool {
         self.disabled || self.busy
     }
     /// Toggle state exposed to assistive technology; `selected` implies on.
-    fn toggled_state(&self) -> Option<Toggled> {
-        let on = self.aria_toggled.or(self.selected.then_some(true))?;
-        Some(match (on, self.aria_mixed) {
-            (true, _) => Toggled::True,
-            (false, true) => Toggled::Mixed,
-            (false, false) => Toggled::False,
-        })
+    fn toggled_state(&self) -> Option<ToggleState> {
+        self.aria_toggled
+            .or(self.selected.then_some(ToggleState::On))
     }
     /// Name exposed to assistive technology.
     fn accessible_name(&self) -> SharedString {
@@ -261,293 +419,231 @@ impl Button {
 
 /// Palette used by a button: the dark palette when over artwork, else the theme's.
 fn surface_palette(over_art: bool, themed: Palette) -> Palette {
-    if over_art {
-        let mut dark = Palette::dark();
-        dark.secondary = dark.chip_on_art;
-        dark
-    } else {
-        themed
-    }
-}
-
-/// Disabled styling takes precedence over the variant and selected state.
-fn disabled_colors(variant: ButtonVariant, p: &Palette) -> (Hsla, Hsla, Hsla) {
-    let fill = match variant {
-        ButtonVariant::Primary | ButtonVariant::Secondary => p.secondary,
-        ButtonVariant::Ghost | ButtonVariant::Outline | ButtonVariant::Destructive => {
-            transparent_black()
-        }
-    };
-    let border = match variant {
-        ButtonVariant::Ghost => transparent_black(),
-        _ => p.border,
-    };
-    (fill, p.subtle_foreground, border)
-}
-
-fn busy_bar(ink: Hsla, cx: &App) -> AnyElement {
-    let line = div().absolute().h_full();
-    let line = if motion::reduced(cx) {
-        line.w_full()
-            .bg(palette(cx).subtle_foreground)
-            .into_any_element()
-    } else {
-        line.w(relative(0.25)).bg(ink).animate_loop(
-            "button-busy-sweep",
-            timing::SPIN_PERIOD,
-            cx,
-            |el, t| el.left(relative(t * 1.25 - 0.25)),
-        )
-    };
-    div()
-        .absolute()
-        .bottom_0()
-        .left_0()
-        .right_0()
-        .h(space::S2)
-        .overflow_hidden()
-        .child(line)
-        .into_any_element()
+    if over_art { Palette::dark() } else { themed }
 }
 
 impl RenderOnce for Button {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = surface_palette(self.over_art, *palette(cx));
-        let blocked = self.is_blocked();
+        let m = metrics(cx);
         let square = self.is_square();
         let selected = self.selected && !self.disabled;
-        let (rest, hover, pressed, ink, border) = match self.variant {
-            ButtonVariant::Primary => (
-                p.primary,
-                p.primary_hover(),
-                p.primary_pressed(),
-                p.primary_foreground,
-                transparent_black(),
-            ),
-            ButtonVariant::Secondary => (
-                p.secondary,
-                p.accent,
-                p.pressed(p.secondary),
-                // Square secondary buttons are quiet utility controls.
-                if square {
-                    p.muted_foreground
-                } else {
-                    p.foreground
-                },
-                p.border,
-            ),
-            ButtonVariant::Ghost => (
-                transparent_black(),
-                p.accent,
-                p.pressed(p.secondary),
-                p.muted_foreground,
-                transparent_black(),
-            ),
-            ButtonVariant::Outline => (
-                transparent_black(),
-                p.accent,
-                p.pressed(p.secondary),
-                p.foreground,
-                p.input,
-            ),
-            ButtonVariant::Destructive => (
-                transparent_black(),
-                p.accent,
-                p.pressed(p.secondary),
-                p.destructive,
-                p.destructive.opacity(opacity::DESTRUCTIVE_EDGE),
-            ),
-        };
-        let (rest, hover, ink, border) = match (selected, self.variant) {
-            // Ghost keeps its hover fill and has no edge when selected.
-            (true, ButtonVariant::Ghost) => (p.selection, hover, p.primary_text, border),
-            (true, _) => selected_colors(&p),
-            (false, _) => (rest, hover, ink, border),
-        };
-        let (rest, ink, border) = if self.disabled {
-            disabled_colors(self.variant, &p)
+        // "On" glyphs are drawn filled.
+        let on = self.toggled_state().is_some_and(ToggleState::is_on);
+        let look = look(self.variant, selected, self.disabled, self.over_art, &p);
+        let look = if self.in_panel {
+            raised(look, &p)
         } else {
-            (rest, ink, border)
+            look
         };
-        // A keyed spring retains interpolated progress when hover reverses.
-        let hovered = window.use_keyed_state(self.id.clone(), cx, |_, _| false);
-        let target = !blocked && *hovered.read(cx);
-        let hover_state = hovered.clone();
+        let control = self.size.control();
+        let height = m.control(control);
+        let (pad, gap, role, glyph) = match control {
+            ControlSize::Lg => (BUTTON_PAD_LG, BUTTON_GAP_MD, TextRole::Title, m.icon),
+            ControlSize::Md => (BUTTON_PAD_MD, BUTTON_GAP_MD, TextRole::Body, m.icon),
+            ControlSize::Sm => (BUTTON_PAD_SM, BUTTON_GAP_SM, TextRole::Label, m.icon_sm),
+        };
+        let (ink, _) = look.ink;
         let name = self.accessible_name();
         let toggled = self.toggled_state();
         let tooltip = self
             .tooltip
             .clone()
             .or_else(|| square.then(|| self.label.clone()));
-        let button = div()
-            .id("button-face")
-            .relative()
+        let busy = self.busy;
+        // Busy hides the face (keeping its width) under a spinner.
+        let face_ink = |color: Hsla| if busy { transparent(color) } else { color };
+        let (rest_ink, hover_ink) = (face_ink(look.ink.0), face_ink(look.ink.1));
+        Pressable::new(self.id.clone(), Role::Button)
+            .name(name)
+            .when_some(toggled, |el, state| el.toggled(state))
+            .disabled(self.disabled)
+            .busy(busy)
+            .when_some(self.focus, |el, focus| el.focus_handle(focus))
+            .when_some(tooltip, |el, text| el.tooltip(text))
+            .on_click_rc(self.handler)
+            .fill(look.fill)
+            .hover_ink(rest_ink, hover_ink)
+            .hover_shadow(look.light.0, look.light.1)
+            .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .gap(if self.glyph.is_some() {
-                space::S8
+            .gap(gap)
+            .h(height)
+            .px(pad)
+            .rounded(if self.variant == ButtonVariant::Disc {
+                radius::PILL
+            } else if control == ControlSize::Lg {
+                radius::CONTROL_LG
             } else {
-                space::S6
+                radius::CONTROL
             })
-            .h(self.size.height())
-            .px(space::S12)
-            .rounded(radius::MD)
-            .border(size::HAIRLINE)
-            .border_color(border)
-            .bg(rest)
-            .text_color(ink)
-            .text(TextSize::Base)
+            .text(role)
             .weight(Weight::Semibold)
             .when(square && self.badge.is_none(), |el| {
-                el.w(size::ICON_TARGET).px(space::NONE)
+                el.w(height).px(Pixels::ZERO)
             })
             .when(square && self.badge.is_some(), |el| {
-                el.min_w(size::ICON_TARGET).px(space::S6).gap(space::S4)
+                el.min_w(height).px(BUTTON_GAP_SM).gap(BUTTON_GAP_SM)
             })
-            .when(!blocked, |el| {
-                el.group_active("button", move |s| s.bg(pressed))
+            .when_some(self.icon, |el, icon| {
+                el.child(
+                    Icon::new(icon)
+                        .size(glyph)
+                        .filled(on && icon.fills_when_on())
+                        .inherit(),
+                )
             })
-            .when_some(self.icon, |el, icon| el.child(Icon::new(icon).color(ink)))
             .children(self.glyph)
             .when(!square, |el| el.child(self.label.clone()))
             .when_some(self.sub.clone().filter(|_| !square), |el, sub| {
                 el.child(
                     div()
-                        .text(TextSize::Sm)
-                        .text_color(if selected { ink } else { p.subtle_foreground })
+                        .text(TextRole::BodySm)
+                        .tabular()
+                        .text_color(face_ink(if selected { ink } else { p.ink_3 }))
                         .child(sub),
                 )
             })
             .when_some(self.badge, |el, count| {
                 el.child(
                     div()
-                        .text(TextSize::Xs)
+                        .text(TextRole::Caption)
                         .weight(Weight::Semibold)
                         .tabular()
-                        .text_color(if self.disabled {
-                            p.subtle_foreground
+                        .text_color(face_ink(if self.disabled {
+                            p.ink_4
                         } else {
-                            p.primary_text
-                        })
+                            p.accent_text
+                        }))
                         .child(count.to_string()),
                 )
             })
-            // Absolute placement preserves label metrics and keeps the sweep inside.
-            .when(self.busy, |el| el.child(busy_bar(ink, cx)));
-        let face = if blocked {
-            button.into_any_element()
-        } else {
-            state_fill(button, "button-feedback", target, rest, hover, FEEDBACK, cx)
-        };
-        // Transparent, out-of-flow ring geometry avoids layout shifts on focus.
-        // 2 px ring, 2 px gap, offset outwards by 4 px on each side.
-        div()
-            .id(self.id)
-            .group("button")
-            .relative()
-            .flex_none()
-            .border(size::FOCUS_RING)
-            .border_color(transparent_black())
-            .p(space::S2)
-            .m(-space::S4)
-            // Ring follows the host radius: face radius + gap + ring width.
-            .rounded(radius::MD + space::S4)
-            .role(Role::Button)
-            .aria_label(name)
-            .when_some(toggled, |el, toggled| el.aria_toggled(toggled))
-            .when(!blocked, |el| {
-                el.focusable()
-                    .cursor_pointer()
-                    .focus_visible(move |s| s.border_color(p.ring))
-                    .on_hover(move |value, _, cx| {
-                        hover_state.update(cx, |state, cx| {
-                            *state = *value;
-                            cx.notify();
-                        })
-                    })
+            .when(busy, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            Spinner::new((self.id, "busy"))
+                                .size(SPINNER_INLINE)
+                                .color(ink)
+                                .decorative(true),
+                        ),
+                )
             })
-            .when_some(self.focus, |el, focus| {
-                el.track_focus(&focus.tab_stop(!blocked))
-            })
-            .tab_stop(!blocked)
-            .when_some(tooltip, |el, label| {
-                el.tooltip(crate::ui::primitives::tooltip::tooltip(label))
-            })
-            .when_some(self.handler.filter(|_| !blocked), |el, handler| {
-                el.on_click(move |event, window, cx| handler(event, window, cx))
-            })
-            .child(face)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Button, ButtonSize, ButtonVariant, disabled_colors, selected_colors, surface_palette,
-    };
+    use super::{Button, ButtonSize, ButtonVariant, look, raised, surface_palette};
     use crate::ui::primitives::IconName;
     use crate::ui::theme::Palette;
     use ::core::prelude::v1::test;
 
+    const VARIANTS: [ButtonVariant; 6] = [
+        ButtonVariant::Disc,
+        ButtonVariant::Primary,
+        ButtonVariant::Secondary,
+        ButtonVariant::Ghost,
+        ButtonVariant::Quiet,
+        ButtonVariant::Destructive,
+    ];
+
     #[test]
-    fn over_art_uses_dark_surface_in_any_theme() {
+    fn over_art_uses_the_dark_palette_in_any_theme() {
         let dark = Palette::dark();
         let p = surface_palette(true, Palette::light());
-        assert_eq!(p.foreground, dark.foreground);
-        assert_eq!(p.secondary, dark.chip_on_art);
+        assert_eq!(p.ink_1, dark.ink_1);
         assert_eq!(
-            surface_palette(false, Palette::light()).foreground,
-            Palette::light().foreground
+            surface_palette(false, Palette::light()).ink_1,
+            Palette::light().ink_1
         );
     }
 
     #[test]
-    fn disabled_palette_overrides_every_variant_in_both_themes() {
+    fn hover_is_one_tone_up_and_pressed_two() {
         for p in [Palette::dark(), Palette::light()] {
-            for variant in [
-                ButtonVariant::Primary,
-                ButtonVariant::Secondary,
-                ButtonVariant::Ghost,
-                ButtonVariant::Outline,
-                ButtonVariant::Destructive,
-            ] {
-                let (fill, ink, border) = disabled_colors(variant, &p);
-                assert_eq!(ink, p.subtle_foreground, "{variant:?}");
-                assert_eq!(
-                    fill,
-                    if matches!(variant, ButtonVariant::Primary | ButtonVariant::Secondary) {
-                        p.secondary
-                    } else {
-                        gpui::transparent_black()
-                    },
-                    "{variant:?}"
-                );
-                assert_eq!(
-                    border,
-                    if variant == ButtonVariant::Ghost {
-                        gpui::transparent_black()
-                    } else {
-                        p.border
-                    },
-                    "{variant:?}"
-                );
+            let secondary = look(ButtonVariant::Secondary, false, false, false, &p);
+            assert_eq!(
+                (
+                    secondary.fill.rest,
+                    secondary.fill.hover,
+                    secondary.fill.pressed
+                ),
+                (p.surface_3, p.surface_4, p.surface_5)
+            );
+            let primary = look(ButtonVariant::Primary, false, false, false, &p);
+            assert_eq!(
+                (primary.fill.rest, primary.fill.hover, primary.fill.pressed),
+                (p.accent, p.accent_hi, p.accent_lo)
+            );
+            // The primary glows only on hover: same layers, transparent at rest.
+            assert_eq!(primary.light.0.len(), primary.light.1.len());
+            assert_eq!(primary.light.0.last().map(|s| s.color.a), Some(0.0));
+            assert!(primary.light.1.last().is_some_and(|s| s.color.a > 0.0));
+            let ghost = look(ButtonVariant::Ghost, false, false, false, &p);
+            assert_eq!(ghost.fill.rest.a, 0.0, "ghost is ink only at rest");
+            assert_eq!(ghost.ink, (p.ink_2, p.ink_1));
+            assert_eq!(
+                look(ButtonVariant::Destructive, false, false, false, &p)
+                    .ink
+                    .0,
+                p.err
+            );
+        }
+    }
+
+    #[test]
+    fn disabled_is_ink_4_without_light_in_both_themes() {
+        for p in [Palette::dark(), Palette::light()] {
+            for variant in VARIANTS {
+                let l = look(variant, false, true, false, &p);
+                assert_eq!(l.fill.rest, l.fill.hover, "{variant:?} does not react");
+                assert!(l.light.0.is_empty(), "{variant:?}");
+                if variant == ButtonVariant::Primary {
+                    assert_ne!(l.fill.rest, p.accent, "a dimmed lamp");
+                } else if variant == ButtonVariant::Disc {
+                    assert!(l.fill.rest.a < 1.0, "a dimmed disc");
+                } else {
+                    assert_eq!(l.ink.0, p.ink_4, "{variant:?}");
+                }
             }
         }
     }
 
     #[test]
-    fn selected_state_uses_selection_tokens_in_both_themes() {
+    fn the_disc_is_white_with_dark_ink_and_ignores_selection() {
+        let p = Palette::dark();
+        let disc = look(ButtonVariant::Disc, true, false, false, &p);
+        assert_eq!(disc.fill.rest, p.ink_1);
+        assert_eq!(disc.ink.0, p.canvas);
+        assert_eq!(disc.light.0.len(), disc.light.1.len());
+        assert!(disc.light.0.iter().all(|s| s.color.a == 0.0));
+    }
+
+    #[test]
+    fn selected_state_uses_the_wash_and_lamp_ink() {
         for p in [Palette::dark(), Palette::light()] {
-            let (rest, hover, ink, edge) = selected_colors(&p);
-            assert_eq!(rest, p.selection);
-            assert_eq!(ink, p.primary_text);
-            assert!(hover.a > rest.a, "hover must deepen the tint");
-            assert_eq!(
-                (edge.h, edge.s, edge.l),
-                (p.primary.h, p.primary.s, p.primary.l)
-            );
+            let l = look(ButtonVariant::Ghost, true, false, false, &p);
+            assert_eq!(l.fill.rest, p.accent_wash);
+            assert_eq!(l.ink.0, p.accent_text);
+            assert!(l.fill.hover.a > l.fill.rest.a, "hover deepens the wash");
         }
+    }
+
+    #[test]
+    fn controls_in_raised_panels_step_up() {
+        let p = Palette::dark();
+        let base = look(ButtonVariant::Secondary, false, false, false, &p);
+        assert_eq!(raised(base, &p).fill.rest, p.surface_5);
+        let primary = look(ButtonVariant::Primary, false, false, false, &p);
+        assert_eq!(raised(primary.clone(), &p), primary);
     }
 
     #[test]
@@ -565,31 +661,29 @@ mod tests {
     }
 
     #[test]
-    fn toggle_state_follows_selected_toggled_and_mixed() {
-        use gpui::Toggled;
+    fn toggle_state_follows_selected_and_toggled() {
+        use crate::ui::primitives::ToggleState;
         assert_eq!(Button::new("b", "x").toggled_state(), None);
         assert_eq!(
             Button::new("b", "x").selected(true).toggled_state(),
-            Some(Toggled::True)
+            Some(ToggleState::On)
         );
         assert_eq!(
             Button::new("b", "x").toggled(false).toggled_state(),
-            Some(Toggled::False)
+            Some(ToggleState::Off)
         );
         assert_eq!(
             Button::new("b", "x")
-                .toggled(false)
-                .mixed(true)
+                .toggled(ToggleState::Mixed)
                 .toggled_state(),
-            Some(Toggled::Mixed)
+            Some(ToggleState::Mixed)
         );
-        // Selected is visual-only for the owner that never calls `selected`.
         assert_eq!(
             Button::new("b", "x")
                 .toggled(true)
                 .selected(false)
                 .toggled_state(),
-            Some(Toggled::True)
+            Some(ToggleState::On)
         );
     }
 
@@ -648,7 +742,7 @@ mod interaction_tests {
             ButtonVariant::Primary,
             ButtonVariant::Secondary,
             ButtonVariant::Ghost,
-            ButtonVariant::Outline,
+            ButtonVariant::Quiet,
             ButtonVariant::Destructive,
         ]
         .into_iter()

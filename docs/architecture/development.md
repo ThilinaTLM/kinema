@@ -13,7 +13,11 @@ set up that way.
 - **`unsafe_code = "forbid"`** applies to every crate except `kinema-mpv`, which
   denies `unsafe_op_in_unsafe_fn` instead and keeps its FFI in one place.
 - In the dev profile, dependencies and `kinema-mpv` build at `opt-level = 2`, so
-  codec and pixel loops stay usable in debug builds.
+  codec and pixel loops stay usable in debug builds. `kinema-desktop` and
+  `kinema-core` build at `opt-level = 1`, so layout, paint and animation in a
+  debug run are close to release. A one-line edit still rebuilds the app and
+  lab in about 5 s (measured 4.6–4.8 s at opt-level 0, 4.7–5.0 s at 1); a clean
+  rebuild of the two crates takes 35 s instead of 19 s.
 
 ### Features (`kinema-desktop`)
 
@@ -92,6 +96,7 @@ cargo test -p kinema-core --locked
 | --- | --- |
 | `RUST_LOG` | Overrides the log filter. For example, `RUST_LOG=kinema_desktop=debug`. It is the only log setting |
 | `MPV_LIBRARY_PATH` | Full path to the libmpv shared library |
+| `WGPU_VALIDATION=1` | Turns on WGPU/Vulkan API validation and debug labels (wgpu's `InstanceFlags::debugging()`). Off by default in every build profile, debug included, because it costs every frame (vendored patch 0014). Use it when you touch GPU code, and for native player probes, whose GPU-error guard only sees validation errors when it is on. The other `WGPU_*` flag variables (`WGPU_GPU_BASED_VALIDATION`, …) still apply |
 | `KINEMA_PLAYER_DIAGNOSTICS=1` | Opt-in acquisition and render cadence summaries (target `kinema_desktop::media_performance`). Off by default because it costs extra timers and log volume. Diagnostic counters for "accepted image" FPS count UI-accepted frames, not displayed frames |
 
 Logs go to stderr and to `cache/logs/kinema.YYYY-MM-DD`, keeping 7 files
@@ -106,19 +111,26 @@ starts a real player.
 
 ```sh
 cargo run -p kinema-desktop --bin ui-probe --features ui-probe --locked -- --lab --scene browse
-# Options: --light, --reduce-motion, --size WxH
+# Options: --light, --reduce-motion, --size WxH, --density pointer|touch|tv
+#          --frame client|client-tiled|caption|traffic-lights|native (or KINEMA_LAB_FRAME)
 ```
 
 The scenes include `components`, `browse`, `menus`, `sheet`, `detail`,
-`series`, `series-streams`, `states`, `tokens` and `motion`, plus `detail-live-*`
+`series`, `series-streams`, `states`, `tokens`, `density` and `motion`, plus `detail-live-*`
 fixtures, `player-subtitles` (drop hint and subtitle notice held on screen),
 `player-tracks` (subtitle menu over messy real-world track metadata),
 `player-search*` (online subtitle sheet: results, loading, empty, quota, no key, key rejected, typed title),
-`player-dock`, `player-dock-busy`, `player-dock-failure` (Next/Previous states and the failure notice) and `player-up-next` (the end-of-file card) and `player-up-next-early` (the card ahead of the end),
+`player-dock`, `player-dock-busy`, `player-dock-failure` (Next/Previous states and the failure notice), `player-dock-live` (enabled controls with the scrub preview), `player-buffering` (the stall spinner) and `player-up-next` (the end-of-file card) and `player-up-next-early` (the card ahead of the end),
 and `player`/`player-native` (real libmpv on supplied media,
 `--smoke-seconds` 1–15). The full list is in `design_lab.rs` and
 `bin/ui-probe.rs`. **Add a scene or row for every new component or visual
 token.**
+
+Production scenes (`*-live`, settings) open with client decorations like the
+app. Xvfb has no compositor, so it keeps server decorations and the frame is
+`Native`; `--frame` (or `KINEMA_LAB_FRAME` for the driver) forces a frame kind
+to draw the title bar, controls and rounded panel. The lab prints a
+`lab frame:` line with the decorations the platform granted.
 
 Never capture the user's desktop. Lab captures are candidates for review, not
 baselines. A visual-baseline pipeline is a
@@ -143,14 +155,22 @@ Linux only.
 - `agent-desktop` can reach the window over the same bus, but its `snapshot` and
   `screenshot` refuse AccessKit windows (unproven window identity), so the
   driver reads AT-SPI itself.
+- **The lab window is focused.** There is no window manager in the private
+  Xvfb, and GPUI caps inactive windows at 30 fps, so the driver sets X input
+  focus on the window it starts and on every window it switches to. Lab
+  recordings then show up to 60 distinct frames per second
+  (`frames VIDEO --rate`). On a large window the Xvfb present path can still
+  limit the rate (about 30 fps at 1440×900 on the reference laptop), so judge
+  smoothness at 1024×640 or smaller.
 - Audits and captures are review evidence, not baselines or proof that a
   platform is supported. `test_uidriver.py` tests the driver's pure logic in CI.
 
 ## Vendored patches
 
 GPUI 0.3.9 cannot present externally produced GPU textures, cannot hide
-individual windows, does not expose key repeat and cannot hide the pointer on
-request. Kinema therefore owns **reproducible patches** for `gpui-pre`, `gpui-pre-wgpu`, `gpui-pre-apple`,
+individual windows, does not expose key repeat, cannot hide the pointer on
+request, turns on Vulkan validation in every debug build and drops the
+accessibility nodes of reused cached views. Kinema therefore owns **reproducible patches** for `gpui-pre`, `gpui-pre-wgpu`, `gpui-pre-apple`,
 `gpui-pre-windows` and `wgpu-hal`. They are applied through root
 `[patch.crates-io]` to sources in `vendor/`.
 
@@ -160,6 +180,8 @@ request. Kinema therefore owns **reproducible patches** for `gpui-pre`, `gpui-pr
 | 0010–0011 | `Window::{hide_window, show_window}` for close-to-background |
 | 0012 | `KeystrokeEvent::is_held` (native key-repeat state) |
 | 0013 | `App::hide_cursor_until_mouse_moves` (pointer hiding over idle video) |
+| 0014 | Opt-in WGPU validation (`WGPU_VALIDATION=1`) instead of on in every debug build |
+| 0015 | Reused cached views keep their accessibility nodes, focus and actions; test windows can activate accessibility (`VisualTestContext::{simulate_a11y_activation, a11y_tree, simulate_a11y_action}`) |
 
 `vendor/souvlaki` is a separate media-controls fork, documented in
 `vendor/souvlaki/KINEMA-PATCH.md`.
@@ -206,6 +228,7 @@ the change. CI results never count as qualification.
 | Build + unit tests (CI) | ✓ | ✓ | ✓ |
 | Hands-on GUI use | ✓ (Wayland/X11) | — | — |
 | Embedded GPU-surface playback | Scoped SDR tests on Intel/Mesa | Compiles only | Compiles only |
+| Client window frame (header as title bar) | Wayland (KDE): Client; X11 with a compositor: Client; X11 without one (Xvfb): falls back to server decorations | Unqualified (caption buttons drawn) | Unqualified (traffic-light origin unverified) |
 | Keyring, tray, media keys, inhibition | Scoped | Unqualified | Unqualified |
 | HDR | Rejected by design | Rejected | Rejected |
 

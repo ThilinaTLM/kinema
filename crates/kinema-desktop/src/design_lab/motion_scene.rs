@@ -4,7 +4,12 @@ use gpui::{prelude::*, *};
 
 use crate::{
     ui::blocks::poster_card::PosterCard,
-    ui::motion::{self, AnimateExt, Axis, Effect, Presence, Transition, lerp, transition::*},
+    ui::motion::{
+        self, AnimateExt, Axis, Effect, Presence, Transition,
+        interaction::state_spring,
+        lerp,
+        transition::{self, *},
+    },
     ui::primitives::{
         Skeleton,
         button::{Button, ButtonSize, ButtonVariant},
@@ -13,24 +18,11 @@ use crate::{
         self, Palette,
         motion::timing,
         opacity, radius, space as s,
-        typography::{TextSize, TypeExt, Weight},
+        typography::{TextRole, TypeExt, Weight},
     },
 };
 
-const PRESETS: [(&str, Transition); 12] = [
-    ("FEEDBACK", FEEDBACK),
-    ("HOVER", HOVER),
-    ("DISCLOSE", DISCLOSE),
-    ("POPUP_IN", POPUP_IN),
-    ("POPUP_OUT", POPUP_OUT),
-    ("CONTENT", CONTENT),
-    ("COLUMN", COLUMN),
-    ("CROSSFADE", CROSSFADE),
-    ("SHEET", SHEET),
-    ("FLIGHT", FLIGHT),
-    ("CARD_OVERLAY", CARD_OVERLAY),
-    ("CARD_OVERLAY_OUT", CARD_OVERLAY_OUT),
-];
+const PRESETS: [(&str, Transition); transition::ALL.len()] = transition::ALL;
 
 #[derive(Clone, Copy)]
 struct Replay {
@@ -40,6 +32,9 @@ struct Replay {
 
 pub(super) struct MotionScene {
     replay: [Option<Replay>; PRESETS.len()],
+    /// Side of the spring comparison track (retarget mid-flight to see
+    /// velocity carry over).
+    toggled: bool,
     runs: u64,
     presence: Entity<Presence>,
     card: Entity<PosterCard>,
@@ -54,25 +49,23 @@ fn col() -> Div {
 }
 fn muted(text: impl Into<SharedString>, p: Palette) -> Div {
     div()
-        .text(TextSize::Sm)
+        .text(TextRole::BodySm)
         .mono()
-        .text_color(p.muted_foreground)
+        .text_color(p.ink_2)
         .child(text.into())
 }
 fn section(title: &'static str, note: &'static str, p: Palette) -> Div {
-    col().gap(s::S12).child(
-        div()
-            .pb(s::S4)
-            .border_b_1()
-            .border_color(p.border)
-            .child(
-                div()
-                    .text(TextSize::Lg)
-                    .weight(Weight::Semibold)
-                    .child(title),
-            )
-            .child(muted(note, p)),
-    )
+    col()
+        .gap(s::S12)
+        .p(s::S20)
+        .rounded(radius::PANEL)
+        .bg(p.surface_1)
+        .shadow(theme::lighting::rim(&p))
+        .child(
+            div()
+                .child(div().text(TextRole::Headline).child(title))
+                .child(muted(note, p)),
+        )
 }
 
 fn describe(preset: Transition) -> String {
@@ -82,18 +75,18 @@ fn describe(preset: Transition) -> String {
         Effect::Rise(d) => format!("rise {}px", f32::from(d)),
         Effect::Slide(Axis::X, d) => format!("slide x {}px", f32::from(d)),
         Effect::Slide(Axis::Y, d) => format!("slide y {}px", f32::from(d)),
-        Effect::Lift(d) => format!("lift {}px", f32::from(d)),
     };
     let delay = if preset.delay.is_zero() {
         String::new()
     } else {
         format!(" · +{} ms", preset.delay.as_millis())
     };
-    format!(
-        "{} ms · {:?}{delay} · {effect}",
-        preset.duration.as_millis(),
-        preset.ease
-    )
+    let settle = preset.resolved(false).duration.as_millis();
+    let spring = theme::motion::Spring::ALL
+        .iter()
+        .find(|(_, s)| *s == preset.spring)
+        .map_or("custom", |(name, _)| name);
+    format!("{spring} spring · settles {settle} ms{delay} · {effect}")
 }
 
 impl MotionScene {
@@ -113,6 +106,7 @@ impl MotionScene {
         });
         Self {
             replay: [None; PRESETS.len()],
+            toggled: false,
             runs: 0,
             presence,
             card,
@@ -136,28 +130,20 @@ impl MotionScene {
             .relative()
             .w(px(168.))
             .h(s::S32)
-            .rounded(radius::MD)
-            .bg(p.primary)
+            .rounded(radius::CONTROL)
+            .bg(p.accent)
             .flex()
             .items_center()
             .justify_center()
-            .text(TextSize::Sm)
-            .text_color(p.primary_foreground)
+            .text(TextRole::BodySm)
+            .text_color(p.accent_ink)
             .child(name);
         let apply = move |el: Div, shown: f32| match effect {
             Effect::None => el.opacity(lerp(opacity::PULSE_MIN, 1.0, shown)),
             _ => effect.apply(el, shown),
         };
         match self.replay[index] {
-            None => apply(
-                sample,
-                if matches!(effect, Effect::Lift(_)) {
-                    0.0
-                } else {
-                    1.0
-                },
-            )
-            .into_any_element(),
+            None => apply(sample, 1.0).into_any_element(),
             Some(Replay { enter, run }) => {
                 let id = ElementId::NamedInteger(format!("motion-{name}").into(), run);
                 sample.animate_with(id, preset, cx, move |el, shown| {
@@ -180,7 +166,7 @@ impl MotionScene {
                             .flex_none()
                             .child(
                                 div()
-                                    .text(TextSize::Base)
+                                    .text(TextRole::Body)
                                     .weight(Weight::Medium)
                                     .child(name),
                             )
@@ -222,14 +208,15 @@ impl MotionScene {
                     .relative()
                     .w(px(280.))
                     .p(s::S16)
-                    .rounded(radius::XL)
-                    .bg(p.popover)
-                    .border_1()
-                    .border_color(p.border)
-                    .shadow(theme::elevation::lg(&p))
+                    .rounded(radius::POPOVER)
+                    .bg(p.surface_3)
+                    .shadow(theme::lighting::stack([
+                        theme::lighting::rim_strong(&p),
+                        theme::lighting::lift_3(&p),
+                    ]))
                     .child(
                         div()
-                            .text(TextSize::Base)
+                            .text(TextRole::Body)
                             .weight(Weight::Medium)
                             .child("Presence panel"),
                     )
@@ -257,10 +244,77 @@ impl MotionScene {
             .child(div().w(px(320.)).h(px(110.)).pt(s::S8).children(panel))
     }
 
+    /// Every spring token drives a knob across one track; clicking again
+    /// mid-flight retargets it and keeps its velocity.
+    fn springs_demo(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let travel = px(360.);
+        let mut tracks = col().gap(s::S12);
+        for (name, spring) in theme::motion::Spring::ALL {
+            let preset = Transition { spring, ..TOGGLE };
+            let knob = div()
+                .absolute()
+                .top(px(2.))
+                .size(px(20.))
+                .rounded(radius::PILL)
+                .bg(p.accent)
+                .shadow(theme::lighting::glow(p.accent_glow));
+            let knob = state_spring(
+                knob,
+                SharedString::from(format!("lab-spring-{name}")),
+                self.toggled,
+                preset,
+                cx,
+                move |el, t| el.left(travel * t),
+            );
+            tracks = tracks.child(
+                row()
+                    .child(
+                        muted(
+                            format!(
+                                "{name} · {} ms · ζ {} · settles {} ms",
+                                spring.response.as_millis(),
+                                spring.damping_ratio,
+                                transition::settle_time(spring).as_millis()
+                            ),
+                            p,
+                        )
+                        .w(px(300.))
+                        .flex_none(),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .w(travel + px(24.))
+                            .h(px(24.))
+                            .rounded(radius::PILL)
+                            .bg(p.canvas.blend(p.well))
+                            .child(knob),
+                    ),
+            );
+        }
+        col()
+            .gap(s::S12)
+            .child(
+                row().child(
+                    Button::new("lab-springs", "Flip (click again mid-flight)")
+                        .variant(ButtonVariant::Secondary)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggled = !this.toggled;
+                            cx.notify();
+                        })),
+                ),
+            )
+            .child(tracks)
+    }
+
     fn pulse_demo(&self, p: Palette, cx: &App) -> Div {
         let reduced = motion::reduced(cx);
         let pulse = pulsating_between(opacity::PULSE_MIN, 1.0);
-        let block = div().w(px(168.)).h(s::S32).rounded(radius::MD).bg(p.muted);
+        let block = div()
+            .w(px(168.))
+            .h(s::S32)
+            .rounded(radius::CONTROL)
+            .bg(p.surface_3);
         let loop_block = if reduced {
             block.opacity(1.0).into_any_element()
         } else {
@@ -296,13 +350,12 @@ impl Render for MotionScene {
                     .justify_between()
                     .child(
                         div()
-                            .text(TextSize::Xxl)
-                            .weight(Weight::Semibold)
+                            .text(TextRole::Display)
                             .child("Motion"),
                     )
                     .child(muted(
                         if reduced {
-                            "reduced motion: ON · every preset resolves to 0 ms"
+                            "reduced motion: ON · ≤ 100 ms crossfades, no movement or loops"
                         } else {
                             "reduced motion: off (use --reduce-motion)"
                         },
@@ -312,7 +365,7 @@ impl Render for MotionScene {
             .child(
                 section(
                     "Transition presets",
-                    "Enter / Exit replays the preset on its sample.",
+                    "Enter / Exit replays the preset on its sample; entries start visible (0.3).",
                     p,
                 )
                 .child(self.preset_rows(p, cx)),
@@ -328,13 +381,21 @@ impl Render for MotionScene {
             .child(
                 section(
                     "CardHover",
-                    "Lift, then scrim and four staggered rows after hover intent.",
+                    "Posters never move: light, scrim and facts start at once; two row groups 20 ms apart.",
                     p,
                 )
                 .child(div().pt(s::S8).child(self.card.clone())),
             )
             .child(
-                section("Pulse loop", "Skeleton / loading shimmer.", p)
+                section(
+                    "Springs",
+                    "snap · quick · smooth · lively; k = (2π/response)², c = 4πζ/response.",
+                    p,
+                )
+                .child(self.springs_demo(p, cx)),
+            )
+            .child(
+                section("Loop", "Loading loop, phase-locked (repeat_synced).", p)
                     .child(self.pulse_demo(p, cx)),
             )
     }

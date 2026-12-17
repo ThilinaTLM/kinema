@@ -1,0 +1,1126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kinema · Design language “Lamp” · direction board</title>
+<style>
+/* Fonts: bundled, offline (OFL). Latin subsets of the variable fonts; the app
+   would bundle static instances because GPUI ignores variable axes. */
+@font-face { font-family: "Mona Sans"; src: url("assets/fonts/MonaSans.woff2") format("woff2"); font-weight: 200 900; font-stretch: 75% 125%; }
+@font-face { font-family: "Archivo"; src: url("assets/fonts/Archivo.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; }
+@font-face { font-family: "Instrument Sans"; src: url("assets/fonts/InstrumentSans.woff2") format("woff2"); font-weight: 400 700; font-stretch: 75% 100%; }
+@font-face { font-family: "JetBrains Mono"; src: url("assets/fonts/JetBrainsMono.woff2") format("woff2"); font-weight: 100 800; }
+
+/* ───────────────────────── Tokens (proposed) ───────────────────────── */
+:root {
+  /* Color · canvas and surfaces: tone steps, no borders */
+  --canvas: #07080A;
+  --surface-1: #0E0F12;   /* panels on canvas */
+  --well: rgba(0,0,0,.38);  /* sunken: tracks, wells, inputs (relative to the parent tone) */
+  --well-hover: rgba(0,0,0,.28);
+  --surface-2: #14151A;   /* raised: rows, cards */
+  --surface-3: #1B1C22;   /* controls at rest, menus */
+  --surface-4: #24262D;   /* hover */
+  --surface-5: #2E3038;   /* pressed / active thumb */
+  /* Ink */
+  --ink-1: #F3F3F5;
+  --ink-2: #A9ACB4;
+  --ink-3: #70737C;
+  --ink-4: #4A4D55;
+  /* Brand (kept) */
+  --accent: #FF7A45;
+  --accent-hi: #FF915F;
+  --accent-lo: #E8642F;
+  --accent-ink: #1C0D06;
+  --accent-text: #FF9B72;
+  --accent-glow: rgba(255,122,69,.42);
+  --accent-wash: rgba(255,122,69,.12);
+  /* Status */
+  --ok: #3ED08A; --warn: #F4A62A; --err: #FF5F5F; --info: #8EA6FF;
+  /* Light, not lines */
+  --rim: inset 0 1px 0 rgba(255,255,255,.055);          /* key light on top edge */
+  --rim-strong: inset 0 1px 0 rgba(255,255,255,.10);
+  --lift-1: 0 1px 2px rgba(0,0,0,.40), 0 4px 12px rgba(0,0,0,.28);
+  --lift-2: 0 2px 6px rgba(0,0,0,.45), 0 16px 36px rgba(0,0,0,.45);
+  --lift-3: 0 4px 10px rgba(0,0,0,.5), 0 28px 64px rgba(0,0,0,.6);
+  --halo: 0 0 0 2px var(--accent-text), 0 0 18px 2px var(--accent-glow);
+  --scrim: linear-gradient(180deg, rgba(7,8,10,0) 0%, rgba(7,8,10,.72) 55%, rgba(7,8,10,.96) 100%);
+  /* Shape */
+  --r-control: 8px; --r-poster: 10px; --r-panel: 14px; --r-sheet: 20px; --r-pill: 999px;
+  /* Space · 4 px rhythm */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px;
+  /* Pointer metrics */
+  --control-sm: 28px; --control-md: 32px; --row: 36px;
+  /* Type families (switchable on this board) */
+  --ui: "Mona Sans", system-ui, sans-serif;
+  --display: "Archivo", "Mona Sans", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --display-stretch: 75%;
+  /* Motion: springs as CSS linear() approximations (critically damped / light bounce) */
+  --spring-fast: linear(0, 0.31 8%, 0.64 18%, 0.86 30%, 0.96 44%, 0.995 62%, 1);
+  --spring: linear(0, 0.21 7%, 0.52 17%, 0.78 29%, 0.93 42%, 0.99 58%, 1.005 76%, 1);
+  --spring-bounce: linear(0, 0.3 9%, 0.74 22%, 1.03 37%, 1.06 46%, 1.02 60%, 0.995 78%, 1);
+  --t-fast: 140ms; --t: 220ms; --t-slow: 360ms;
+}
+[data-ui="instrument"] { --ui: "Instrument Sans", system-ui, sans-serif; }
+[data-display="mona"] { --display: "Mona Sans", sans-serif; --display-stretch: 125%; }
+[data-display="archivo-wide"] { --display-stretch: 125%; }
+
+/* ───────────────────────── Board chrome ───────────────────────── */
+* { box-sizing: border-box; }
+html { background: var(--canvas); }
+body { margin: 0; color: var(--ink-1); font: 400 13px/18px var(--ui); -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 32px 40px 120px; }
+.board-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 8px 0 28px; }
+.eyebrow { font: 600 11px/14px var(--display); font-stretch: 125%; text-transform: uppercase; color: var(--ink-3); }
+h1.board { font: 800 44px/46px var(--display); font-stretch: var(--display-stretch); margin: 6px 0 0; letter-spacing: 0; }
+.sub { color: var(--ink-2); max-width: 640px; font-size: 14px; line-height: 21px; margin-top: 10px; }
+.toc { position: sticky; top: 0; z-index: 50; display: flex; gap: 4px; padding: 10px 0; background: linear-gradient(var(--canvas) 70%, transparent); flex-wrap: wrap; }
+.toc a { color: var(--ink-2); text-decoration: none; font-weight: 500; padding: 6px 10px; border-radius: var(--r-control); }
+.toc a:hover { background: var(--surface-3); color: var(--ink-1); }
+.toc .sp { flex: 1; }
+.opts { display: flex; gap: 8px; align-items: center; }
+.opts label { color: var(--ink-3); font-size: 11px; }
+section.sec { padding-top: 56px; }
+.sec > h2 { font: 700 26px/30px var(--display); font-stretch: var(--display-stretch); margin: 0 0 4px; }
+.sec > p.lede { color: var(--ink-2); margin: 0 0 22px; max-width: 760px; font-size: 14px; line-height: 21px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.panel { background: var(--surface-1); border-radius: var(--r-panel); padding: 20px; box-shadow: var(--rim); }
+.panel h3 { margin: 0 0 14px; font: 600 11px/14px var(--display); font-stretch: 125%; text-transform: uppercase; color: var(--ink-3); }
+.note { color: var(--ink-3); font-size: 12px; line-height: 17px; margin-top: 12px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.col { display: flex; flex-direction: column; gap: 10px; }
+.mono { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); }
+.tab { font-variant-numeric: tabular-nums; }
+
+/* ───────────────────────── Foundations ───────────────────────── */
+.swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+.sw { border-radius: 10px; height: 72px; padding: 8px; display: flex; flex-direction: column; justify-content: flex-end; box-shadow: var(--rim); }
+.sw b { font: 600 11px/14px var(--ui); } .sw span { font: 400 10.5px/13px var(--mono); opacity: .75; }
+.ramp { display: flex; flex-direction: column; gap: 14px; }
+.ramp .r { display: grid; grid-template-columns: 150px 1fr; align-items: baseline; gap: 16px; }
+.ramp .r .mono { font-size: 11px; }
+.t-hero { font: 850 64px/60px var(--display); font-stretch: var(--display-stretch); text-transform: uppercase; }
+.t-display { font: 800 40px/42px var(--display); font-stretch: var(--display-stretch); }
+.t-headline { font: 650 22px/28px var(--ui); }
+.t-title { font: 600 15px/20px var(--ui); }
+.t-body { font: 400 13px/19px var(--ui); color: var(--ink-2); }
+.t-body-lg { font: 400 15px/23px var(--ui); color: var(--ink-2); }
+.t-label { font: 550 12px/16px var(--ui); }
+.t-caption { font: 500 11px/14px var(--ui); color: var(--ink-3); }
+.t-over { font: 650 10.5px/13px var(--display); font-stretch: 125%; text-transform: uppercase; color: var(--ink-3); }
+.elev { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; padding: 18px; background: var(--canvas); border-radius: var(--r-panel); }
+.elev div { height: 96px; border-radius: var(--r-panel); display: grid; place-items: center; color: var(--ink-2); font-weight: 500; }
+
+/* ───────────────────────── Components ───────────────────────── */
+.btn { --h: var(--control-md); height: var(--h); padding: 0 14px; border: 0; border-radius: var(--r-control); display: inline-flex; align-items: center; gap: 7px;
+  font: 600 13px/1 var(--ui); color: var(--ink-1); background: var(--surface-3); box-shadow: var(--rim); cursor: pointer; outline: none;
+  transition: background var(--t-fast) var(--spring-fast), box-shadow var(--t) var(--spring), transform var(--t-fast) var(--spring-fast), color var(--t-fast); }
+.btn svg { width: 16px; height: 16px; flex: none; }
+.btn:hover { background: var(--surface-4); }
+.btn:active { background: var(--surface-5); transform: translateY(.5px); }
+.btn:focus-visible { box-shadow: var(--rim), var(--halo); }
+.btn.sm { --h: var(--control-sm); padding: 0 10px; font-size: 12px; gap: 6px; }
+.btn.sm svg { width: 14px; height: 14px; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 0 0 0 transparent; }
+.btn.primary:hover { background: var(--accent-hi); box-shadow: inset 0 1px 0 rgba(255,255,255,.32), 0 6px 22px -4px var(--accent-glow); }
+.btn.primary:active { background: var(--accent-lo); }
+.btn.ghost { background: transparent; box-shadow: none; color: var(--ink-2); }
+.btn.ghost:hover { background: var(--surface-3); color: var(--ink-1); }
+.btn.quiet { background: var(--surface-2); }
+.btn.danger { color: var(--err); }
+.btn.icon { width: var(--h); padding: 0; justify-content: center; }
+.btn[disabled] { color: var(--ink-4); background: var(--surface-2); box-shadow: none; cursor: default; }
+.btn.primary[disabled] { background: #5a3020; color: #2b150c; }
+.btn.busy { position: relative; color: transparent !important; }
+.btn.busy::after { content: ""; position: absolute; inset: 0; margin: auto; width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(28,13,6,.25); border-top-color: var(--accent-ink); animation: spin .8s linear infinite; }
+.kbd { font: 500 10.5px/1 var(--mono); color: var(--ink-3); background: var(--surface-4); padding: 3px 5px; border-radius: 5px; box-shadow: var(--rim); }
+
+/* Segmented with sliding thumb */
+.seg { position: relative; display: inline-flex; background: var(--well); border-radius: calc(var(--r-control) + 2px); padding: 2px; box-shadow: inset 0 1px 2px rgba(0,0,0,.5); }
+.seg button { position: relative; z-index: 1; height: 28px; padding: 0 12px; border: 0; background: none; color: var(--ink-3); font: 600 12.5px/1 var(--ui); cursor: pointer; border-radius: var(--r-control); display: inline-flex; gap: 6px; align-items: center; transition: color var(--t-fast); }
+.seg button svg { width: 14px; height: 14px; }
+.seg button:hover { color: var(--ink-1); }
+.seg button[aria-selected="true"] { color: var(--ink-1); }
+.seg .thumb { position: absolute; z-index: 0; top: 2px; bottom: 2px; border-radius: var(--r-control); background: var(--surface-4); box-shadow: var(--rim-strong), 0 1px 3px rgba(0,0,0,.45); transition: left var(--t) var(--spring), width var(--t) var(--spring); }
+
+/* Text tabs (scope) */
+.tabs { display: inline-flex; gap: 2px; }
+.tabs button { position: relative; background: none; border: 0; color: var(--ink-3); font: 650 13px/1 var(--ui); padding: 9px 10px; cursor: pointer; border-radius: var(--r-control); }
+.tabs button:hover { color: var(--ink-1); }
+.tabs button[aria-selected="true"] { color: var(--ink-1); }
+.tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 1px; height: 2px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 10px var(--accent-glow); }
+
+/* Field */
+.field { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; background: var(--well); border-radius: var(--r-control); box-shadow: inset 0 1px 2px rgba(0,0,0,.45), 0 1px 0 rgba(255,255,255,.04); color: var(--ink-3); transition: box-shadow var(--t) var(--spring), background var(--t-fast); }
+.field svg { width: 15px; height: 15px; flex: none; }
+.field input { all: unset; flex: 1; color: var(--ink-1); font: 400 13px/1 var(--ui); min-width: 0; }
+.field input::placeholder { color: var(--ink-3); }
+.field:hover { background: var(--well-hover); }
+.field:focus-within { background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--accent-text), 0 0 16px -2px var(--accent-glow); color: var(--ink-2); }
+.field.invalid { box-shadow: inset 0 0 0 1.5px var(--err); }
+.field-label { font: 550 12px/16px var(--ui); color: var(--ink-2); margin-bottom: 6px; }
+.field-hint { font: 400 11.5px/15px var(--ui); color: var(--ink-3); margin-top: 6px; } .field-hint.err { color: var(--err); }
+
+/* Toggles */
+.switch { width: 34px; height: 20px; border-radius: 999px; background: var(--surface-5); position: relative; cursor: pointer; transition: background var(--t) var(--spring); box-shadow: inset 0 1px 2px rgba(0,0,0,.4); flex: none; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.5); transition: transform var(--t) var(--spring-bounce); }
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch[aria-checked="true"]::after { transform: translateX(14px); }
+.check { width: 18px; height: 18px; border-radius: 5px; background: var(--surface-4); display: grid; place-items: center; cursor: pointer; box-shadow: var(--rim); transition: background var(--t-fast); flex: none; }
+.check svg { width: 12px; height: 12px; color: var(--accent-ink); opacity: 0; transform: scale(.6); transition: opacity var(--t-fast), transform var(--t) var(--spring-bounce); }
+.check[aria-checked="true"] { background: var(--accent); }
+.check[aria-checked="true"] svg { opacity: 1; transform: scale(1); }
+.lbl { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-1); font-weight: 500; cursor: pointer; user-select: none; }
+
+/* Badges: text-forward, never outlined */
+.badge { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; background: var(--surface-3); color: var(--ink-2); font: 650 10.5px/1 var(--display); font-stretch: 112%; text-transform: uppercase; }
+.badge svg { width: 11px; height: 11px; }
+.badge.rating { color: var(--ink-1); font: 650 11.5px/1 var(--ui); text-transform: none; }
+.badge.rating svg { color: #F5C451; }
+.badge.ok { color: var(--ok); background: rgba(62,208,138,.10); }
+.badge.warn { color: var(--warn); background: rgba(244,166,42,.10); }
+.badge.err { color: var(--err); background: rgba(255,95,95,.10); }
+.badge.accent { color: var(--accent-text); background: var(--accent-wash); }
+.badge.on-art { background: rgba(7,8,10,.72); color: #fff; }
+
+/* Menu */
+.menu { width: 236px; background: var(--surface-3); border-radius: 12px; padding: 5px; box-shadow: var(--rim-strong), var(--lift-3); }
+.mi { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 9px; border-radius: 7px; color: var(--ink-1); font-weight: 500; cursor: default; }
+.mi svg { width: 15px; height: 15px; color: var(--ink-2); }
+.mi .k { margin-left: auto; } 
+.mi:hover, .mi.hl { background: var(--surface-5); }
+.mi.danger { color: var(--err); } .mi.danger svg { color: var(--err); }
+.msep { height: 1px; margin: 5px 9px; background: rgba(255,255,255,.06); }
+.mhead { padding: 7px 9px 5px; }
+
+/* Toast */
+.toast { width: 340px; display: grid; grid-template-columns: 28px 1fr auto; gap: 2px 10px; align-items: start; background: var(--surface-3); border-radius: 12px; padding: 12px 12px 12px 12px; box-shadow: var(--rim-strong), var(--lift-3); position: relative; overflow: hidden; }
+.toast .ic { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; }
+.toast .ic svg { width: 16px; height: 16px; }
+.toast b { font: 600 13px/18px var(--ui); } .toast p { margin: 0; grid-column: 2; color: var(--ink-2); font-size: 12.5px; line-height: 17px; }
+.toast .act { grid-column: 2; margin-top: 8px; }
+/* A control is always one tone above its container. */
+.toast .btn:not(.primary), .menu .btn:not(.primary) { background: var(--surface-5); }
+.toast .btn:not(.primary):hover { background: #383a43; }
+.toast .x { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; color: var(--ink-3); }
+.toast .x:hover { background: var(--surface-5); color: var(--ink-1); }
+.toast .x svg { width: 13px; height: 13px; }
+.toast .timer { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); opacity: .7; animation: timer 5s linear infinite; }
+
+/* Rows */
+.list { background: var(--surface-1); border-radius: var(--r-panel); padding: 4px; box-shadow: var(--rim); }
+.li { position: relative; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 9px; cursor: default; transition: background var(--t-fast); }
+.li:hover { background: var(--surface-2); }
+.li.sel { background: var(--surface-3); }
+.li.sel::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--accent); box-shadow: 0 0 10px var(--accent-glow); }
+.li b { font: 600 13px/18px var(--ui); display: block; }
+.li .meta { color: var(--ink-3); font-size: 12px; line-height: 16px; display: flex; gap: 8px; align-items: center; }
+.li .tags { display: flex; gap: 4px; }
+.dot { width: 3px; height: 3px; border-radius: 50%; background: var(--ink-4); }
+
+/* Tooltip */
+.tip { display: inline-flex; gap: 8px; align-items: center; background: var(--surface-5); color: var(--ink-1); font: 500 11.5px/1 var(--ui); padding: 7px 8px; border-radius: 7px; box-shadow: var(--lift-2); }
+
+/* ───────────────────────── Loading ───────────────────────── */
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes sheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes comet { 0% { transform: translateX(-40%); } 100% { transform: translateX(260%); } }
+@keyframes breathe { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+@keyframes timer { from { width: 100%; } to { width: 0; } }
+@keyframes fill { 0% { width: 6%; } 70% { width: 78%; } 100% { width: 78%; } }
+.ph { position: relative; overflow: hidden; border-radius: var(--r-poster); aspect-ratio: 2/3; background: var(--c, #1a1b22); }
+.ph::before { content: ""; position: absolute; inset: 0; background: radial-gradient(120% 70% at 30% 20%, rgba(255,255,255,.06), transparent 60%); }
+.ph::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.07) 50%, transparent 70%); animation: sheen 1.6s var(--spring) infinite; }
+.ph.flat { --c: #15161b; }
+.skl { height: 10px; border-radius: 5px; background: var(--surface-3); position: relative; overflow: hidden; }
+.skl::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.06) 50%, transparent 70%); animation: sheen 1.6s ease-in-out infinite; }
+.bar { height: 3px; border-radius: 3px; background: var(--surface-4); position: relative; overflow: visible; }
+.bar > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, var(--accent-lo), var(--accent)); width: 42%; }
+.bar > i::after { content: ""; position: absolute; right: -1px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: #FFB08F; box-shadow: 0 0 12px 3px var(--accent-glow); }
+.bar.anim > i { animation: fill 3.2s var(--spring) infinite; }
+.bar.ind { overflow: hidden; }
+.bar.ind > i { width: 34%; background: linear-gradient(90deg, transparent, var(--accent) 70%, #FFB08F); animation: comet 1.25s cubic-bezier(.45,.05,.35,1) infinite; }
+.bar.ind > i::after { display: none; }
+.ring { width: var(--d, 28px); height: var(--d, 28px); border-radius: 50%; position: relative; }
+.ring svg { width: 100%; height: 100%; animation: spin 0.9s linear infinite; }
+.ringd svg { transform: rotate(-90deg); }
+.buffer { width: 260px; aspect-ratio: 16/9; border-radius: 12px; position: relative; overflow: hidden; background: linear-gradient(135deg, #2a1d3a, #0c2b33 60%, #10151c); display: grid; place-items: center; }
+.buffer::before { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.35); }
+.buffer .ring { position: relative; --d: 40px; }
+.buffer small { position: absolute; bottom: 10px; left: 12px; color: rgba(255,255,255,.8); font-weight: 500; }
+
+/* ───────────────────────── Posters & screens ───────────────────────── */
+.poster { position: relative; aspect-ratio: 2/3; border-radius: var(--r-poster); overflow: hidden; background: var(--art); box-shadow: var(--lift-1);
+  transition: transform var(--t) var(--spring), box-shadow var(--t) var(--spring); cursor: pointer; }
+.poster::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, rgba(255,255,255,.06), transparent 40%); opacity: 0; transition: opacity var(--t-fast); }
+.poster::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255,255,255,.05); pointer-events: none; }
+.poster .art-title { position: absolute; left: 10px; right: 10px; bottom: 12px; font: 850 17px/17px var(--display); font-stretch: 75%; text-transform: uppercase; color: rgba(255,255,255,.92); text-shadow: 0 2px 12px rgba(0,0,0,.5); }
+.poster .top { position: absolute; top: 7px; left: 7px; right: 7px; display: flex; justify-content: space-between; }
+.poster .save { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; background: rgba(7,8,10,.62); color: #fff; opacity: 0; transition: opacity var(--t-fast); }
+.poster .save svg { width: 14px; height: 14px; }
+.poster .save.on { opacity: 1; color: var(--accent); }
+.poster .reveal { position: absolute; inset: auto 0 0 0; padding: 40px 10px 10px; background: var(--scrim); transform: translateY(8px); opacity: 0; transition: opacity var(--t) var(--spring), transform var(--t) var(--spring); }
+.poster .reveal b { font: 650 13px/17px var(--ui); display: block; }
+.poster .reveal span { font-size: 11.5px; color: var(--ink-2); }
+.poster:hover { box-shadow: 0 0 0 1.5px rgba(255,255,255,.22), var(--lift-2); }
+.poster:hover::before { opacity: 1; }
+.poster:hover .save { opacity: 1; }
+.poster:hover .reveal { opacity: 1; transform: none; }
+.poster:hover .art-title { opacity: 0; transition: opacity var(--t-fast); }
+.poster.focus { box-shadow: var(--halo), var(--lift-2); }
+
+.window { border-radius: 14px; overflow: hidden; background: var(--canvas); box-shadow: 0 0 0 1px rgba(255,255,255,.06), 0 40px 120px rgba(0,0,0,.6); position: relative; }
+.titlebar { height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 12px; background: #050607; }
+.titlebar i { width: 11px; height: 11px; border-radius: 50%; background: #2a2c33; }
+.titlebar span { margin: 0 auto; color: var(--ink-4); font-size: 11.5px; font-weight: 500; transform: translateX(-24px); }
+.appbar { position: absolute; top: 30px; left: 0; right: 0; z-index: 5; height: 56px; display: flex; align-items: center; gap: 14px; padding: 0 20px;
+  background: linear-gradient(180deg, rgba(7,8,10,.92), rgba(7,8,10,.55) 70%, rgba(7,8,10,0)); }
+.logo { width: 26px; height: 26px; border-radius: 8px; background: radial-gradient(circle at 35% 30%, #FFB08F, var(--accent) 55%, #C4471B); display: grid; place-items: center; box-shadow: 0 4px 14px -4px var(--accent-glow); }
+.logo::after { content: ""; width: 0; height: 0; border-left: 8px solid var(--accent-ink); border-top: 5px solid transparent; border-bottom: 5px solid transparent; margin-left: 2px; }
+.appbar .search { width: 340px; margin: 0 auto; }
+.appbar .end { display: flex; gap: 2px; align-items: center; }
+.appbar .end .btn { color: var(--ink-2); }
+.badge-dot { position: relative; }
+.badge-dot::after { content: ""; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--canvas), 0 0 8px var(--accent-glow); }
+
+.browse { padding: 96px 20px 28px; background:
+  radial-gradient(60% 50% at 15% 0%, rgba(255,122,69,.10), transparent 70%),
+  radial-gradient(50% 45% at 85% 5%, rgba(110,72,190,.12), transparent 70%), var(--canvas); }
+.browse .shelf-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 12px; }
+.browse .shelf-h h4 { margin: 0; font: 700 17px/22px var(--ui); }
+.browse .shelf-h .t-caption { font-size: 12px; }
+.pgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 14px; }
+.filters { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; }
+
+.detail { position: relative; min-height: 560px; overflow: hidden; }
+.detail .backdrop { position: absolute; inset: 0; background:
+  linear-gradient(90deg, rgba(7,8,10,.97) 0%, rgba(7,8,10,.86) 34%, rgba(7,8,10,.25) 70%, rgba(7,8,10,.55) 100%),
+  linear-gradient(0deg, var(--canvas) 0%, rgba(7,8,10,0) 40%),
+  radial-gradient(70% 90% at 75% 30%, #3b6a74, #1a2c3a 45%, #0b1116 80%); }
+.detail .backdrop::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(115deg, rgba(255,255,255,.015) 0 40px, transparent 40px 80px); }
+.detail .hero { position: relative; z-index: 2; padding: 120px 40px 28px; max-width: 640px; }
+.detail .hero .t-hero { font-size: 72px; line-height: 64px; margin: 10px 0 14px; }
+.detail .meta { display: flex; gap: 10px; align-items: center; color: var(--ink-2); font-weight: 500; margin-bottom: 14px; }
+.detail .actions { display: flex; gap: 8px; margin-top: 20px; }
+.detail .btn.lg { --h: 40px; padding: 0 18px; font-size: 14px; border-radius: 10px; }
+.detail .btn.lg svg { width: 18px; height: 18px; }
+.detail .btn.glass { background: rgba(255,255,255,.10); box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
+.detail .btn.glass:hover { background: rgba(255,255,255,.16); }
+.seasons { position: relative; z-index: 2; padding: 0 40px 32px; }
+.eps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 12px; }
+.ep { border-radius: 10px; overflow: hidden; background: var(--surface-2); box-shadow: var(--rim); }
+.ep .still { aspect-ratio: 16/9; background: var(--art); position: relative; }
+.ep .still .prog { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(0,0,0,.5); }
+.ep .still .prog i { display: block; height: 100%; background: var(--accent); box-shadow: 0 0 8px var(--accent-glow); }
+.ep .tx { padding: 9px 10px 11px; }
+.ep b { font: 600 12.5px/17px var(--ui); display: block; } .ep span { font-size: 11.5px; color: var(--ink-3); }
+
+.tv { aspect-ratio: 16/9; position: relative; overflow: hidden; border-radius: 14px; background:
+  linear-gradient(180deg, rgba(7,8,10,.2), var(--canvas) 72%),
+  radial-gradient(80% 70% at 70% 10%, #5a2a1d, #1b1112 55%, var(--canvas)); box-shadow: 0 0 0 1px rgba(255,255,255,.06); }
+.tv .hd { position: absolute; left: 5%; top: 9%; right: 5%; }
+.tv .hd .t-hero { font-size: 54px; line-height: 50px; }
+.tv .hd p { color: var(--ink-2); max-width: 460px; font-size: 14px; line-height: 20px; }
+.tv .row { position: absolute; left: 5%; right: 0; bottom: 9%; display: flex; gap: 18px; align-items: flex-end; flex-wrap: nowrap; }
+.tv .row .poster { width: 108px; flex: none; }
+.tv .row .poster.focus { width: 132px; box-shadow: 0 0 0 3px #fff, 0 0 28px 4px rgba(255,255,255,.25), var(--lift-3); }
+.tv .lbl2 { position: absolute; left: 5%; bottom: calc(9% + 210px); font: 650 13px/1 var(--display); font-stretch: 125%; text-transform: uppercase; color: var(--ink-2); }
+
+.player { aspect-ratio: 16/9; position: relative; border-radius: 14px; overflow: hidden; background: radial-gradient(80% 80% at 60% 40%, #3e5a2c, #13200f 60%, #050604); }
+.player .dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 22px 16px; background: linear-gradient(0deg, rgba(0,0,0,.85), rgba(0,0,0,0)); }
+.player .scrub { height: 4px; border-radius: 4px; background: rgba(255,255,255,.18); position: relative; margin: 10px 0 12px; }
+.player .scrub .buf { position: absolute; left: 0; top: 0; bottom: 0; width: 62%; background: rgba(255,255,255,.22); border-radius: 4px; }
+.player .scrub .pos { position: absolute; left: 0; top: 0; bottom: 0; width: 38%; background: #fff; border-radius: 4px; }
+.player .scrub .knob { position: absolute; left: 38%; top: 50%; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px rgba(255,255,255,.18); }
+.player .scrub .bubble { position: absolute; left: 38%; bottom: 14px; transform: translateX(-50%); background: rgba(20,20,24,.92); padding: 5px 7px; border-radius: 6px; font: 600 11px/1 var(--ui); }
+.player .ctrls { display: flex; align-items: center; gap: 4px; }
+.player .ctrls .btn { background: transparent; box-shadow: none; color: #fff; }
+.player .ctrls .btn:hover { background: rgba(255,255,255,.12); }
+.player .ctrls .play { --h: 40px; width: 40px; border-radius: 50%; background: #fff; color: #000; }
+.player .ctrls .play:hover { background: #fff; transform: scale(1.04); }
+.player .ptitle { font: 700 15px/20px var(--ui); } .player .time { margin-left: auto; color: rgba(255,255,255,.8); font: 500 12.5px/1 var(--ui); font-variant-numeric: tabular-nums; }
+
+/* Icons */
+.icg { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; }
+.icg div { aspect-ratio: 1; border-radius: 9px; display: grid; place-items: center; color: var(--ink-1); position: relative; }
+.icg div:hover { background: var(--surface-3); }
+.icg div:hover::after { content: attr(data-n); position: absolute; bottom: -18px; font: 500 10px/1 var(--ui); color: var(--ink-3); white-space: nowrap; z-index: 3; }
+.icg svg { width: 22px; height: 22px; }
+.icscale { display: flex; gap: 22px; align-items: flex-end; }
+.icscale div { display: flex; flex-direction: column; gap: 8px; align-items: center; color: var(--ink-1); }
+.icscale span { font: 500 10.5px/1 var(--mono); color: var(--ink-3); }
+.duo svg path[opacity] { opacity: .32; color: var(--accent); fill: var(--accent); }
+
+/* Motion demos */
+.mdemo { display: flex; align-items: center; gap: 18px; height: 56px; }
+.track { position: relative; flex: 1; height: 40px; background: var(--well); border-radius: 10px; box-shadow: inset 0 1px 2px rgba(0,0,0,.45); }
+.track i { position: absolute; top: 6px; left: 6px; width: 28px; height: 28px; border-radius: 8px; background: var(--accent); box-shadow: 0 4px 14px -4px var(--accent-glow); }
+.go .track i { left: calc(100% - 34px); }
+.track.lin i { transition: left 280ms linear; background: var(--surface-5); box-shadow: none; }
+.track.ease i { transition: left 280ms cubic-bezier(.2,.8,.2,1); background: var(--surface-5); box-shadow: none; }
+.track.spr i { transition: left 360ms var(--spring); }
+.track.bnc i { transition: left 420ms var(--spring-bounce); }
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border-radius: 12px; overflow: hidden; }
+.cmp > div { padding: 18px; }
+.cmp .before { background: #0B0C0E; }
+.cmp .before .t { color: #B3B8C1; font: 600 10.5px/1 Inter, sans-serif; text-transform: uppercase; margin-bottom: 12px; }
+.cmp .after { background: var(--surface-1); }
+.old-btn { height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid rgba(255,255,255,.08); background: #24272D; color: #F2F3F5; font: 600 13px/1 system-ui; display: inline-flex; align-items: center; }
+.old-btn.p { background: #FF7A45; color: #21130D; border-color: transparent; }
+.old-card { border: 1px solid rgba(255,255,255,.08); background: #1B1D22; border-radius: 8px; padding: 12px; color: #F2F3F5; font: 13px system-ui; box-shadow: 0 2px 8px rgba(0,0,0,.32); margin-top: 10px; }
+
+/* ───────────────────────── Streams ───────────────────────── */
+.st { position: relative; background: var(--canvas); }
+.st-head { position: relative; padding: 50px 24px 16px; display: flex; gap: 16px; align-items: flex-end; }
+.st-head::before { content: ""; position: absolute; inset: 0; background:
+  linear-gradient(90deg, rgba(7,8,10,.96) 0%, rgba(7,8,10,.78) 45%, rgba(7,8,10,.55) 100%),
+  linear-gradient(0deg, var(--canvas) 0%, rgba(7,8,10,0) 70%),
+  linear-gradient(120deg, #23466b, #0b1622 60%, #2a3f6e); }
+.st-head > * { position: relative; }
+.st-poster { width: 56px; aspect-ratio: 2/3; border-radius: 8px; background: linear-gradient(160deg, #2a3f6e, #0a1020 75%); box-shadow: var(--lift-1), inset 0 0 0 1px rgba(255,255,255,.06); flex: none; }
+.st-title { font: 850 34px/32px var(--display); font-stretch: var(--display-stretch); text-transform: uppercase; margin: 4px 0 6px; }
+.st-sub { display: flex; gap: 8px; align-items: center; color: var(--ink-2); font-weight: 500; }
+.st-sub b { color: var(--ink-1); font-weight: 600; }
+.st-bar { position: relative; display: flex; gap: 8px; align-items: center; padding: 4px 24px 14px; }
+.st-bar .sp { flex: 1; }
+.st-body { display: grid; grid-template-columns: minmax(0,1fr) 336px; gap: 20px; padding: 0 24px 24px; align-items: start; }
+.st-sum { display: flex; align-items: center; gap: 8px; min-height: 26px; margin-bottom: 4px; }
+.st-sum .count { font: 600 13px/18px var(--ui); } .st-sum .count span { color: var(--ink-3); font-weight: 500; }
+.st-group { display: flex; align-items: center; gap: 6px; margin: 14px 0 8px; }
+.st-group:first-child { margin-top: 6px; }
+.st-group .t-over svg { width: 12px; height: 12px; }
+.st-reason { color: var(--ink-3); font-size: 12px; }
+/* Toggle chip: "In my account" (prominent) and advanced filter chips */
+.tchip { height: 32px; display: inline-flex; align-items: center; gap: 8px; padding: 0 10px 0 8px; border-radius: var(--r-control); background: var(--surface-3); box-shadow: var(--rim); color: var(--ink-2); font: 600 12.5px/1 var(--ui); cursor: pointer; }
+.tchip svg { width: 15px; height: 15px; }
+.tchip .switch { width: 28px; height: 16px; } .tchip .switch::after { width: 12px; height: 12px; }
+.tchip .switch[aria-checked="true"]::after { transform: translateX(12px); }
+.tchip.on { color: var(--ink-1); }
+.tchip.on > svg { color: var(--ok); }
+.tchip .n { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.fchip { height: 26px; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; border-radius: var(--r-control); background: var(--surface-3); box-shadow: var(--rim); color: var(--ink-2); font: 600 12px/1 var(--ui); cursor: pointer; }
+.fchip:hover { background: var(--surface-4); color: var(--ink-1); }
+.fchip svg { width: 12px; height: 12px; }
+.fchip.on { background: var(--accent-wash); color: var(--accent-text); box-shadow: none; }
+.fchip .n { color: var(--ink-3); font-variant-numeric: tabular-nums; font-weight: 500; }
+.fchip.rm { background: var(--surface-2); color: var(--ink-1); padding-right: 6px; }
+.fchip.rm svg { color: var(--ink-3); }
+.seg .n { color: var(--ink-4); font-variant-numeric: tabular-nums; font-weight: 500; }
+.seg button[aria-selected="true"] .n { color: var(--ink-3); }
+/* Advanced tray */
+.st-adv { margin: 0 24px 14px; padding: 14px 16px 12px; background: var(--surface-1); border-radius: var(--r-panel); box-shadow: var(--rim); display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px 24px; }
+.st-adv[hidden] { display: none; }
+#st-checking .sc { grid-template-columns: 56px minmax(0,1fr) 84px 68px 86px; }
+.st-adv .g > .t-over { margin-bottom: 7px; }
+.st-adv .g .row { gap: 6px; }
+.st-adv .foot { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding-top: 10px; box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+.st-adv .seg button { height: 24px; font-size: 12px; padding: 0 10px; }
+/* Stream card */
+.sc { position: relative; display: grid; grid-template-columns: 56px minmax(0,1fr) 112px 68px 86px 28px; align-items: center; gap: 14px; padding: 9px 10px; border-radius: 12px; background: var(--surface-1); box-shadow: var(--rim); cursor: default; transition: background var(--t-fast); }
+.sc + .sc { margin-top: 6px; }
+.sc:hover { background: var(--surface-2); }
+.sc.sel { background: var(--surface-3); box-shadow: var(--rim-strong), var(--lift-1); }
+.sc.sel::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: var(--accent); box-shadow: 0 0 10px var(--accent-glow); }
+.sc.dim { opacity: .62; }
+.qp { width: 56px; height: 44px; border-radius: 8px; background: var(--surface-3); box-shadow: var(--rim); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.sc.sel .qp, .sc:hover .qp { background: var(--surface-4); }
+.qp b { font: 850 19px/15px var(--display); font-stretch: 75%; color: var(--ink-2); }
+.qp.uhd b { color: var(--ink-1); font-size: 21px; }
+.qp small { font: 650 8.5px/9px var(--display); font-stretch: 125%; text-transform: uppercase; color: var(--ink-2); }
+.qp small.dv { color: #E9D7A8; }
+.qp.lg { width: 64px; height: 52px; } .qp.lg b { font-size: 25px; line-height: 19px; }
+.sc .m { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sc .h { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sc .h > b { font: 600 14px/18px var(--ui); white-space: nowrap; }
+.sc .h > b i { font-style: normal; color: var(--ink-3); font-weight: 500; }
+.sc .raw { font: 400 11px/14px var(--mono); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc .acct { justify-self: start; }
+.sc .acct .pending { display: inline-flex; gap: 6px; align-items: center; color: var(--ink-3); font-size: 11.5px; }
+.sc .num { text-align: right; font-variant-numeric: tabular-nums; }
+.sc .num b { display: block; font: 600 13px/17px var(--ui); }
+.sc .num > span { display: block; font: 500 11px/14px var(--ui); color: var(--ink-3); }
+.sc .num > span.ok { color: var(--ok); } .sc .num > span.warn { color: var(--warn); } .sc .num > span.err { color: var(--err); }
+.sc .go { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-5); color: var(--ink-1); opacity: 0; transition: opacity var(--t-fast); box-shadow: var(--rim-strong); }
+.sc .go svg { width: 12px; height: 12px; margin-left: 1px; }
+.sc:hover .go, .sc.sel .go { opacity: 1; }
+.sc .badge svg { width: 11px; height: 11px; }
+.chip-a { display: inline-flex; gap: 4px; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--surface-3); color: var(--ink-2); font: 600 11px/1 var(--ui); white-space: nowrap; }
+.sc.sel .chip-a { background: var(--surface-4); }
+.chip-a svg { width: 11px; height: 11px; color: var(--ink-3); }
+.chip-a.warn { background: rgba(244,166,42,.10); color: var(--warn); } .chip-a.warn svg { color: var(--warn); }
+/* Health meter: four bars plus the count; the caption carries the meaning without color */
+.hm { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; margin-right: 6px; vertical-align: -1px; }
+.hm i { width: 3px; border-radius: 1px; background: var(--surface-5); }
+.hm i:nth-child(1) { height: 4px; } .hm i:nth-child(2) { height: 7px; } .hm i:nth-child(3) { height: 10px; } .hm i:nth-child(4) { height: 12px; }
+.hm.ok i.on { background: var(--ok); } .hm.mid i.on { background: var(--ink-2); } .hm.warn i.on { background: var(--warn); }
+/* Inspector */
+.si { background: var(--surface-1); border-radius: var(--r-panel); box-shadow: var(--rim), var(--lift-1); overflow: hidden; position: sticky; top: 0; }
+.si .top { padding: 16px 18px 0; display: flex; gap: 12px; align-items: center; }
+.si .top b { font: 650 16px/21px var(--ui); display: block; }
+.si .why { margin: 12px 18px 0; padding: 8px 10px; border-radius: var(--r-control); background: var(--surface-2); color: var(--ink-2); font-size: 12px; line-height: 17px; display: flex; gap: 8px; }
+.si .why svg { width: 14px; height: 14px; color: var(--accent-text); flex: none; margin-top: 1px; }
+.si dl { margin: 12px 18px 0; display: grid; grid-template-columns: 86px 1fr; gap: 7px 10px; font-size: 12.5px; line-height: 17px; }
+.si dt { color: var(--ink-3); font-weight: 500; } .si dd { margin: 0; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+.si dd small { color: var(--ink-3); font-size: 12px; }
+.si .sect { margin: 14px 18px 0; }
+.si .sect > .t-over { margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+.si .sect > .t-over svg { width: 12px; height: 12px; }
+.si .acc { display: flex; justify-content: space-between; align-items: center; height: 26px; font-size: 12.5px; }
+.si .rawbox { display: flex; gap: 6px; align-items: flex-start; padding: 8px 6px 8px 10px; border-radius: var(--r-control); background: var(--well); box-shadow: inset 0 1px 2px rgba(0,0,0,.45); font: 400 11px/15px var(--mono); color: var(--ink-2); word-break: break-all; }
+.si .rawbox .btn { flex: none; --h: 22px; width: 22px; border-radius: 6px; }
+.si .rawbox .btn svg { width: 13px; height: 13px; }
+.si .foot { margin-top: 16px; padding: 14px 18px 16px; background: var(--surface-2); display: flex; flex-direction: column; gap: 10px; }
+.si .foot .btn.primary { --h: 38px; justify-content: center; font-size: 14px; border-radius: 10px; }
+.si .foot .seg button { height: 24px; font-size: 12px; }
+.si .steps { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.si .steps div { display: flex; gap: 8px; align-items: center; color: var(--ink-3); }
+.si .steps div.done { color: var(--ink-2); } .si .steps div.now { color: var(--ink-1); font-weight: 600; }
+.si .steps svg { width: 14px; height: 14px; }
+.si .steps div.done svg { color: var(--ok); }
+/* State panels */
+.stp { background: var(--canvas); border-radius: var(--r-panel); padding: 16px; box-shadow: 0 0 0 1px rgba(255,255,255,.06); }
+.stp > h3 { margin: 0 0 12px; font: 600 11px/14px var(--display); font-stretch: 125%; text-transform: uppercase; color: var(--ink-3); }
+.stp .sc { grid-template-columns: 56px minmax(0,1fr) 68px 86px; }
+.stp .sc .acct, .stp .sc .go { display: none; }
+.st-empty { padding: 26px 20px 24px; border-radius: 12px; background: var(--surface-1); box-shadow: var(--rim); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; }
+.st-empty .ico { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-3); color: var(--ink-2); margin-bottom: 6px; box-shadow: var(--rim); }
+.st-empty .ico svg { width: 22px; height: 22px; }
+.st-empty .ico.err { background: rgba(255,95,95,.10); color: var(--err); }
+.st-empty b { font: 650 15px/20px var(--ui); } .st-empty p { margin: 0; color: var(--ink-2); max-width: 380px; font-size: 12.5px; line-height: 18px; }
+.st-empty .row { justify-content: center; margin-top: 8px; gap: 8px; }
+.sk-card { height: 62px; border-radius: 12px; background: var(--surface-1); box-shadow: var(--rim); display: grid; grid-template-columns: 56px 1fr 68px 86px; gap: 14px; align-items: center; padding: 9px 10px; }
+.sk-card + .sk-card { margin-top: 6px; }
+.sk-card .qp { background: var(--surface-2); box-shadow: none; position: relative; overflow: hidden; }
+.sk-card .qp::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.05) 50%, transparent 70%); animation: sheen 1.6s ease-in-out infinite; }
+/* Narrow: cards stack facts; the play dock floats */
+.st-narrow { width: 400px; }
+.st-narrow .sc { grid-template-columns: 48px minmax(0,1fr); gap: 10px; }
+.st-narrow .sc .qp { width: 48px; height: 40px; }
+.st-narrow .sc .raw, .st-narrow .sc .acct, .st-narrow .sc .go, .st-narrow .sc .num { display: none; }
+.st-narrow .sc .m .facts { display: flex; gap: 6px; align-items: center; color: var(--ink-3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.st-dock { margin-top: 10px; display: flex; gap: 10px; align-items: center; padding: 8px 8px 8px 10px; border-radius: 14px; background: var(--surface-3); box-shadow: var(--rim-strong), var(--lift-3); }
+.st-dock .qp { width: 44px; height: 36px; background: var(--surface-4); } .st-dock .qp b { font-size: 16px; }
+.st-dock .m { flex: 1; min-width: 0; } .st-dock .m b { font: 600 13px/17px var(--ui); display: block; } .st-dock .m span { color: var(--ink-3); font-size: 11.5px; }
+.hier { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 20px; }
+.hier .panel { padding: 14px 16px; } .hier .panel h3 { margin-bottom: 8px; }
+.hier ul { margin: 0; padding-left: 16px; color: var(--ink-2); font-size: 12.5px; line-height: 19px; }
+.hier li b { color: var(--ink-1); font-weight: 600; }
+.chg { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 13px; line-height: 20px; }
+.chg li { margin-bottom: 4px; } .chg b { color: var(--ink-1); font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="board-head" id="top">
+  <div>
+    <div class="eyebrow">Kinema · design-language proposal · direction board</div>
+    <h1 class="board">Lamp</h1>
+    <div class="sub">Cinematic surfaces lit like a screening room, with the compact precision of a native desktop tool. Depth comes from light and tone, never from 1&nbsp;px boxes. Brand orange is the only lamp in the room.</div>
+  </div>
+  <div class="opts col" style="align-items:flex-end">
+    <div class="opts"><label>UI font</label>
+      <div class="seg" data-seg="ui"><span class="thumb"></span><button aria-selected="true" data-v="mona">Mona Sans</button><button data-v="instrument">Instrument Sans</button></div></div>
+    <div class="opts"><label>Display</label>
+      <div class="seg" data-seg="display"><span class="thumb"></span><button aria-selected="true" data-v="archivo">Archivo Condensed</button><button data-v="archivo-wide">Archivo Expanded</button><button data-v="mona">Mona Expanded</button></div></div>
+  </div>
+</header>
+
+<nav class="toc">
+  <a href="#principles">Principles</a><a href="#before-after">Before / after</a><a href="#color">Color &amp; light</a><a href="#type">Type</a><a href="#icons">Icons</a><a href="#controls">Controls</a><a href="#overlays">Menus &amp; toasts</a><a href="#lists">Lists</a><a href="#loading">Loading</a><a href="#motion">Motion</a><a href="#browse">Browse</a><a href="#detail">Detail</a><a href="#streams">Streams</a><a href="#player">Player</a><a href="#tv">TV focus</a>
+</nav>
+
+<!-- ───────────── Principles ───────────── -->
+<section class="sec" id="principles">
+  <h2>Principles</h2>
+  <p class="lede">Six rules that replace “web components with borders”. Each one maps to tokens the native system can actually render in GPUI (box shadows, linear gradients, baked blur, alpha-mask icons).</p>
+  <div class="grid3">
+    <div class="panel"><h3>1 · Light, not lines</h3><div class="t-body">Surfaces separate by tone steps and a key-light rim on the top edge. Raised things get one soft shadow. No 1 px outlines on cards, menus, toasts or buttons.</div></div>
+    <div class="panel"><h3>2 · One lamp</h3><div class="t-body">Orange is light: the primary action, progress, focus and selection marker, with a glow. Everything else is neutral ink on near-black. Artwork supplies the rest of the color.</div></div>
+    <div class="panel"><h3>3 · Titles are cinema</h3><div class="t-body">Condensed display caps for titles over artwork; a crisp grotesk for everything you read. Two families, few sizes, tabular numbers.</div></div>
+    <div class="panel"><h3>4 · Compact, not cramped</h3><div class="t-body">Pointer controls stay 28–32 px on a 4 px rhythm. Touch and TV scale through density metrics, never by redesign.</div></div>
+    <div class="panel"><h3>5 · Respond first, then move</h3><div class="t-body">Feedback lands in the first frame. Movement uses short, interruptible springs. No hover delays stacked into half a second, no linear fades.</div></div>
+    <div class="panel"><h3>6 · Our own glyphs</h3><div class="t-body">A Kinema icon set on one grid, with weights per size and filled states for “on”. Duotone only for empty states and heroes.</div></div>
+  </div>
+</section>
+
+<!-- ───────────── Before / after ───────────── -->
+<section class="sec" id="before-after">
+  <h2>Before / after</h2>
+  <p class="lede">The same three things in today's system and in Lamp.</p>
+  <div class="cmp">
+    <div class="before">
+      <div class="t">Today · Inter, 1 px borders, flat fills</div>
+      <div class="row"><span class="old-btn p">▶ Play</span><span class="old-btn">Trailer</span><span class="old-btn">Secondary</span></div>
+      <div class="old-card"><b>Saved results · refresh failed</b><div style="color:#B3B8C1;font-size:12px;margin-top:4px">TMDB request timed out.</div></div>
+    </div>
+    <div class="after">
+      <div class="t-over" style="margin-bottom:12px">Lamp · light and tone</div>
+      <div class="row"><button class="btn primary"><i data-icon="play" data-w="fill"></i>Play</button><button class="btn">Trailer</button><button class="btn ghost">Secondary</button></div>
+      <div class="toast" style="margin-top:10px;width:100%"><div class="ic" style="background:rgba(244,166,42,.12);color:var(--warn)"><i data-icon="warning" data-w="fill"></i></div><b>Showing saved results</b><span class="x"><i data-icon="x" data-w="bold"></i></span><p>TMDB didn't answer in time.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── Color ───────────── -->
+<section class="sec" id="color">
+  <h2>Color &amp; light</h2>
+  <p class="lede">A near-black canvas with five neutral tone steps (cool, very low chroma), three inks, and one brand lamp. Status colors only ever sit beside an icon or label.</p>
+  <div class="swatches">
+    <div class="sw" style="background:var(--canvas)"><b>canvas</b><span>#07080A</span></div>
+    <div class="sw" style="background:var(--surface-1)"><b>surface-1</b><span>#0E0F12 panels</span></div>
+    <div class="sw" style="background:var(--surface-2)"><b>surface-2</b><span>#14151A raised</span></div>
+    <div class="sw" style="background:var(--surface-3)"><b>surface-3</b><span>#1B1C22 controls</span></div>
+    <div class="sw" style="background:var(--surface-4)"><b>surface-4</b><span>#24262D hover</span></div>
+    <div class="sw" style="background:var(--surface-5)"><b>surface-5</b><span>#2E3038 pressed</span></div>
+    <div class="sw" style="background:var(--accent);color:var(--accent-ink)"><b>accent</b><span>#FF7A45 brand</span></div>
+    <div class="sw" style="background:var(--accent-wash);color:var(--accent-text)"><b>accent-wash</b><span>12 % · selected</span></div>
+    <div class="sw" style="background:var(--surface-2);color:var(--ink-1)"><b>ink-1</b><span>#F3F3F5</span></div>
+    <div class="sw" style="background:var(--surface-2);color:var(--ink-2)"><b>ink-2</b><span>#A9ACB4</span></div>
+    <div class="sw" style="background:var(--surface-2);color:var(--ink-3)"><b>ink-3</b><span>#70737C</span></div>
+    <div class="sw" style="background:var(--surface-2)"><b style="color:var(--ok)">ok</b><b style="color:var(--warn)">warn</b><b style="color:var(--err)">err</b></div>
+  </div>
+  <div class="panel" style="margin-top:20px">
+    <h3>Elevation is light</h3>
+    <div class="elev">
+      <div style="background:var(--surface-1);box-shadow:inset 0 1px 2px rgba(0,0,0,.5)">sunken · well</div>
+      <div style="background:var(--surface-2);box-shadow:var(--rim)">raised · rim</div>
+      <div style="background:var(--surface-3);box-shadow:var(--rim-strong),var(--lift-2)">floating · menu</div>
+      <div style="background:var(--surface-3);box-shadow:var(--rim-strong),var(--halo)">focused · halo</div>
+    </div>
+    <div class="note">Rim = a 1 px inset top highlight (key light), drawn as an inset box shadow. GPUI supports inset and blurred shadows; it has no backdrop blur, so “glass” is baked from blurred artwork off the render path.</div>
+  </div>
+</section>
+
+<!-- ───────────── Type ───────────── -->
+<section class="sec" id="type">
+  <h2>Type</h2>
+  <p class="lede">Two families plus mono. Switch the faces at the top right. GPUI has no letter-spacing and ignores variable axes, so the ramp uses width and weight instead of tracking, and ships static instances.</p>
+  <div class="grid2">
+    <div class="panel ramp">
+      <div class="r"><span class="mono">hero · display 850 caps</span><div class="t-hero">North Harbor</div></div>
+      <div class="r"><span class="mono">display · 800 40/42</span><div class="t-display">The Quiet Orbit</div></div>
+      <div class="r"><span class="mono">headline · 650 22/28</span><div class="t-headline">Season 2 · 10 episodes</div></div>
+      <div class="r"><span class="mono">title · 600 15/20</span><div class="t-title">Episode 3 · Low Tide</div></div>
+      <div class="r"><span class="mono">body · 400 13/19</span><div class="t-body">A visitor uncovers a secret by the distant shore, and the harbor town that kept it for generations isn't ready to let it go.</div></div>
+      <div class="r"><span class="mono">label · 550 12/16</span><div class="t-label">Choose stream</div></div>
+      <div class="r"><span class="mono">caption · 500 11/14</span><div class="t-caption tab">2024 · 1 h 58 min · 2160p · 14.2 GB</div></div>
+      <div class="r"><span class="mono">overline · display wide 650</span><div class="t-over">Continue watching</div></div>
+    </div>
+    <div class="col">
+      <div class="panel">
+        <h3>Over artwork</h3>
+        <div style="height:220px;border-radius:12px;position:relative;overflow:hidden;background:radial-gradient(70% 90% at 70% 30%, #7a3b2a, #2a1414 55%, #0a0707)">
+          <div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(7,8,10,.92),rgba(7,8,10,.35) 70%)"></div>
+          <div style="position:absolute;left:22px;bottom:20px;right:22px">
+            <div class="t-over" style="color:var(--accent-text)">New season</div>
+            <div class="t-hero" style="font-size:52px;line-height:48px;margin:6px 0 8px">Ember Line</div>
+            <div class="row" style="gap:8px;color:var(--ink-2);font-weight:500"><span class="badge rating on-art"><i data-icon="star" data-w="fill"></i>8.4</span><span class="tab">2025</span><span class="dot"></span><span>Series</span><span class="dot"></span><span class="badge on-art">4K</span><span class="badge on-art">HDR10</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>Numbers are tabular</h3>
+        <div class="row tab" style="gap:28px;font-weight:600;font-size:15px"><span>01:18:42</span><span>14.2 GB</span><span>1,284 seeds</span><span>98 %</span></div>
+        <div class="note">Static instances to bundle: UI 400/500/600/700 at width 100; display 800/850 at width 75 (and 125 for overlines); mono 400/500. About 0.9 MB total.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── Icons ───────────── -->
+<section class="sec" id="icons">
+  <h2>Icons</h2>
+  <p class="lede">A Kinema-owned set forked from Phosphor (MIT): one 24-unit grid, filled geometry (renders as one alpha mask in GPUI), three weights picked per size, a filled style for “on” states, and duotone as two tinted layers. Hover a glyph for its name.</p>
+  <div class="panel">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">Regular · the default at 16–20 px</h3>
+      <div class="seg" data-seg="iw"><span class="thumb"></span><button data-v="light">Light</button><button aria-selected="true" data-v="regular">Regular</button><button data-v="bold">Bold</button><button data-v="fill">Fill</button><button data-v="duotone">Duotone</button></div></div>
+    <div class="icg" id="icongrid"></div>
+  </div>
+  <div class="grid2" style="margin-top:20px">
+    <div class="panel"><h3>Weight follows size (density)</h3>
+      <div class="icscale">
+        <div><i data-icon="bookmark-simple" data-w="regular" style="width:14px;height:14px"></i><span>14 · regular</span></div>
+        <div><i data-icon="bookmark-simple" data-w="regular" style="width:16px;height:16px"></i><span>16 · pointer</span></div>
+        <div><i data-icon="bookmark-simple" data-w="regular" style="width:20px;height:20px"></i><span>20 · touch</span></div>
+        <div><i data-icon="bookmark-simple" data-w="bold" style="width:24px;height:24px"></i><span>24 · TV bold</span></div>
+        <div><i data-icon="bookmark-simple" data-w="fill" style="width:24px;height:24px;color:var(--accent)"></i><span>on · fill</span></div>
+      </div></div>
+    <div class="panel duo"><h3>Duotone · empty states only</h3>
+      <div class="row" style="gap:26px">
+        <div class="col" style="align-items:center;gap:8px"><i data-icon="books" data-w="duotone" style="width:48px;height:48px"></i><span class="t-caption">Library is empty</span></div>
+        <div class="col" style="align-items:center;gap:8px"><i data-icon="magnifying-glass" data-w="duotone" style="width:48px;height:48px"></i><span class="t-caption">No matches</span></div>
+        <div class="col" style="align-items:center;gap:8px"><i data-icon="cloud-arrow-down" data-w="duotone" style="width:48px;height:48px"></i><span class="t-caption">No transfers</span></div>
+      </div></div>
+  </div>
+</section>
+
+<!-- ───────────── Controls ───────────── -->
+<section class="sec" id="controls">
+  <h2>Controls</h2>
+  <p class="lede">Every control is a tone with a rim. Hover lightens one step, pressed two; the primary is the lamp and glows on hover. Focus (press Tab) is a halo that never moves layout.</p>
+  <div class="grid2">
+    <div class="panel col">
+      <h3>Buttons · md 32 / sm 28</h3>
+      <div class="row"><button class="btn primary"><i data-icon="play" data-w="fill"></i>Play</button><button class="btn">Trailer</button><button class="btn ghost">Ghost</button><button class="btn danger"><i data-icon="x" data-w="bold"></i>Stop serving</button></div>
+      <div class="row"><button class="btn primary sm"><i data-icon="play" data-w="fill"></i>Resume S1 E3</button><button class="btn sm"><i data-icon="plus" data-w="bold"></i>Library</button><button class="btn sm ghost"><i data-icon="check" data-w="bold"></i>Watched</button><button class="btn sm" disabled>Disabled</button><button class="btn sm primary busy">Busy</button></div>
+      <div class="row"><button class="btn icon ghost" title="Refresh"><i data-icon="arrow-clockwise"></i></button><button class="btn icon ghost badge-dot" title="Notifications"><i data-icon="bell"></i></button><button class="btn icon ghost" title="Settings"><i data-icon="gear-six"></i></button><button class="btn icon" title="More"><i data-icon="dots-three" data-w="bold"></i></button><span class="tip">Refresh catalog <span class="kbd">F5</span></span></div>
+    </div>
+    <div class="panel col">
+      <h3>Segmented · scope tabs</h3>
+      <div class="row"><div class="seg" data-seg="kind"><span class="thumb"></span><button aria-selected="true"><i data-icon="film-strip"></i>Movies</button><button><i data-icon="television-simple"></i>Series</button></div>
+        <div class="seg" data-seg="v"><span class="thumb"></span><button>Grid</button><button aria-selected="true">List</button><button>Compact</button></div></div>
+      <div class="tabs" data-tabs><button aria-selected="true">Discover</button><button>Library</button></div>
+      <h3 style="margin-top:8px">Toggles</h3>
+      <div class="row" style="gap:22px"><span class="lbl"><span class="switch" role="switch" aria-checked="true"></span>Live search</span><span class="lbl"><span class="check" role="checkbox" aria-checked="true"><i data-icon="check" data-w="bold"></i></span>In my debrid account</span><span class="lbl"><span class="check" role="checkbox" aria-checked="false"><i data-icon="check" data-w="bold"></i></span>Hide watched</span></div>
+    </div>
+    <div class="panel col">
+      <h3>Fields</h3>
+      <label class="field" style="width:100%"><i data-icon="magnifying-glass"></i><input placeholder="Search movies and series"><span class="kbd">Ctrl K</span></label>
+      <div><div class="field-label">TMDB access token</div><label class="field"><input value="••••••••••••••••••••" ></label><div class="field-hint">Stored in the system keyring only.</div></div>
+      <div><div class="field-label">Media limit</div><label class="field invalid" style="width:160px"><input value="0.5 GiB"><span class="t-caption">GiB</span></label><div class="field-hint err">Use at least 1 GiB.</div></div>
+    </div>
+    <div class="panel col">
+      <h3>Badges · text first, never outlined</h3>
+      <div class="row"><span class="badge rating"><i data-icon="star" data-w="fill"></i>8.1</span><span class="badge">4K</span><span class="badge">HDR10</span><span class="badge">Dolby Vision</span><span class="badge">HEVC</span><span class="badge">Series</span></div>
+      <div class="row"><span class="badge ok"><i data-icon="check-circle" data-w="fill"></i>In account</span><span class="badge warn"><i data-icon="warning" data-w="fill"></i>Low seeds</span><span class="badge err"><i data-icon="warning-circle" data-w="fill"></i>Failed</span><span class="badge accent"><i data-icon="lightning" data-w="fill"></i>Best match</span></div>
+      <div class="note">Quality badges use the display face at an expanded width: reads as “spec label”, not as a web pill.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── Overlays ───────────── -->
+<section class="sec" id="overlays">
+  <h2>Menus &amp; toasts</h2>
+  <p class="lede">Floating surfaces are one tone up with a strong rim and a deep, soft shadow. No borders, no arrows.</p>
+  <div class="row" style="align-items:flex-start;gap:24px">
+    <div class="menu">
+      <div class="mhead t-over">North Harbor</div>
+      <div class="mi hl"><i data-icon="play" data-w="fill"></i>Play<span class="k kbd">Enter</span></div>
+      <div class="mi"><i data-icon="list"></i>Choose stream</div>
+      <div class="mi"><i data-icon="bookmark-simple"></i>Add to Library</div>
+      <div class="mi"><i data-icon="eye"></i>Mark as watched</div>
+      <div class="msep"></div>
+      <div class="mi"><i data-icon="copy"></i>Copy title</div>
+      <div class="mi"><i data-icon="arrow-square-out"></i>Open on TMDB</div>
+      <div class="msep"></div>
+      <div class="mi danger"><i data-icon="clock-counter-clockwise"></i>Clear progress</div>
+    </div>
+    <div class="col" style="gap:12px">
+      <div class="toast"><div class="ic" style="background:rgba(62,208,138,.12);color:var(--ok)"><i data-icon="check" data-w="bold"></i></div><b>Added to Library</b><span class="x"><i data-icon="x" data-w="bold"></i></span><p>North Harbor</p><span class="timer"></span></div>
+      <div class="toast"><div class="ic" style="background:var(--surface-5);color:var(--ink-2)"><i data-icon="bookmark-simple"></i></div><b>Removed from Library</b><span class="x"><i data-icon="x" data-w="bold"></i></span><p>The Quiet Orbit</p><div class="act"><button class="btn sm">Undo</button></div></div>
+      <div class="toast"><div class="ic" style="background:rgba(255,95,95,.12);color:var(--err)"><i data-icon="warning-circle" data-w="fill"></i></div><b>Playback problem</b><span class="x"><i data-icon="x" data-w="bold"></i></span><p>The debrid link expired before the player opened.</p><div class="act"><button class="btn sm primary">Retry</button></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── Lists ───────────── -->
+<section class="sec" id="lists">
+  <h2>Lists</h2>
+  <p class="lede">Streams and settings rows: a raised tone on hover, a lamp marker for selection (never color alone), facts as quiet captions.</p>
+  <div class="list" style="max-width:820px">
+    <div class="li"><div><b>North.Harbor.2024.2160p.WEB-DL.DDP5.1.HDR.HEVC</b><div class="meta tab"><span class="badge">4K</span><span class="badge">HDR</span><span>14.2 GB</span><span class="dot"></span><span>1,284 seeds</span><span class="dot"></span><span>Torrentio</span></div></div><span class="badge ok"><i data-icon="check-circle" data-w="fill"></i>In account</span></div>
+    <div class="li sel"><div><b>North.Harbor.2024.1080p.BluRay.x264.DTS</b><div class="meta tab"><span class="badge">1080p</span><span>9.8 GB</span><span class="dot"></span><span>611 seeds</span><span class="dot"></span><span>Best match</span></div></div><button class="btn primary sm"><i data-icon="play" data-w="fill"></i>Play</button></div>
+    <div class="li"><div><b>North.Harbor.2024.720p.WEBRip.AAC</b><div class="meta tab"><span class="badge">720p</span><span>2.1 GB</span><span class="dot"></span><span>92 seeds</span></div></div><span class="badge warn"><i data-icon="warning" data-w="fill"></i>Low seeds</span></div>
+  </div>
+</section>
+
+<!-- ───────────── Loading ───────────── -->
+<section class="sec" id="loading">
+  <h2>Loading &amp; progress</h2>
+  <p class="lede">Placeholders carry the artwork's own color (from the palette we already extract) with a soft sheen instead of a grey pulse. Progress is a thin lamp with a glowing head. Spinners are rotating arcs (a sprite transform in GPUI: no relayout).</p>
+  <div class="grid2">
+    <div class="panel">
+      <h3>Poster placeholders · tinted sheen</h3>
+      <div class="pgrid" style="grid-template-columns:repeat(5,1fr)">
+        <div class="ph" style="--c:#2a1d33"></div><div class="ph" style="--c:#1d2a33"></div><div class="ph" style="--c:#33241d"></div><div class="ph flat"></div><div class="ph" style="--c:#1f2b22"></div>
+      </div>
+      <div class="col" style="margin-top:16px;gap:8px"><div class="skl" style="width:70%"></div><div class="skl" style="width:92%"></div><div class="skl" style="width:54%"></div></div>
+    </div>
+    <div class="panel col" style="gap:18px">
+      <h3>Progress</h3>
+      <div><div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="t-label">Downloading North Harbor</span><span class="t-caption tab">6.1 of 14.2 GB · 42 %</span></div><div class="bar anim"><i></i></div></div>
+      <div><div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="t-label">Preparing stream</span><span class="t-caption">Resolving with Real-Debrid</span></div><div class="bar ind"><i></i></div></div>
+      <div class="row" style="gap:26px">
+        <div class="ring" style="--d:22px"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="2.5"/><path d="M12 2.5a9.5 9.5 0 0 1 9.5 9.5" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/></svg></div>
+        <div class="ring ringd" style="--d:34px"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="3"/><circle cx="18" cy="18" r="15" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" stroke-dasharray="94.2" stroke-dashoffset="40" style="filter:drop-shadow(0 0 4px var(--accent-glow))"/></svg></div>
+        <div class="buffer"><div class="ring"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="2"/><path d="M12 2.5a9.5 9.5 0 0 1 9.5 9.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></div><small>Buffering · shown after 300 ms</small></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── Motion ───────────── -->
+<section class="sec" id="motion">
+  <h2>Motion</h2>
+  <p class="lede">Click “Play all” to compare. Lamp uses springs: they start fast (feedback in the first frame), settle softly, and retarget from where they are when interrupted. Durations stay short; nothing waits for hover intent.</p>
+  <div class="panel">
+    <div class="row" style="justify-content:space-between"><h3 style="margin:0">Same distance, four curves</h3><button class="btn sm" id="playmotion"><i data-icon="play" data-w="fill"></i>Play all</button></div>
+    <div id="motionrows">
+      <div class="mdemo"><span class="t-caption" style="width:200px">today · linear 280 ms</span><div class="track lin"><i></i></div></div>
+      <div class="mdemo"><span class="t-caption" style="width:200px">today · ease-out 280 ms</span><div class="track ease"><i></i></div></div>
+      <div class="mdemo"><span class="t-caption" style="width:200px;color:var(--ink-1)">Lamp · spring (default)</span><div class="track spr"><i></i></div></div>
+      <div class="mdemo"><span class="t-caption" style="width:200px;color:var(--ink-1)">Lamp · spring (toggle, light bounce)</span><div class="track bnc"><i></i></div></div>
+    </div>
+    <div class="note">Native: each spring is a token (stiffness, damping) in <span class="mono">ui/theme/motion</span>; small animated parts render in their own view so one card's hover does not re-render the whole grid.</div>
+  </div>
+</section>
+
+<!-- ───────────── Browse screen ───────────── -->
+<section class="sec" id="browse">
+  <h2>Browse</h2>
+  <p class="lede">The header is a scrim, not a toolbar of boxes: scope as text tabs, kind as a segmented control, search centered, quiet icon buttons. The canvas carries a faint brand light. Hover a poster: it stays in place, brightens its edge and reveals its facts at once.</p>
+  <div class="window">
+    <div class="titlebar"><i></i><i></i><i></i><span>Kinema</span></div>
+    <div class="appbar">
+      <div class="logo"></div>
+      <div class="tabs" data-tabs><button aria-selected="true">Discover</button><button>Library</button></div>
+      <div class="seg" data-seg="kind2"><span class="thumb"></span><button aria-selected="true">Movies</button><button>Series</button></div>
+      <label class="field search"><i data-icon="magnifying-glass"></i><input placeholder="Search movies and series"><span class="kbd">Ctrl K</span></label>
+      <div class="end">
+        <button class="btn sm quiet"><i data-icon="sliders-horizontal"></i>Filters</button>
+        <button class="btn icon ghost" title="Transfers"><i data-icon="arrows-down-up"></i></button>
+        <button class="btn icon ghost badge-dot" title="Notifications"><i data-icon="bell"></i></button>
+        <button class="btn icon ghost" title="Settings"><i data-icon="gear-six"></i></button>
+      </div>
+    </div>
+    <div class="browse">
+      <div class="shelf-h"><h4>Popular movies</h4><span class="t-caption">Sorted by popularity · TMDB</span></div>
+      <div class="pgrid" id="pgrid"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── Detail ───────────── -->
+<section class="sec" id="detail">
+  <h2>Detail</h2>
+  <p class="lede">Artwork lights the page (baked blur + scrim), the title is a poster, there is one lamp action, and secondary actions are translucent over art.</p>
+  <div class="window">
+    <div class="titlebar"><i></i><i></i><i></i><span>Kinema</span></div>
+    <div class="appbar" style="background:none"><button class="btn icon ghost" style="background:rgba(255,255,255,.08)"><i data-icon="arrow-left" data-w="bold"></i></button></div>
+    <div class="detail">
+      <div class="backdrop"></div>
+      <div class="hero">
+        <div class="t-over" style="color:var(--accent-text)">Series · Continue S1 E3</div>
+        <div class="t-hero">North Harbor</div>
+        <div class="meta tab"><span class="badge rating on-art"><i data-icon="star" data-w="fill"></i>8.1</span><span>2024</span><span class="dot"></span><span>2 seasons</span><span class="dot"></span><span>Drama, Mystery</span><span class="badge on-art">4K</span></div>
+        <div class="t-body-lg">A visitor uncovers a secret by the distant shore, and the harbor town that has kept it for generations is not ready to let it go.</div>
+        <div class="actions">
+          <button class="btn primary lg"><i data-icon="play" data-w="fill"></i>Continue · S1 E3</button>
+          <button class="btn lg glass"><i data-icon="list"></i>Choose stream</button>
+          <button class="btn lg glass icon" title="In Library"><i data-icon="bookmark-simple" data-w="fill" style="color:var(--accent)"></i></button>
+          <button class="btn lg glass icon" title="More"><i data-icon="dots-three" data-w="bold"></i></button>
+        </div>
+      </div>
+      <div class="seasons">
+        <div class="row" style="justify-content:space-between"><div class="tabs" data-tabs><button aria-selected="true">Season 1</button><button>Season 2</button></div><span class="t-caption tab">3 of 8 watched</span></div>
+        <div class="eps" id="eps"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── Streams ───────────── -->
+<section class="sec" id="streams">
+  <h2>Streams</h2>
+  <p class="lede">Choosing a stream is a comparison, not reading. Each stream is a card that answers, in order: <em>will it play soon</em> (in my account, healthy), <em>how good is it</em> (resolution, Dolby Vision or HDR, source, audio, language) and <em>what does it cost</em> (size, bitrate). One control row carries the choices people make every time; everything else sits under <b>Filters</b>. The raw release name stays, small and on one line, with the full name in the inspector. Click a card to select it, double-click or press Enter to play.</p>
+
+  <div class="hier">
+    <div class="panel"><h3>Decide on · always visible</h3><ul>
+      <li><b>In my account</b>: the release is already in a connected debrid account (presence, not a readiness claim)</li>
+      <li><b>Quality tier</b> plus <b>Dolby Vision / HDR</b> on the quality plate</li>
+      <li><b>Size</b>, with bitrate from the runtime we already know</li>
+      <li><b>Health</b>: seeders as a four-bar meter, the count and a word (Healthy, Few, None)</li>
+      <li><b>Audio</b> (Atmos 5.1) and <b>languages</b> when the name says so</li>
+      <li>Warnings: <b>Cam</b> copies, <b>Season pack</b></li></ul></div>
+    <div class="panel"><h3>Compare · quiet</h3><ul>
+      <li>Source (Remux, Blu-ray, WEB-DL) and codec in the card title</li>
+      <li>Release group and tracker in the inspector</li>
+      <li>Source service (Torrentio or Peerflix) under Filters, with counts</li>
+      <li>Codec, HDR, audio, language and size filters under Filters, shown as removable chips while on</li></ul></div>
+    <div class="panel"><h3>On demand · noise</h3><ul>
+      <li>Raw release name: one mono line on the card, full and copyable in the inspector</li>
+      <li>File name inside the torrent: "Show file" in the inspector</li>
+      <li>"These choices are remembered": a caption inside Filters, not on the page</li>
+      <li>Refresh: inside Filters, and as Retry on failures</li></ul></div>
+  </div>
+
+  <div class="window" id="st-main">
+    <div class="titlebar"><i></i><i></i><i></i><span>Kinema</span></div>
+    <div class="appbar" style="background:none;top:30px"><button class="btn icon ghost" style="background:rgba(255,255,255,.08)"><i data-icon="arrow-left" data-w="bold"></i></button></div>
+    <div class="st">
+      <div class="st-head">
+        <div class="st-poster"></div>
+        <div>
+          <div class="t-over" style="color:var(--accent-text)">Choose a stream</div>
+          <div class="st-title">North Harbor</div>
+          <div class="st-sub tab"><span class="badge on-art">S2 E2</span><b>The Signal</b><span class="dot"></span><span>52 min</span><span class="dot"></span><span>2024</span></div>
+        </div>
+      </div>
+      <div class="st-bar">
+        <div class="seg" data-seg="stq" aria-label="Quality"><span class="thumb"></span><button aria-selected="true">All <span class="n">59</span></button><button>4K <span class="n">14</span></button><button>1080p <span class="n">31</span></button><button>720p <span class="n">9</span></button><button>Other <span class="n">5</span></button></div>
+        <span class="tchip" id="st-acct" role="switch" aria-checked="false" title="Only releases already in a connected debrid account"><i data-icon="lightning" data-w="fill"></i>In my account <span class="n">3</span><span class="switch" aria-checked="false"></span></span>
+        <span class="sp"></span>
+        <button class="btn sm quiet"><i data-icon="arrows-down-up"></i><span style="color:var(--ink-3)">Sort</span> Suggested<i data-icon="caret-down" data-w="bold"></i></button>
+        <button class="btn sm quiet" id="st-filters-btn" aria-expanded="false"><i data-icon="sliders-horizontal"></i>Filters<i data-icon="caret-down" data-w="bold"></i></button>
+      </div>
+      <div class="st-adv" id="st-adv" hidden></div>
+      <div class="st-body">
+        <div>
+          <div class="st-sum"><span class="count tab">59 <span>streams · Torrentio</span></span></div>
+          <div class="st-group"><span class="t-over" style="color:var(--accent-text);display:inline-flex;gap:5px;align-items:center"><i data-icon="sparkle" data-w="fill"></i>Suggested</span><span class="st-reason">In your AllDebrid · 4K Dolby Vision · healthy</span></div>
+          <div id="st-top"></div>
+          <div class="st-group"><span class="t-over">All streams</span><span class="st-reason tab">58 · by suggestion</span></div>
+          <div id="st-list"></div>
+        </div>
+        <div class="si" id="st-insp"></div>
+      </div>
+    </div>
+  </div>
+  <div class="note">Pointer density, window frame 1240 px (≥ 1040 gets the inspector). The control row sticks to the top of the list while it scrolls; the header shrinks to one line. Click a card to move the selection, double-click to see preparation in the inspector, and open <b>Filters</b> for the advanced group.</div>
+
+  <div class="grid2" style="margin-top:20px">
+    <div class="stp"><h3>Ranked · opened from a remembered release</h3>
+      <div class="st-sum"><span class="count">Closest to what you watched</span><span class="st-reason">S2 E1 was NTb · 2160p WEB-DL</span></div>
+      <div class="st-group"><span class="t-over">Closest matches</span></div>
+      <div id="st-ranked"></div>
+      <div class="st-group"><span class="t-over">Other streams</span><span class="st-reason">Sort applies again here</span></div>
+      <div id="st-ranked-rest"></div>
+    </div>
+    <div class="stp"><h3>Loading · account check pending</h3>
+      <div class="st-sum"><span class="ring" style="--d:14px"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="3"/><path d="M12 2.5a9.5 9.5 0 0 1 9.5 9.5" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/></svg></span><span class="count">Searching Torrentio…</span></div>
+      <div class="sk-card"><div class="qp"></div><div class="col" style="gap:7px"><div class="skl" style="width:42%"></div><div class="skl" style="width:78%;height:8px"></div></div><div class="skl"></div><div class="skl"></div></div>
+      <div class="sk-card"><div class="qp"></div><div class="col" style="gap:7px"><div class="skl" style="width:36%"></div><div class="skl" style="width:70%;height:8px"></div></div><div class="skl"></div><div class="skl"></div></div>
+      <div class="sk-card"><div class="qp"></div><div class="col" style="gap:7px"><div class="skl" style="width:48%"></div><div class="skl" style="width:62%;height:8px"></div></div><div class="skl"></div><div class="skl"></div></div>
+      <div class="st-group" style="margin-top:14px"><span class="t-over">Then: results in, account still checking</span></div>
+      <div id="st-checking"></div>
+      <div class="note" style="margin-top:8px">Counts in the quality control fill in as results land. "In my account" is disabled with "Checking AllDebrid…" until presence is known; a service that fails shows "Unknown", never "not in your account".</div>
+    </div>
+    <div class="stp"><h3>Empty after filters</h3>
+      <div class="st-sum"><span class="count tab">0 <span>of 59 streams</span></span><span class="fchip rm">4K<i data-icon="x" data-w="bold"></i></span><span class="fchip rm">In my account<i data-icon="x" data-w="bold"></i></span><span class="fchip rm">AV1<i data-icon="x" data-w="bold"></i></span></div>
+      <div class="st-empty"><div class="ico"><i data-icon="sliders-horizontal"></i></div><b>No streams match these filters</b><p>59 streams were found, but none is 4K, AV1 and already in your account.</p>
+        <div class="row"><button class="btn sm">Clear filters</button><button class="btn sm ghost">Show all 59</button></div></div>
+      <h3 style="margin:18px 0 12px">Nothing found</h3>
+      <div class="st-empty"><div class="ico"><i data-icon="magnifying-glass"></i></div><b>Torrentio has no streams for S2 E2</b><p>Peerflix found 31. Your choice of service is remembered.</p>
+        <div class="row"><button class="btn sm primary">Search Peerflix · 31</button></div></div>
+    </div>
+    <div class="stp"><h3>Failure</h3>
+      <div class="st-empty"><div class="ico err"><i data-icon="warning-circle" data-w="fill"></i></div><b>Couldn’t load streams from Torrentio</b><p>The service didn’t answer within 20 seconds.</p>
+        <div class="row"><button class="btn sm primary"><i data-icon="arrow-clockwise" data-w="bold"></i>Retry</button><button class="btn sm">Try Peerflix</button></div></div>
+      <h3 style="margin:18px 0 12px">Preparing · inline in the inspector</h3>
+      <div class="si" style="position:relative" id="st-prep"></div>
+    </div>
+  </div>
+
+  <div class="grid2" style="margin-top:20px;grid-template-columns:auto 1fr;align-items:start">
+    <div class="stp st-narrow"><h3>Narrow · below 1040 px · play dock</h3>
+      <div id="st-narrow"></div>
+      <div class="st-dock"><div class="qp uhd"><b>4K</b></div><div class="m"><b>WEB-DL · HEVC</b><span class="tab">7.9 GB · 412 seeders</span></div><span class="badge ok"><i data-icon="lightning" data-w="fill"></i>AD</span><button class="btn primary sm"><i data-icon="play" data-w="fill"></i>Play</button></div>
+    </div>
+    <div class="panel">
+      <h3>Proposed changes to the Streams rules (for approval)</h3>
+      <ol class="chg">
+        <li><b>Cards, not a table.</b> One card per stream on <span class="mono">surface-1</span> with a rim, 6 px apart; hover raises a tone, selection is <span class="mono">surface-3</span> plus the lamp marker. The card title is parsed (source · codec), the raw name one mono line.</li>
+        <li><b>One primary row:</b> Quality (segmented, with counts), <b>In my account</b> (a switch chip with its count), Sort, Filters. Provider, text filter, refresh and the new facet filters move into <b>Filters</b>. Active facets show as removable chips by the count, so hidden filters never surprise.</li>
+        <li><b>Suggested.</b> A new pure policy in <span class="mono">kinema-core</span> picks one stream among the visible ones: in an account first, then healthy (≥ 10 seeders), then the best tier and source, then seeders. It never suggests a cam copy or a pack when an episode release exists, and it states its reasons. The new default sort is "Suggested" (Quality, Most seeders, Largest, Smallest stay). In a ranked list, "Closest matches" replaces Suggested and sort does not apply to it.</li>
+        <li><b>New parsed facts</b> (core, pure, tested): dynamic range names (Dolby Vision, HDR10+, HDR10, HLG), source labels, <b>Cam</b> (CAM, TS, TELESYNC, HDCAM), <b>season pack</b> (season marker without an episode), audio channels, and bitrate ≈ size ÷ runtime. One parser for display and matching instead of two.</li>
+        <li><b>New remembered facets:</b> dynamic range, codec, audio, size cap, hide packs. Language, the text filter and refresh stay per visit. The "remembered" note becomes a caption inside Filters.</li>
+        <li><b>Hover play.</b> Cards show a small play button on hover and selection (same as double-click). Single click still only selects; preparation stays inline in the inspector or dock.</li>
+        <li><b>Inspector</b> becomes facts, not tiles: a key-value list (Size, Health, Video, Audio, Languages, Group, Found on), account presence per service, the full raw name with Copy, then Play with / Play / Play from beginning.</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── Player ───────────── -->
+<section class="sec" id="player">
+  <h2>Player</h2>
+  <p class="lede">Always-dark chrome: white ink on a bottom scrim, a white play disc, a scrub rail with buffered range and a time bubble while scrubbing.</p>
+  <div class="player">
+    <div class="dock">
+      <div class="row"><div><div class="ptitle">North Harbor</div><div class="t-caption" style="color:rgba(255,255,255,.7)">S1 E3 · Low Tide</div></div></div>
+      <div class="scrub"><div class="buf"></div><div class="pos"></div><div class="knob"></div><div class="bubble tab">18:42</div></div>
+      <div class="ctrls">
+        <button class="btn icon"><i data-icon="skip-back" data-w="fill"></i></button>
+        <button class="btn icon play"><i data-icon="pause" data-w="fill"></i></button>
+        <button class="btn icon"><i data-icon="skip-forward" data-w="fill"></i></button>
+        <button class="btn icon"><i data-icon="speaker-high" data-w="fill"></i></button>
+        <span class="time tab">18:42 / 49:10</span>
+        <button class="btn icon"><i data-icon="subtitles"></i></button>
+        <button class="btn icon"><i data-icon="gear-six"></i></button>
+        <button class="btn icon"><i data-icon="corners-out" data-w="bold"></i></button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── TV ───────────── -->
+<section class="sec" id="tv">
+  <h2>TV focus</h2>
+  <p class="lede">Same language at TV density: the focused poster grows (a size change, since GPUI has no div transforms) with a white halo; the backdrop follows focus. Use ← → to move focus.</p>
+  <div class="tv" id="tvstage" tabindex="0">
+    <div class="hd"><div class="t-over" style="color:var(--accent-text)">Continue watching</div><div class="t-hero" id="tvtitle">Ember Line</div><p>Two rival crews race a dying railway across the north before the last bridge falls.</p></div>
+    <div class="lbl2">Up next</div>
+    <div class="row" id="tvrow"></div>
+  </div>
+</section>
+
+<p class="note" style="margin-top:60px">Synthetic content only. Fonts: Mona Sans, Archivo, Instrument Sans, JetBrains Mono (SIL OFL 1.1, licences in assets/fonts). Icons: Phosphor (MIT, assets/LICENSE-phosphor.txt), inlined. This board is a wireframe; native GPUI is the product.</p>
+</div>
+
+<script>
+const ICONS = {"play":{"regular":"<path d=\"M232.4,114.49,88.32,26.35a16,16,0,0,0-16.2-.3A15.86,15.86,0,0,0,64,39.87V216.13A15.94,15.94,0,0,0,80,232a16.07,16.07,0,0,0,8.36-2.35L232.4,141.51a15.81,15.81,0,0,0,0-27ZM80,215.94V40l143.83,88Z\"/>","bold":"<path d=\"M234.49,111.07,90.41,22.94A20,20,0,0,0,60,39.87V216.13a20,20,0,0,0,30.41,16.93l144.08-88.13a19.82,19.82,0,0,0,0-33.86ZM84,208.85V47.15L216.16,128Z\"/>","fill":"<path d=\"M240,128a15.74,15.74,0,0,1-7.6,13.51L88.32,229.65a16,16,0,0,1-16.2.3A15.86,15.86,0,0,1,64,216.13V39.87a15.86,15.86,0,0,1,8.12-13.82,16,16,0,0,1,16.2.3L232.4,114.49A15.74,15.74,0,0,1,240,128Z\"/>","duotone":"<path d=\"M228.23,134.69,84.15,222.81A8,8,0,0,1,72,216.12V39.88a8,8,0,0,1,12.15-6.69l144.08,88.12A7.82,7.82,0,0,1,228.23,134.69Z\" opacity=\"0.2\"/><path d=\"M232.4,114.49,88.32,26.35a16,16,0,0,0-16.2-.3A15.86,15.86,0,0,0,64,39.87V216.13A15.94,15.94,0,0,0,80,232a16.07,16.07,0,0,0,8.36-2.35L232.4,141.51a15.81,15.81,0,0,0,0-27ZM80,215.94V40l143.83,88Z\"/>","light":"<path d=\"M231.36,116.19,87.28,28.06a14,14,0,0,0-14.18-.27A13.69,13.69,0,0,0,66,39.87V216.13a13.69,13.69,0,0,0,7.1,12.08,14,14,0,0,0,14.18-.27l144.08-88.13a13.82,13.82,0,0,0,0-23.62Zm-6.26,13.38L81,217.7a2,2,0,0,1-2.06,0,1.78,1.78,0,0,1-1-1.61V39.87a1.78,1.78,0,0,1,1-1.61A2.06,2.06,0,0,1,80,38a2,2,0,0,1,1,.31L225.1,126.43a1.82,1.82,0,0,1,0,3.14Z\"/>"},"pause":{"regular":"<path d=\"M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z\"/>","bold":"<path d=\"M200,28H160a20,20,0,0,0-20,20V208a20,20,0,0,0,20,20h40a20,20,0,0,0,20-20V48A20,20,0,0,0,200,28Zm-4,176H164V52h32ZM96,28H56A20,20,0,0,0,36,48V208a20,20,0,0,0,20,20H96a20,20,0,0,0,20-20V48A20,20,0,0,0,96,28ZM92,204H60V52H92Z\"/>","fill":"<path d=\"M216,48V208a16,16,0,0,1-16,16H160a16,16,0,0,1-16-16V48a16,16,0,0,1,16-16h40A16,16,0,0,1,216,48ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Z\"/>","duotone":"<path d=\"M208,48V208a8,8,0,0,1-8,8H160a8,8,0,0,1-8-8V48a8,8,0,0,1,8-8h40A8,8,0,0,1,208,48ZM96,40H56a8,8,0,0,0-8,8V208a8,8,0,0,0,8,8H96a8,8,0,0,0,8-8V48A8,8,0,0,0,96,40Z\" opacity=\"0.2\"/><path d=\"M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z\"/>","light":"<path d=\"M200,34H160a14,14,0,0,0-14,14V208a14,14,0,0,0,14,14h40a14,14,0,0,0,14-14V48A14,14,0,0,0,200,34Zm2,174a2,2,0,0,1-2,2H160a2,2,0,0,1-2-2V48a2,2,0,0,1,2-2h40a2,2,0,0,1,2,2ZM96,34H56A14,14,0,0,0,42,48V208a14,14,0,0,0,14,14H96a14,14,0,0,0,14-14V48A14,14,0,0,0,96,34Zm2,174a2,2,0,0,1-2,2H56a2,2,0,0,1-2-2V48a2,2,0,0,1,2-2H96a2,2,0,0,1,2,2Z\"/>"},"magnifying-glass":{"regular":"<path d=\"M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z\"/>","bold":"<path d=\"M232.49,215.51,185,168a92.12,92.12,0,1,0-17,17l47.53,47.54a12,12,0,0,0,17-17ZM44,112a68,68,0,1,1,68,68A68.07,68.07,0,0,1,44,112Z\"/>","fill":"<path d=\"M168,112a56,56,0,1,1-56-56A56,56,0,0,1,168,112Zm61.66,117.66a8,8,0,0,1-11.32,0l-50.06-50.07a88,88,0,1,1,11.32-11.31l50.06,50.06A8,8,0,0,1,229.66,229.66ZM112,184a72,72,0,1,0-72-72A72.08,72.08,0,0,0,112,184Z\"/>","duotone":"<path d=\"M192,112a80,80,0,1,1-80-80A80,80,0,0,1,192,112Z\" opacity=\"0.2\"/><path d=\"M229.66,218.34,179.6,168.28a88.21,88.21,0,1,0-11.32,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z\"/>","light":"<path d=\"M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z\"/>"},"bookmark-simple":{"regular":"<path d=\"M184,32H72A16,16,0,0,0,56,48V224a8,8,0,0,0,12.24,6.78L128,193.43l59.77,37.35A8,8,0,0,0,200,224V48A16,16,0,0,0,184,32Zm0,177.57-51.77-32.35a8,8,0,0,0-8.48,0L72,209.57V48H184Z\"/>","bold":"<path d=\"M184,28H72A20,20,0,0,0,52,48V224a12,12,0,0,0,18.36,10.18l57.63-36,57.65,36A12,12,0,0,0,204,224V48A20,20,0,0,0,184,28Zm-4,174.35-45.65-28.53a12,12,0,0,0-12.72,0L76,202.35V52H180Z\"/>","fill":"<path d=\"M184,32H72A16,16,0,0,0,56,48V224a8,8,0,0,0,12.24,6.78L128,193.43l59.77,37.35A8,8,0,0,0,200,224V48A16,16,0,0,0,184,32Z\"/>","duotone":"<path d=\"M192,48V224l-64-40L64,224V48a8,8,0,0,1,8-8H184A8,8,0,0,1,192,48Z\" opacity=\"0.2\"/><path d=\"M184,32H72A16,16,0,0,0,56,48V224a8,8,0,0,0,12.24,6.78L128,193.43l59.77,37.35A8,8,0,0,0,200,224V48A16,16,0,0,0,184,32Zm0,177.57-51.77-32.35a8,8,0,0,0-8.48,0L72,209.57V48H184Z\"/>","light":"<path d=\"M184,34H72A14,14,0,0,0,58,48V224a6,6,0,0,0,9.18,5.09l60.81-38,60.83,38A6,6,0,0,0,198,224V48A14,14,0,0,0,184,34Zm2,179.17-54.83-34.26a6,6,0,0,0-6.36,0L70,213.17V48a2,2,0,0,1,2-2H184a2,2,0,0,1,2,2Z\"/>"},"star":{"regular":"<path d=\"M239.18,97.26A16.38,16.38,0,0,0,224.92,86l-59-4.76L143.14,26.15a16.36,16.36,0,0,0-30.27,0L90.11,81.23,31.08,86a16.46,16.46,0,0,0-9.37,28.86l45,38.83L53,211.75a16.38,16.38,0,0,0,24.5,17.82L128,198.49l50.53,31.08A16.4,16.4,0,0,0,203,211.75l-13.76-58.07,45-38.83A16.43,16.43,0,0,0,239.18,97.26Zm-15.34,5.47-48.7,42a8,8,0,0,0-2.56,7.91l14.88,62.8a.37.37,0,0,1-.17.48c-.18.14-.23.11-.38,0l-54.72-33.65a8,8,0,0,0-8.38,0L69.09,215.94c-.15.09-.19.12-.38,0a.37.37,0,0,1-.17-.48l14.88-62.8a8,8,0,0,0-2.56-7.91l-48.7-42c-.12-.1-.23-.19-.13-.5s.18-.27.33-.29l63.92-5.16A8,8,0,0,0,103,91.86l24.62-59.61c.08-.17.11-.25.35-.25s.27.08.35.25L153,91.86a8,8,0,0,0,6.75,4.92l63.92,5.16c.15,0,.24,0,.33.29S224,102.63,223.84,102.73Z\"/>","bold":"<path d=\"M243,96a20.33,20.33,0,0,0-17.74-14l-56.59-4.57L146.83,24.62a20.36,20.36,0,0,0-37.66,0L87.35,77.44,30.76,82A20.45,20.45,0,0,0,19.1,117.88l43.18,37.24-13.2,55.7A20.37,20.37,0,0,0,79.57,233L128,203.19,176.43,233a20.39,20.39,0,0,0,30.49-22.15l-13.2-55.7,43.18-37.24A20.43,20.43,0,0,0,243,96ZM172.53,141.7a12,12,0,0,0-3.84,11.86L181.58,208l-47.29-29.08a12,12,0,0,0-12.58,0L74.42,208l12.89-54.4a12,12,0,0,0-3.84-11.86L41.2,105.24l55.4-4.47a12,12,0,0,0,10.13-7.38L128,41.89l21.27,51.5a12,12,0,0,0,10.13,7.38l55.4,4.47Z\"/>","fill":"<path d=\"M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z\"/>","duotone":"<path d=\"M229.06,108.79l-48.7,42,14.88,62.79a8.4,8.4,0,0,1-12.52,9.17L128,189.09,73.28,222.74a8.4,8.4,0,0,1-12.52-9.17l14.88-62.79-48.7-42A8.46,8.46,0,0,1,31.73,94L95.64,88.8l24.62-59.6a8.36,8.36,0,0,1,15.48,0l24.62,59.6L224.27,94A8.46,8.46,0,0,1,229.06,108.79Z\" opacity=\"0.2\"/><path d=\"M239.18,97.26A16.38,16.38,0,0,0,224.92,86l-59-4.76L143.14,26.15a16.36,16.36,0,0,0-30.27,0L90.11,81.23,31.08,86a16.46,16.46,0,0,0-9.37,28.86l45,38.83L53,211.75a16.38,16.38,0,0,0,24.5,17.82L128,198.49l50.53,31.08A16.4,16.4,0,0,0,203,211.75l-13.76-58.07,45-38.83A16.43,16.43,0,0,0,239.18,97.26Zm-15.34,5.47-48.7,42a8,8,0,0,0-2.56,7.91l14.88,62.8a.37.37,0,0,1-.17.48c-.18.14-.23.11-.38,0l-54.72-33.65a8,8,0,0,0-8.38,0L69.09,215.94c-.15.09-.19.12-.38,0a.37.37,0,0,1-.17-.48l14.88-62.8a8,8,0,0,0-2.56-7.91l-48.7-42c-.12-.1-.23-.19-.13-.5s.18-.27.33-.29l63.92-5.16A8,8,0,0,0,103,91.86l24.62-59.61c.08-.17.11-.25.35-.25s.27.08.35.25L153,91.86a8,8,0,0,0,6.75,4.92l63.92,5.16c.15,0,.24,0,.33.29S224,102.63,223.84,102.73Z\"/>","light":"<path d=\"M237.28,97.87A14.18,14.18,0,0,0,224.76,88l-60.25-4.87-23.22-56.2a14.37,14.37,0,0,0-26.58,0L91.49,83.11,31.24,88a14.18,14.18,0,0,0-12.52,9.89A14.43,14.43,0,0,0,23,113.32L69,152.93l-14,59.25a14.4,14.4,0,0,0,5.59,15,14.1,14.1,0,0,0,15.91.6L128,196.12l51.58,31.71a14.1,14.1,0,0,0,15.91-.6,14.4,14.4,0,0,0,5.59-15l-14-59.25L233,113.32A14.43,14.43,0,0,0,237.28,97.87Zm-12.14,6.37-48.69,42a6,6,0,0,0-1.92,5.92l14.88,62.79a2.35,2.35,0,0,1-.95,2.57,2.24,2.24,0,0,1-2.6.1L131.14,184a6,6,0,0,0-6.28,0L70.14,217.61a2.24,2.24,0,0,1-2.6-.1,2.35,2.35,0,0,1-1-2.57l14.88-62.79a6,6,0,0,0-1.92-5.92l-48.69-42a2.37,2.37,0,0,1-.73-2.65,2.28,2.28,0,0,1,2.07-1.65l63.92-5.16a6,6,0,0,0,5.06-3.69l24.63-59.6a2.35,2.35,0,0,1,4.38,0l24.63,59.6a6,6,0,0,0,5.06,3.69l63.92,5.16a2.28,2.28,0,0,1,2.07,1.65A2.37,2.37,0,0,1,225.14,104.24Z\"/>"},"gear-six":{"regular":"<path d=\"M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z\"/>","bold":"<path d=\"M128,76a52,52,0,1,0,52,52A52.06,52.06,0,0,0,128,76Zm0,80a28,28,0,1,1,28-28A28,28,0,0,1,128,156Zm113.86-49.57A12,12,0,0,0,236,98.34L208.21,82.49l-.11-31.31a12,12,0,0,0-4.25-9.12,116,116,0,0,0-38-21.41,12,12,0,0,0-9.68.89L128,37.27,99.83,21.53a12,12,0,0,0-9.7-.9,116.06,116.06,0,0,0-38,21.47,12,12,0,0,0-4.24,9.1l-.14,31.34L20,98.35a12,12,0,0,0-5.85,8.11,110.7,110.7,0,0,0,0,43.11A12,12,0,0,0,20,157.66l27.82,15.85.11,31.31a12,12,0,0,0,4.25,9.12,116,116,0,0,0,38,21.41,12,12,0,0,0,9.68-.89L128,218.73l28.14,15.74a12,12,0,0,0,9.7.9,116.06,116.06,0,0,0,38-21.47,12,12,0,0,0,4.24-9.1l.14-31.34,27.81-15.81a12,12,0,0,0,5.85-8.11A110.7,110.7,0,0,0,241.86,106.43Zm-22.63,33.18-26.88,15.28a11.94,11.94,0,0,0-4.55,4.59c-.54,1-1.11,1.93-1.7,2.88a12,12,0,0,0-1.83,6.31L184.13,199a91.83,91.83,0,0,1-21.07,11.87l-27.15-15.19a12,12,0,0,0-5.86-1.53h-.29c-1.14,0-2.3,0-3.44,0a12.08,12.08,0,0,0-6.14,1.51L93,210.82A92.27,92.27,0,0,1,71.88,199l-.11-30.24a12,12,0,0,0-1.83-6.32c-.58-.94-1.16-1.91-1.7-2.88A11.92,11.92,0,0,0,63.7,155L36.8,139.63a86.53,86.53,0,0,1,0-23.24l26.88-15.28a12,12,0,0,0,4.55-4.58c.54-1,1.11-1.94,1.7-2.89a12,12,0,0,0,1.83-6.31L71.87,57A91.83,91.83,0,0,1,92.94,45.17l27.15,15.19a11.92,11.92,0,0,0,6.15,1.52c1.14,0,2.3,0,3.44,0a12.08,12.08,0,0,0,6.14-1.51L163,45.18A92.27,92.27,0,0,1,184.12,57l.11,30.24a12,12,0,0,0,1.83,6.32c.58.94,1.16,1.91,1.7,2.88A11.92,11.92,0,0,0,192.3,101l26.9,15.33A86.53,86.53,0,0,1,219.23,139.61Z\"/>","fill":"<path d=\"M237.94,107.21a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A111.92,111.92,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.63a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z\"/>","duotone":"<path d=\"M230.1,108.76,198.25,90.62c-.64-1.16-1.31-2.29-2-3.41l-.12-36A104.61,104.61,0,0,0,162,32L130,49.89c-1.34,0-2.69,0-4,0L94,32A104.58,104.58,0,0,0,59.89,51.25l-.16,36c-.7,1.12-1.37,2.26-2,3.41l-31.84,18.1a99.15,99.15,0,0,0,0,38.46l31.85,18.14c.64,1.16,1.31,2.29,2,3.41l.12,36A104.61,104.61,0,0,0,94,224l32-17.87c1.34,0,2.69,0,4,0L162,224a104.58,104.58,0,0,0,34.08-19.25l.16-36c.7-1.12,1.37-2.26,2-3.41l31.84-18.1A99.15,99.15,0,0,0,230.1,108.76ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z\" opacity=\"0.2\"/><path d=\"M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A111.92,111.92,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.63a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.1,8.1,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8,8,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z\"/>","light":"<path d=\"M128,82a46,46,0,1,0,46,46A46.06,46.06,0,0,0,128,82Zm0,80a34,34,0,1,1,34-34A34,34,0,0,1,128,162Zm108-54.4a6,6,0,0,0-2.92-4L202.64,86.22l-.42-.71L202.1,51.2A6,6,0,0,0,200,46.64a110.12,110.12,0,0,0-36.07-20.31,6,6,0,0,0-4.84.45L128.46,43.86h-1L96.91,26.76a6,6,0,0,0-4.86-.44A109.92,109.92,0,0,0,56,46.68a6,6,0,0,0-2.12,4.55l-.16,34.34c-.14.23-.28.47-.41.71L22.91,103.57A6,6,0,0,0,20,107.62a104.81,104.81,0,0,0,0,40.78,6,6,0,0,0,2.92,4l30.42,17.33.42.71.12,34.31A6,6,0,0,0,56,209.36a110.12,110.12,0,0,0,36.07,20.31,6,6,0,0,0,4.84-.45l30.61-17.08h1l30.56,17.1A6.09,6.09,0,0,0,162,230a5.83,5.83,0,0,0,1.93-.32,109.92,109.92,0,0,0,36-20.36,6,6,0,0,0,2.12-4.55l.16-34.34c.14-.23.28-.47.41-.71l30.42-17.29a6,6,0,0,0,2.92-4.05A104.81,104.81,0,0,0,236,107.6Zm-11.25,35.79L195.32,160.1a6.07,6.07,0,0,0-2.28,2.3c-.59,1-1.21,2.11-1.86,3.14a6,6,0,0,0-.91,3.16l-.16,33.21a98.15,98.15,0,0,1-27.52,15.53L133,200.88a6,6,0,0,0-2.93-.77h-.14c-1.24,0-2.5,0-3.74,0a6,6,0,0,0-3.07.76L93.45,217.43a98,98,0,0,1-27.56-15.49l-.12-33.17a6,6,0,0,0-.91-3.16c-.64-1-1.27-2.08-1.86-3.14a6,6,0,0,0-2.27-2.3L31.3,143.4a93,93,0,0,1,0-30.79L60.68,95.9A6.07,6.07,0,0,0,63,93.6c.59-1,1.21-2.11,1.86-3.14a6,6,0,0,0,.91-3.16l.16-33.21A98.15,98.15,0,0,1,93.41,38.56L123,55.12a5.81,5.81,0,0,0,3.07.76c1.24,0,2.5,0,3.74,0a6,6,0,0,0,3.07-.76l29.65-16.56a98,98,0,0,1,27.56,15.49l.12,33.17a6,6,0,0,0,.91,3.16c.64,1,1.27,2.08,1.86,3.14a6,6,0,0,0,2.27,2.3L224.7,112.6A93,93,0,0,1,224.73,143.39Z\"/>"},"bell":{"regular":"<path d=\"M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216ZM48,184c7.7-13.24,16-43.92,16-80a64,64,0,1,1,128,0c0,36.05,8.28,66.73,16,80Z\"/>","bold":"<path d=\"M225.29,165.93C216.61,151,212,129.57,212,104a84,84,0,0,0-168,0c0,25.58-4.59,47-13.27,61.93A20.08,20.08,0,0,0,30.66,186,19.77,19.77,0,0,0,48,196H84.18a44,44,0,0,0,87.64,0H208a19.77,19.77,0,0,0,17.31-10A20.08,20.08,0,0,0,225.29,165.93ZM128,212a20,20,0,0,1-19.6-16h39.2A20,20,0,0,1,128,212ZM54.66,172C63.51,154,68,131.14,68,104a60,60,0,0,1,120,0c0,27.13,4.48,50,13.33,68Z\"/>","fill":"<path d=\"M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216Z\"/>","duotone":"<path d=\"M208,192H48a8,8,0,0,1-6.88-12C47.71,168.6,56,139.81,56,104a72,72,0,0,1,144,0c0,35.82,8.3,64.6,14.9,76A8,8,0,0,1,208,192Z\" opacity=\"0.2\"/><path d=\"M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216ZM48,184c7.7-13.24,16-43.92,16-80a64,64,0,1,1,128,0c0,36.05,8.28,66.73,16,80Z\"/>","light":"<path d=\"M220.07,176.94C214.41,167.2,206,139.73,206,104a78,78,0,1,0-156,0c0,35.74-8.42,63.2-14.08,72.94A14,14,0,0,0,48,198H90.48a38,38,0,0,0,75,0H208a14,14,0,0,0,12.06-21.06ZM128,218a26,26,0,0,1-25.29-20h50.58A26,26,0,0,1,128,218Zm81.71-33a1.9,1.9,0,0,1-1.7,1H48a1.9,1.9,0,0,1-1.7-1,2,2,0,0,1,0-2C53.87,170,62,139.69,62,104a66,66,0,1,1,132,0c0,35.68,8.14,65.95,15.71,79A2,2,0,0,1,209.71,185Z\"/>"},"sliders-horizontal":{"regular":"<path d=\"M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1,88,80,16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0h17a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z\"/>","bold":"<path d=\"M40,92H70.06a36,36,0,0,0,67.88,0H216a12,12,0,0,0,0-24H137.94a36,36,0,0,0-67.88,0H40a12,12,0,0,0,0,24Zm64-24A12,12,0,1,1,92,80,12,12,0,0,1,104,68Zm112,96H201.94a36,36,0,0,0-67.88,0H40a12,12,0,0,0,0,24h94.06a36,36,0,0,0,67.88,0H216a12,12,0,0,0,0-24Zm-48,24a12,12,0,1,1,12-12A12,12,0,0,1,168,188Z\"/>","fill":"<path d=\"M32,80a8,8,0,0,1,8-8H77.17a28,28,0,0,1,53.66,0H216a8,8,0,0,1,0,16H130.83a28,28,0,0,1-53.66,0H40A8,8,0,0,1,32,80Zm184,88H194.83a28,28,0,0,0-53.66,0H40a8,8,0,0,0,0,16H141.17a28,28,0,0,0,53.66,0H216a8,8,0,0,0,0-16Z\"/>","duotone":"<path d=\"M128,80a24,24,0,1,1-24-24A24,24,0,0,1,128,80Zm40,72a24,24,0,1,0,24,24A24,24,0,0,0,168,152Z\" opacity=\"0.2\"/><path d=\"M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1,88,80,16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0h17a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z\"/>","light":"<path d=\"M40,86H74.6a30,30,0,0,0,58.8,0H216a6,6,0,0,0,0-12H133.4a30,30,0,0,0-58.8,0H40a6,6,0,0,0,0,12Zm64-24A18,18,0,1,1,86,80,18,18,0,0,1,104,62ZM216,170H197.4a30,30,0,0,0-58.8,0H40a6,6,0,0,0,0,12h98.6a30,30,0,0,0,58.8,0H216a6,6,0,0,0,0-12Zm-48,24a18,18,0,1,1,18-18A18,18,0,0,1,168,194Z\"/>"},"arrows-down-up":{"regular":"<path d=\"M117.66,170.34a8,8,0,0,1,0,11.32l-32,32a8,8,0,0,1-11.32,0l-32-32a8,8,0,0,1,11.32-11.32L72,188.69V48a8,8,0,0,1,16,0V188.69l18.34-18.35A8,8,0,0,1,117.66,170.34Zm96-96-32-32a8,8,0,0,0-11.32,0l-32,32a8,8,0,0,0,11.32,11.32L168,67.31V208a8,8,0,0,0,16,0V67.31l18.34,18.35a8,8,0,0,0,11.32-11.32Z\"/>","bold":"<path d=\"M120.49,167.51a12,12,0,0,1,0,17l-32,32a12,12,0,0,1-17,0l-32-32a12,12,0,1,1,17-17L68,179V48a12,12,0,0,1,24,0V179l11.51-11.52A12,12,0,0,1,120.49,167.51Zm96-96-32-32a12,12,0,0,0-17,0l-32,32a12,12,0,0,0,17,17L164,77V208a12,12,0,0,0,24,0V77l11.51,11.52a12,12,0,0,0,17-17Z\"/>","fill":"<path d=\"M119.39,172.94a8,8,0,0,1-1.73,8.72l-32,32a8,8,0,0,1-11.32,0l-32-32A8,8,0,0,1,48,168H72V48a8,8,0,0,1,16,0V168h24A8,8,0,0,1,119.39,172.94Zm94.27-98.6-32-32a8,8,0,0,0-11.32,0l-32,32A8,8,0,0,0,144,88h24V208a8,8,0,0,0,16,0V88h24a8,8,0,0,0,5.66-13.66Z\"/>","duotone":"<path d=\"M176,48V208H80V48Z\" opacity=\"0.2\"/><path d=\"M117.66,170.34a8,8,0,0,1,0,11.32l-32,32a8,8,0,0,1-11.32,0l-32-32a8,8,0,0,1,11.32-11.32L72,188.69V48a8,8,0,0,1,16,0V188.69l18.34-18.35A8,8,0,0,1,117.66,170.34Zm96-96-32-32a8,8,0,0,0-11.32,0l-32,32a8,8,0,0,0,11.32,11.32L168,67.31V208a8,8,0,0,0,16,0V67.31l18.34,18.35a8,8,0,0,0,11.32-11.32Z\"/>","light":"<path d=\"M116.24,171.76a6,6,0,0,1,0,8.48l-32,32a6,6,0,0,1-8.48,0l-32-32a6,6,0,0,1,8.48-8.48L74,193.51V48a6,6,0,0,1,12,0V193.51l21.76-21.75A6,6,0,0,1,116.24,171.76Zm96-96-32-32a6,6,0,0,0-8.48,0l-32,32a6,6,0,0,0,8.48,8.48L170,62.49V208a6,6,0,0,0,12,0V62.49l21.76,21.75a6,6,0,0,0,8.48-8.48Z\"/>"},"download-simple":{"regular":"<path d=\"M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z\"/>","bold":"<path d=\"M228,144v64a12,12,0,0,1-12,12H40a12,12,0,0,1-12-12V144a12,12,0,0,1,24,0v52H204V144a12,12,0,0,1,24,0Zm-108.49,8.49a12,12,0,0,0,17,0l40-40a12,12,0,0,0-17-17L140,115V32a12,12,0,0,0-24,0v83L96.49,95.51a12,12,0,0,0-17,17Z\"/>","fill":"<path d=\"M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40A8,8,0,0,0,168,96H136V32a8,8,0,0,0-16,0V96H88a8,8,0,0,0-5.66,13.66Z\"/>","duotone":"<path d=\"M216,48V208H40V48A16,16,0,0,1,56,32H200A16,16,0,0,1,216,48Z\" opacity=\"0.2\"/><path d=\"M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z\"/>","light":"<path d=\"M222,144v64a6,6,0,0,1-6,6H40a6,6,0,0,1-6-6V144a6,6,0,0,1,12,0v58H210V144a6,6,0,0,1,12,0Zm-98.24,4.24a6,6,0,0,0,8.48,0l40-40a6,6,0,0,0-8.48-8.48L134,129.51V32a6,6,0,0,0-12,0v97.51L92.24,99.76a6,6,0,0,0-8.48,8.48Z\"/>"},"folder-open":{"regular":"<path d=\"M245,110.64A16,16,0,0,0,232,104H216V88a16,16,0,0,0-16-16H130.67L102.94,51.2a16.14,16.14,0,0,0-9.6-3.2H40A16,16,0,0,0,24,64V208h0a8,8,0,0,0,8,8H211.1a8,8,0,0,0,7.59-5.47l28.49-85.47A16.05,16.05,0,0,0,245,110.64ZM93.34,64,123.2,86.4A8,8,0,0,0,128,88h72v16H69.77a16,16,0,0,0-15.18,10.94L40,158.7V64Zm112,136H43.1l26.67-80H232Z\"/>","bold":"<path d=\"M248.23,112.31A20,20,0,0,0,232,104H220V88a20,20,0,0,0-20-20H132L105.34,48a20.12,20.12,0,0,0-12-4H40A20,20,0,0,0,20,64V208a12,12,0,0,0,12,12H211.1a12,12,0,0,0,11.33-8l28.49-81.47.06-.17A20,20,0,0,0,248.23,112.31ZM92,68l28.8,21.6A12,12,0,0,0,128,92h68v12H69.77a20,20,0,0,0-18.94,13.58L44,137.15V68ZM202.59,196H48.89l23.72-68H226.37Z\"/>","fill":"<path d=\"M245,110.64A16,16,0,0,0,232,104H216V88a16,16,0,0,0-16-16H130.67L102.94,51.2a16.14,16.14,0,0,0-9.6-3.2H40A16,16,0,0,0,24,64V208h0a8,8,0,0,0,8,8H211.1a8,8,0,0,0,7.59-5.47l28.49-85.47A16.05,16.05,0,0,0,245,110.64ZM93.34,64,123.2,86.4A8,8,0,0,0,128,88h72v16H69.77a16,16,0,0,0-15.18,10.94L40,158.7V64Z\"/>","duotone":"<path d=\"M208,88v24H69.77a8,8,0,0,0-7.59,5.47L32,208V64a8,8,0,0,1,8-8H93.33a8,8,0,0,1,4.8,1.6L128,80h72A8,8,0,0,1,208,88Z\" opacity=\"0.2\"/><path d=\"M245,110.64A16,16,0,0,0,232,104H216V88a16,16,0,0,0-16-16H130.67L102.94,51.2a16.14,16.14,0,0,0-9.6-3.2H40A16,16,0,0,0,24,64V208a8,8,0,0,0,8,8H211.1a8,8,0,0,0,7.59-5.47l28.49-85.47A16.05,16.05,0,0,0,245,110.64ZM93.34,64,123.2,86.4A8,8,0,0,0,128,88h72v16H69.77a16,16,0,0,0-15.18,10.94L40,158.7V64Zm112,136H43.1l26.67-80H232Z\"/>","light":"<path d=\"M243.36,111.81A14,14,0,0,0,232,106H214V88a14,14,0,0,0-14-14H130L101.74,52.8a14.06,14.06,0,0,0-8.4-2.8H40A14,14,0,0,0,26,64V208a6,6,0,0,0,6,6H211.1a6,6,0,0,0,5.69-4.1l28.49-85.47A14,14,0,0,0,243.36,111.81ZM40,62H93.34a2,2,0,0,1,1.2.4L124.4,84.8A6,6,0,0,0,128,86h72a2,2,0,0,1,2,2v18H69.77a14,14,0,0,0-13.28,9.57L38,171V64A2,2,0,0,1,40,62Zm193.9,58.63L206.78,202H40.33l27.54-82.63a2,2,0,0,1,1.9-1.37H232a2,2,0,0,1,1.9,2.63Z\"/>"},"arrow-clockwise":{"regular":"<path d=\"M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,85.8V56a8,8,0,1,1,16,0Z\"/>","bold":"<path d=\"M244,56v48a12,12,0,0,1-12,12H184a12,12,0,1,1,0-24H201.1l-19-17.38c-.13-.12-.26-.24-.38-.37A76,76,0,1,0,127,204h1a75.53,75.53,0,0,0,52.15-20.72,12,12,0,0,1,16.49,17.45A99.45,99.45,0,0,1,128,228h-1.37A100,100,0,1,1,198.51,57.06L220,76.72V56a12,12,0,0,1,24,0Z\"/>","fill":"<path d=\"M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1-5.66-13.66l17-17-10.55-9.65-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,1,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60l10.93,10L226.34,50.3A8,8,0,0,1,240,56Z\"/>","duotone":"<path d=\"M216,128a88,88,0,1,1-88-88A88,88,0,0,1,216,128Z\" opacity=\"0.2\"/><path d=\"M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,85.8V56a8,8,0,1,1,16,0Z\"/>","light":"<path d=\"M238,56v48a6,6,0,0,1-6,6H184a6,6,0,0,1,0-12h32.55l-30.38-27.8c-.06-.06-.12-.13-.19-.19a82,82,0,1,0-1.7,117.65,6,6,0,0,1,8.24,8.73A93.46,93.46,0,0,1,128,222h-1.28A94,94,0,1,1,194.37,61.4L226,90.35V56a6,6,0,1,1,12,0Z\"/>"},"film-strip":{"regular":"<path d=\"M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM40,88h80v80H40Zm96-16V56h32V72Zm-16,0H88V56h32Zm0,112v16H88V184Zm16,0h32v16H136Zm0-16V88h80v80Zm80-96H184V56h32ZM72,56V72H40V56ZM40,184H72v16H40Zm176,16H184V184h32v16Z\"/>","bold":"<path d=\"M216,36H40A20,20,0,0,0,20,56V200a20,20,0,0,0,20,20H216a20,20,0,0,0,20-20V56A20,20,0,0,0,216,36ZM44,100h72v56H44Zm96-24V60h24V76Zm-24,0H92V60h24Zm0,104v16H92V180Zm24,0h24v16H140Zm0-24V100h72v56Zm72-80H188V60h24ZM68,60V76H44V60ZM44,180H68v16H44Zm144,16V180h24v16Z\"/>","fill":"<path d=\"M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM184,56h32V72H184ZM72,200H40V184H72ZM72,72H40V56H72Zm48,128H88V184h32Zm0-128H88V56h32Zm48,128H136V184h32Zm0-128H136V56h32Zm48,128H184V184h32v16Z\"/>","duotone":"<path d=\"M32,176H224v24a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8ZM216,48H40a8,8,0,0,0-8,8V80H224V56A8,8,0,0,0,216,48Z\" opacity=\"0.2\"/><path d=\"M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM40,88h80v80H40Zm96-16V56h32V72Zm-16,0H88V56h32Zm0,112v16H88V184Zm16,0h32v16H136Zm0-16V88h80v80Zm80-96H184V56h32ZM72,56V72H40V56ZM40,184H72v16H40Zm176,16H184V184h32v16Z\"/>","light":"<path d=\"M216,42H40A14,14,0,0,0,26,56V200a14,14,0,0,0,14,14H216a14,14,0,0,0,14-14V56A14,14,0,0,0,216,42ZM38,86h84v84H38Zm96-12V54h36V74Zm-12,0H86V54h36Zm0,108v20H86V182Zm12,0h36v20H134Zm0-12V86h84v84ZM218,56V74H182V54h34A2,2,0,0,1,218,56ZM40,54H74V74H38V56A2,2,0,0,1,40,54ZM38,200V182H74v20H40A2,2,0,0,1,38,200Zm178,2H182V182h36v18A2,2,0,0,1,216,202Z\"/>"},"television-simple":{"regular":"<path d=\"M216,64H147.31l34.35-34.34a8,8,0,1,0-11.32-11.32L128,60.69,85.66,18.34A8,8,0,0,0,74.34,29.66L108.69,64H40A16,16,0,0,0,24,80V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V80A16,16,0,0,0,216,64Zm0,136H40V80H216V200Z\"/>","bold":"<path d=\"M216,60H157l27.52-27.52a12,12,0,0,0-17-17L128,55,88.49,15.51a12,12,0,0,0-17,17L99,60H40A20,20,0,0,0,20,80V200a20,20,0,0,0,20,20H216a20,20,0,0,0,20-20V80A20,20,0,0,0,216,60Zm-4,136H44V84H212Z\"/>","fill":"<path d=\"M216,64H147.31l34.35-34.34a8,8,0,1,0-11.32-11.32L128,60.69,85.66,18.34A8,8,0,0,0,74.34,29.66L108.69,64H40A16,16,0,0,0,24,80V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V80A16,16,0,0,0,216,64Zm0,136H40V80H216V200ZM200,100v80a4,4,0,0,1-4,4H60a4,4,0,0,1-4-4V100a4,4,0,0,1,4-4H196A4,4,0,0,1,200,100Z\"/>","duotone":"<path d=\"M224,80V200a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V80a8,8,0,0,1,8-8H216A8,8,0,0,1,224,80Z\" opacity=\"0.2\"/><path d=\"M216,64H147.31l34.35-34.34a8,8,0,1,0-11.32-11.32L128,60.69,85.66,18.34A8,8,0,0,0,74.34,29.66L108.69,64H40A16,16,0,0,0,24,80V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V80A16,16,0,0,0,216,64Zm0,136H40V80H216V200Z\"/>","light":"<path d=\"M216,66H142.48l37.76-37.76a6,6,0,0,0-8.48-8.48L128,63.51,84.24,19.76a6,6,0,1,0-8.48,8.48L113.52,66H40A14,14,0,0,0,26,80V200a14,14,0,0,0,14,14H216a14,14,0,0,0,14-14V80A14,14,0,0,0,216,66Zm2,134a2,2,0,0,1-2,2H40a2,2,0,0,1-2-2V80a2,2,0,0,1,2-2H216a2,2,0,0,1,2,2Z\"/>"},"check":{"regular":"<path d=\"M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z\"/>","bold":"<path d=\"M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z\"/>","fill":"<path d=\"M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM205.66,85.66l-96,96a8,8,0,0,1-11.32,0l-40-40a8,8,0,0,1,11.32-11.32L104,164.69l90.34-90.35a8,8,0,0,1,11.32,11.32Z\"/>","duotone":"<path d=\"M232,56V200a16,16,0,0,1-16,16H40a16,16,0,0,1-16-16V56A16,16,0,0,1,40,40H216A16,16,0,0,1,232,56Z\" opacity=\"0.2\"/><path d=\"M205.66,85.66l-96,96a8,8,0,0,1-11.32,0l-40-40a8,8,0,0,1,11.32-11.32L104,164.69l90.34-90.35a8,8,0,0,1,11.32,11.32Z\"/>","light":"<path d=\"M228.24,76.24l-128,128a6,6,0,0,1-8.48,0l-56-56a6,6,0,0,1,8.48-8.48L96,191.51,219.76,67.76a6,6,0,0,1,8.48,8.48Z\"/>"},"x":{"regular":"<path d=\"M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z\"/>","bold":"<path d=\"M208.49,191.51a12,12,0,0,1-17,17L128,145,64.49,208.49a12,12,0,0,1-17-17L111,128,47.51,64.49a12,12,0,0,1,17-17L128,111l63.51-63.52a12,12,0,0,1,17,17L145,128Z\"/>","fill":"<path d=\"M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM181.66,170.34a8,8,0,0,1-11.32,11.32L128,139.31,85.66,181.66a8,8,0,0,1-11.32-11.32L116.69,128,74.34,85.66A8,8,0,0,1,85.66,74.34L128,116.69l42.34-42.35a8,8,0,0,1,11.32,11.32L139.31,128Z\"/>","duotone":"<path d=\"M216,56V200a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40H200A16,16,0,0,1,216,56Z\" opacity=\"0.2\"/><path d=\"M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z\"/>","light":"<path d=\"M204.24,195.76a6,6,0,1,1-8.48,8.48L128,136.49,60.24,204.24a6,6,0,0,1-8.48-8.48L119.51,128,51.76,60.24a6,6,0,0,1,8.48-8.48L128,119.51l67.76-67.75a6,6,0,0,1,8.48,8.48L136.49,128Z\"/>"},"caret-down":{"regular":"<path d=\"M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z\"/>","bold":"<path d=\"M216.49,104.49l-80,80a12,12,0,0,1-17,0l-80-80a12,12,0,0,1,17-17L128,159l71.51-71.52a12,12,0,0,1,17,17Z\"/>","fill":"<path d=\"M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,48,88H208a8,8,0,0,1,5.66,13.66Z\"/>","duotone":"<path d=\"M208,96l-80,80L48,96Z\" opacity=\"0.2\"/><path d=\"M215.39,92.94A8,8,0,0,0,208,88H48a8,8,0,0,0-5.66,13.66l80,80a8,8,0,0,0,11.32,0l80-80A8,8,0,0,0,215.39,92.94ZM128,164.69,67.31,104H188.69Z\"/>","light":"<path d=\"M212.24,100.24l-80,80a6,6,0,0,1-8.48,0l-80-80a6,6,0,0,1,8.48-8.48L128,167.51l75.76-75.75a6,6,0,0,1,8.48,8.48Z\"/>"},"caret-right":{"regular":"<path d=\"M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z\"/>","bold":"<path d=\"M184.49,136.49l-80,80a12,12,0,0,1-17-17L159,128,87.51,56.49a12,12,0,1,1,17-17l80,80A12,12,0,0,1,184.49,136.49Z\"/>","fill":"<path d=\"M181.66,133.66l-80,80A8,8,0,0,1,88,208V48a8,8,0,0,1,13.66-5.66l80,80A8,8,0,0,1,181.66,133.66Z\"/>","duotone":"<path d=\"M176,128,96,208V48Z\" opacity=\"0.2\"/><path d=\"M181.66,122.34l-80-80A8,8,0,0,0,88,48V208a8,8,0,0,0,13.66,5.66l80-80A8,8,0,0,0,181.66,122.34ZM104,188.69V67.31L164.69,128Z\"/>","light":"<path d=\"M180.24,132.24l-80,80a6,6,0,0,1-8.48-8.48L167.51,128,91.76,52.24a6,6,0,0,1,8.48-8.48l80,80A6,6,0,0,1,180.24,132.24Z\"/>"},"caret-left":{"regular":"<path d=\"M165.66,202.34a8,8,0,0,1-11.32,11.32l-80-80a8,8,0,0,1,0-11.32l80-80a8,8,0,0,1,11.32,11.32L91.31,128Z\"/>","bold":"<path d=\"M168.49,199.51a12,12,0,0,1-17,17l-80-80a12,12,0,0,1,0-17l80-80a12,12,0,0,1,17,17L97,128Z\"/>","fill":"<path d=\"M168,48V208a8,8,0,0,1-13.66,5.66l-80-80a8,8,0,0,1,0-11.32l80-80A8,8,0,0,1,168,48Z\"/>","duotone":"<path d=\"M160,48V208L80,128Z\" opacity=\"0.2\"/><path d=\"M163.06,40.61a8,8,0,0,0-8.72,1.73l-80,80a8,8,0,0,0,0,11.32l80,80A8,8,0,0,0,168,208V48A8,8,0,0,0,163.06,40.61ZM152,188.69,91.31,128,152,67.31Z\"/>","light":"<path d=\"M164.24,203.76a6,6,0,1,1-8.48,8.48l-80-80a6,6,0,0,1,0-8.48l80-80a6,6,0,0,1,8.48,8.48L88.49,128Z\"/>"},"arrow-left":{"regular":"<path d=\"M224,128a8,8,0,0,1-8,8H59.31l58.35,58.34a8,8,0,0,1-11.32,11.32l-72-72a8,8,0,0,1,0-11.32l72-72a8,8,0,0,1,11.32,11.32L59.31,120H216A8,8,0,0,1,224,128Z\"/>","bold":"<path d=\"M228,128a12,12,0,0,1-12,12H69l51.52,51.51a12,12,0,0,1-17,17l-72-72a12,12,0,0,1,0-17l72-72a12,12,0,0,1,17,17L69,116H216A12,12,0,0,1,228,128Z\"/>","fill":"<path d=\"M224,128a8,8,0,0,1-8,8H120v64a8,8,0,0,1-13.66,5.66l-72-72a8,8,0,0,1,0-11.32l72-72A8,8,0,0,1,120,56v64h96A8,8,0,0,1,224,128Z\"/>","duotone":"<path d=\"M112,56V200L40,128Z\" opacity=\"0.2\"/><path d=\"M216,120H120V56a8,8,0,0,0-13.66-5.66l-72,72a8,8,0,0,0,0,11.32l72,72A8,8,0,0,0,120,200V136h96a8,8,0,0,0,0-16ZM104,180.69,51.31,128,104,75.31Z\"/>","light":"<path d=\"M222,128a6,6,0,0,1-6,6H54.49l61.75,61.76a6,6,0,1,1-8.48,8.48l-72-72a6,6,0,0,1,0-8.48l72-72a6,6,0,0,1,8.48,8.48L54.49,122H216A6,6,0,0,1,222,128Z\"/>"},"dots-three":{"regular":"<path d=\"M140,128a12,12,0,1,1-12-12A12,12,0,0,1,140,128Zm56-12a12,12,0,1,0,12,12A12,12,0,0,0,196,116ZM60,116a12,12,0,1,0,12,12A12,12,0,0,0,60,116Z\"/>","bold":"<path d=\"M144,128a16,16,0,1,1-16-16A16,16,0,0,1,144,128ZM60,112a16,16,0,1,0,16,16A16,16,0,0,0,60,112Zm136,0a16,16,0,1,0,16,16A16,16,0,0,0,196,112Z\"/>","fill":"<path d=\"M224,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V96A16,16,0,0,0,224,80ZM60,140a12,12,0,1,1,12-12A12,12,0,0,1,60,140Zm68,0a12,12,0,1,1,12-12A12,12,0,0,1,128,140Zm68,0a12,12,0,1,1,12-12A12,12,0,0,1,196,140Z\"/>","duotone":"<path d=\"M240,96v64a16,16,0,0,1-16,16H32a16,16,0,0,1-16-16V96A16,16,0,0,1,32,80H224A16,16,0,0,1,240,96Z\" opacity=\"0.2\"/><path d=\"M140,128a12,12,0,1,1-12-12A12,12,0,0,1,140,128Zm56-12a12,12,0,1,0,12,12A12,12,0,0,0,196,116ZM60,116a12,12,0,1,0,12,12A12,12,0,0,0,60,116Z\"/>","light":"<path d=\"M138,128a10,10,0,1,1-10-10A10,10,0,0,1,138,128ZM60,118a10,10,0,1,0,10,10A10,10,0,0,0,60,118Zm136,0a10,10,0,1,0,10,10A10,10,0,0,0,196,118Z\"/>"},"info":{"regular":"<path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm16-40a8,8,0,0,1-8,8,16,16,0,0,1-16-16V128a8,8,0,0,1,0-16,16,16,0,0,1,16,16v40A8,8,0,0,1,144,176ZM112,84a12,12,0,1,1,12,12A12,12,0,0,1,112,84Z\"/>","bold":"<path d=\"M108,84a16,16,0,1,1,16,16A16,16,0,0,1,108,84Zm128,44A108,108,0,1,1,128,20,108.12,108.12,0,0,1,236,128Zm-24,0a84,84,0,1,0-84,84A84.09,84.09,0,0,0,212,128Zm-72,36.68V132a20,20,0,0,0-20-20,12,12,0,0,0-4,23.32V168a20,20,0,0,0,20,20,12,12,0,0,0,4-23.32Z\"/>","fill":"<path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm-4,48a12,12,0,1,1-12,12A12,12,0,0,1,124,72Zm12,112a16,16,0,0,1-16-16V128a8,8,0,0,1,0-16,16,16,0,0,1,16,16v40a8,8,0,0,1,0,16Z\"/>","duotone":"<path d=\"M224,128a96,96,0,1,1-96-96A96,96,0,0,1,224,128Z\" opacity=\"0.2\"/><path d=\"M144,176a8,8,0,0,1-8,8,16,16,0,0,1-16-16V128a8,8,0,0,1,0-16,16,16,0,0,1,16,16v40A8,8,0,0,1,144,176Zm88-48A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128ZM124,96a12,12,0,1,0-12-12A12,12,0,0,0,124,96Z\"/>","light":"<path d=\"M142,176a6,6,0,0,1-6,6,14,14,0,0,1-14-14V128a2,2,0,0,0-2-2,6,6,0,0,1,0-12,14,14,0,0,1,14,14v40a2,2,0,0,0,2,2A6,6,0,0,1,142,176ZM124,94a10,10,0,1,0-10-10A10,10,0,0,0,124,94Zm106,34A102,102,0,1,1,128,26,102.12,102.12,0,0,1,230,128Zm-12,0a90,90,0,1,0-90,90A90.1,90.1,0,0,0,218,128Z\"/>"},"warning":{"regular":"<path d=\"M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM222.93,203.8a8.5,8.5,0,0,1-7.48,4.2H40.55a8.5,8.5,0,0,1-7.48-4.2,7.59,7.59,0,0,1,0-7.72L120.52,44.21a8.75,8.75,0,0,1,15,0l87.45,151.87A7.59,7.59,0,0,1,222.93,203.8ZM120,144V104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,180Z\"/>","bold":"<path d=\"M240.26,186.1,152.81,34.23h0a28.74,28.74,0,0,0-49.62,0L15.74,186.1a27.45,27.45,0,0,0,0,27.71A28.31,28.31,0,0,0,40.55,228h174.9a28.31,28.31,0,0,0,24.79-14.19A27.45,27.45,0,0,0,240.26,186.1Zm-20.8,15.7a4.46,4.46,0,0,1-4,2.2H40.55a4.46,4.46,0,0,1-4-2.2,3.56,3.56,0,0,1,0-3.73L124,46.2a4.77,4.77,0,0,1,8,0l87.44,151.87A3.56,3.56,0,0,1,219.46,201.8ZM116,136V104a12,12,0,0,1,24,0v32a12,12,0,0,1-24,0Zm28,40a16,16,0,1,1-16-16A16,16,0,0,1,144,176Z\"/>","fill":"<path d=\"M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM120,104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm8,88a12,12,0,1,1,12-12A12,12,0,0,1,128,192Z\"/>","duotone":"<path d=\"M215.46,216H40.54C27.92,216,20,202.79,26.13,192.09L113.59,40.22c6.3-11,22.52-11,28.82,0l87.46,151.87C236,202.79,228.08,216,215.46,216Z\" opacity=\"0.2\"/><path d=\"M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM222.93,203.8a8.5,8.5,0,0,1-7.48,4.2H40.55a8.5,8.5,0,0,1-7.48-4.2,7.59,7.59,0,0,1,0-7.72L120.52,44.21a8.75,8.75,0,0,1,15,0l87.45,151.87A7.59,7.59,0,0,1,222.93,203.8ZM120,144V104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,180Z\"/>","light":"<path d=\"M235.07,189.09,147.61,37.22h0a22.75,22.75,0,0,0-39.22,0L20.93,189.09a21.53,21.53,0,0,0,0,21.72A22.35,22.35,0,0,0,40.55,222h174.9a22.35,22.35,0,0,0,19.6-11.19A21.53,21.53,0,0,0,235.07,189.09ZM224.66,204.8a10.46,10.46,0,0,1-9.21,5.2H40.55a10.46,10.46,0,0,1-9.21-5.2,9.51,9.51,0,0,1,0-9.72L118.79,43.21a10.75,10.75,0,0,1,18.42,0l87.46,151.87A9.51,9.51,0,0,1,224.66,204.8ZM122,144V104a6,6,0,0,1,12,0v40a6,6,0,0,1-12,0Zm16,36a10,10,0,1,1-10-10A10,10,0,0,1,138,180Z\"/>"},"warning-circle":{"regular":"<path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm-8-80V80a8,8,0,0,1,16,0v56a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,172Z\"/>","bold":"<path d=\"M128,20A108,108,0,1,0,236,128,108.12,108.12,0,0,0,128,20Zm0,192a84,84,0,1,1,84-84A84.09,84.09,0,0,1,128,212Zm-12-80V80a12,12,0,0,1,24,0v52a12,12,0,0,1-24,0Zm28,40a16,16,0,1,1-16-16A16,16,0,0,1,144,172Z\"/>","fill":"<path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm-8,56a8,8,0,0,1,16,0v56a8,8,0,0,1-16,0Zm8,104a12,12,0,1,1,12-12A12,12,0,0,1,128,184Z\"/>","duotone":"<path d=\"M224,128a96,96,0,1,1-96-96A96,96,0,0,1,224,128Z\" opacity=\"0.2\"/><path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm-8-80V80a8,8,0,0,1,16,0v56a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,172Z\"/>","light":"<path d=\"M128,26A102,102,0,1,0,230,128,102.12,102.12,0,0,0,128,26Zm0,192a90,90,0,1,1,90-90A90.1,90.1,0,0,1,128,218Zm-6-82V80a6,6,0,0,1,12,0v56a6,6,0,0,1-12,0Zm16,36a10,10,0,1,1-10-10A10,10,0,0,1,138,172Z\"/>"},"check-circle":{"regular":"<path d=\"M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z\"/>","bold":"<path d=\"M176.49,95.51a12,12,0,0,1,0,17l-56,56a12,12,0,0,1-17,0l-24-24a12,12,0,1,1,17-17L112,143l47.51-47.52A12,12,0,0,1,176.49,95.51ZM236,128A108,108,0,1,1,128,20,108.12,108.12,0,0,1,236,128Zm-24,0a84,84,0,1,0-84,84A84.09,84.09,0,0,0,212,128Z\"/>","fill":"<path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z\"/>","duotone":"<path d=\"M224,128a96,96,0,1,1-96-96A96,96,0,0,1,224,128Z\" opacity=\"0.2\"/><path d=\"M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z\"/>","light":"<path d=\"M172.24,99.76a6,6,0,0,1,0,8.48l-56,56a6,6,0,0,1-8.48,0l-24-24a6,6,0,0,1,8.48-8.48L112,151.51l51.76-51.75A6,6,0,0,1,172.24,99.76ZM230,128A102,102,0,1,1,128,26,102.12,102.12,0,0,1,230,128Zm-12,0a90,90,0,1,0-90,90A90.1,90.1,0,0,0,218,128Z\"/>"},"skip-forward":{"regular":"<path d=\"M200,32a8,8,0,0,0-8,8v69.23L72.43,34.45A15.95,15.95,0,0,0,48,47.88V208.12a16,16,0,0,0,24.43,13.43L192,146.77V216a8,8,0,0,0,16,0V40A8,8,0,0,0,200,32ZM64,207.93V48.05l127.84,80Z\"/>","bold":"<path d=\"M200,28a12,12,0,0,0-12,12v62l-113.45-71A20,20,0,0,0,44,47.88V208.12A20,20,0,0,0,74.55,225L188,154v62a12,12,0,0,0,24,0V40A12,12,0,0,0,200,28ZM68,200.73V55.27L184.3,128Z\"/>","fill":"<path d=\"M208,40V216a8,8,0,0,1-16,0V146.77L72.43,221.55A15.95,15.95,0,0,1,48,208.12V47.88A15.95,15.95,0,0,1,72.43,34.45L192,109.23V40a8,8,0,0,1,16,0Z\"/>","duotone":"<path d=\"M196.3,134.65,68.19,214.77A8,8,0,0,1,56,208.12V47.88a8,8,0,0,1,12.19-6.65L196.3,121.35A7.83,7.83,0,0,1,196.3,134.65Z\" opacity=\"0.2\"/><path d=\"M200,32a8,8,0,0,0-8,8v69.23L72.43,34.45A15.95,15.95,0,0,0,48,47.88V208.12a16,16,0,0,0,24.43,13.43L192,146.77V216a8,8,0,0,0,16,0V40A8,8,0,0,0,200,32ZM64,207.93V48.05l127.84,80Z\"/>","light":"<path d=\"M200,34a6,6,0,0,0-6,6v72.84L71.37,36.14a14,14,0,0,0-14.21-.37A13.69,13.69,0,0,0,50,47.88V208.12a13.69,13.69,0,0,0,7.16,12.11,14,14,0,0,0,14.21-.37L194,143.17V216a6,6,0,0,0,12,0V40A6,6,0,0,0,200,34Zm-6.88,95.56L65,209.69a2,2,0,0,1-2,.05,1.79,1.79,0,0,1-1-1.62V47.88a1.79,1.79,0,0,1,1-1.62A2.1,2.1,0,0,1,64,46a2,2,0,0,1,1,.31l128.12,80.13a1.82,1.82,0,0,1,0,3.12Z\"/>"},"skip-back":{"regular":"<path d=\"M199.81,34a16,16,0,0,0-16.24.43L64,109.23V40a8,8,0,0,0-16,0V216a8,8,0,0,0,16,0V146.77l119.57,74.78A15.95,15.95,0,0,0,208,208.12V47.88A15.86,15.86,0,0,0,199.81,34ZM192,208,64.16,128,192,48.07Z\"/>","bold":"<path d=\"M201.75,30.52a20,20,0,0,0-20.3.53L68,102V40a12,12,0,0,0-24,0V216a12,12,0,0,0,24,0V154l113.45,71A20,20,0,0,0,212,208.12V47.88A19.86,19.86,0,0,0,201.75,30.52ZM188,200.73,71.7,128,188,55.27Z\"/>","fill":"<path d=\"M208,47.88V208.12a16,16,0,0,1-24.43,13.43L64,146.77V216a8,8,0,0,1-16,0V40a8,8,0,0,1,16,0v69.23L183.57,34.45A15.95,15.95,0,0,1,208,47.88Z\"/>","duotone":"<path d=\"M200,47.88V208.12a8,8,0,0,1-12.19,6.65L59.7,134.65a7.83,7.83,0,0,1,0-13.3L187.81,41.23A8,8,0,0,1,200,47.88Z\" opacity=\"0.2\"/><path d=\"M199.81,34a16,16,0,0,0-16.24.43L64,109.23V40a8,8,0,0,0-16,0V216a8,8,0,0,0,16,0V146.77l119.57,74.78A15.95,15.95,0,0,0,208,208.12V47.88A15.86,15.86,0,0,0,199.81,34ZM192,208,64.16,128,192,48.07Z\"/>","light":"<path d=\"M198.84,35.77a14,14,0,0,0-14.21.37L62,112.83V40a6,6,0,0,0-12,0V216a6,6,0,0,0,12,0V143.16l122.63,76.7a14,14,0,0,0,14.21.37A13.69,13.69,0,0,0,206,208.12V47.88A13.69,13.69,0,0,0,198.84,35.77ZM194,208.12a1.79,1.79,0,0,1-1,1.62,2,2,0,0,1-2-.05L62.88,129.56a1.82,1.82,0,0,1,0-3.12L191,46.31a2,2,0,0,1,1-.31,2.1,2.1,0,0,1,1,.26,1.79,1.79,0,0,1,1,1.62Z\"/>"},"speaker-high":{"regular":"<path d=\"M155.51,24.81a8,8,0,0,0-8.42.88L77.25,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H77.25l69.84,54.31A8,8,0,0,0,160,224V32A8,8,0,0,0,155.51,24.81ZM32,96H72v64H32ZM144,207.64,88,164.09V91.91l56-43.55Zm54-106.08a40,40,0,0,1,0,52.88,8,8,0,0,1-12-10.58,24,24,0,0,0,0-31.72,8,8,0,0,1,12-10.58ZM248,128a79.9,79.9,0,0,1-20.37,53.34,8,8,0,0,1-11.92-10.67,64,64,0,0,0,0-85.33,8,8,0,1,1,11.92-10.67A79.83,79.83,0,0,1,248,128Z\"/>","bold":"<path d=\"M157.27,21.22a12,12,0,0,0-12.64,1.31L75.88,76H32A20,20,0,0,0,12,96v64a20,20,0,0,0,20,20H75.88l68.75,53.47A12,12,0,0,0,164,224V32A12,12,0,0,0,157.27,21.22ZM36,100H68v56H36Zm104,99.46L92,162.13V93.87l48-37.33ZM212,128a44,44,0,0,1-11,29.11,12,12,0,1,1-18-15.88,20,20,0,0,0,0-26.43,12,12,0,0,1,18-15.86A43.94,43.94,0,0,1,212,128Zm40,0a83.87,83.87,0,0,1-21.39,56,12,12,0,0,1-17.89-16,60,60,0,0,0,0-80,12,12,0,1,1,17.88-16A83.87,83.87,0,0,1,252,128Z\"/>","fill":"<path d=\"M160,32.25V223.69a8.29,8.29,0,0,1-3.91,7.18,8,8,0,0,1-9-.56l-65.57-51A4,4,0,0,1,80,176.16V79.84a4,4,0,0,1,1.55-3.15l65.57-51a8,8,0,0,1,10,.16A8.27,8.27,0,0,1,160,32.25ZM60,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H60a4,4,0,0,0,4-4V84A4,4,0,0,0,60,80Zm126.77,20.84a8,8,0,0,0-.72,11.3,24,24,0,0,1,0,31.72,8,8,0,1,0,12,10.58,40,40,0,0,0,0-52.88A8,8,0,0,0,186.74,100.84Zm40.89-26.17a8,8,0,1,0-11.92,10.66,64,64,0,0,1,0,85.34,8,8,0,1,0,11.92,10.66,80,80,0,0,0,0-106.66Z\"/>","duotone":"<path d=\"M80,88v80H32a8,8,0,0,1-8-8V96a8,8,0,0,1,8-8Z\" opacity=\"0.2\"/><path d=\"M155.51,24.81a8,8,0,0,0-8.42.88L77.25,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H77.25l69.84,54.31A8,8,0,0,0,160,224V32A8,8,0,0,0,155.51,24.81ZM32,96H72v64H32ZM144,207.64,88,164.09V91.91l56-43.55Zm54-106.08a40,40,0,0,1,0,52.88,8,8,0,0,1-12-10.58,24,24,0,0,0,0-31.72,8,8,0,0,1,12-10.58ZM248,128a79.9,79.9,0,0,1-20.37,53.34,8,8,0,0,1-11.92-10.67,64,64,0,0,0,0-85.33,8,8,0,1,1,11.92-10.67A79.83,79.83,0,0,1,248,128Z\"/>","light":"<path d=\"M154.64,26.61a6,6,0,0,0-6.32.65L77.94,82H32A14,14,0,0,0,18,96v64a14,14,0,0,0,14,14H77.94l70.38,54.74A6,6,0,0,0,158,224V32A6,6,0,0,0,154.64,26.61ZM30,160V96a2,2,0,0,1,2-2H74v68H32A2,2,0,0,1,30,160Zm116,51.73L86,165.07V90.93l60-46.66Zm50.53-108.85a38,38,0,0,1,0,50.24,6,6,0,1,1-9-7.94,26,26,0,0,0,0-34.37,6,6,0,0,1,9-7.93ZM246,128a77.86,77.86,0,0,1-19.86,52,6,6,0,1,1-8.94-8,66,66,0,0,0,0-88,6,6,0,1,1,8.94-8A77.86,77.86,0,0,1,246,128Z\"/>"},"speaker-x":{"regular":"<path d=\"M155.51,24.81a8,8,0,0,0-8.42.88L77.25,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H77.25l69.84,54.31A8,8,0,0,0,160,224V32A8,8,0,0,0,155.51,24.81ZM32,96H72v64H32ZM144,207.64,88,164.09V91.91l56-43.55Zm101.66-61.3a8,8,0,0,1-11.32,11.32L216,139.31l-18.34,18.35a8,8,0,0,1-11.32-11.32L204.69,128l-18.35-18.34a8,8,0,0,1,11.32-11.32L216,116.69l18.34-18.35a8,8,0,0,1,11.32,11.32L227.31,128Z\"/>","bold":"<path d=\"M157.27,21.22a12,12,0,0,0-12.64,1.31L75.88,76H32A20,20,0,0,0,12,96v64a20,20,0,0,0,20,20H75.88l68.75,53.47A12,12,0,0,0,164,224V32A12,12,0,0,0,157.27,21.22ZM36,100H68v56H36Zm104,99.47L92,162.12V93.88l48-37.34Zm108.49-55.95a12,12,0,0,1-17,17L216,145l-15.51,15.52a12,12,0,0,1-17-17L199,128l-15.52-15.51a12,12,0,0,1,17-17L216,111l15.51-15.51a12,12,0,0,1,17,17L233,128Z\"/>","fill":"<path d=\"M245.66,146.34a8,8,0,0,1-11.32,11.32L216,139.31l-18.34,18.35a8,8,0,0,1-11.32-11.32L204.69,128l-18.35-18.34a8,8,0,0,1,11.32-11.32L216,116.69l18.34-18.35a8,8,0,0,1,11.32,11.32L227.31,128ZM60,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H60a4,4,0,0,0,4-4V84A4,4,0,0,0,60,80Zm97.15-54.15a8,8,0,0,0-10-.16l-65.57,51A4,4,0,0,0,80,79.84v96.32a4,4,0,0,0,1.55,3.15l65.57,51a8,8,0,0,0,9,.56,8.29,8.29,0,0,0,3.91-7.18V32.25A8.27,8.27,0,0,0,157.12,25.85Z\"/>","duotone":"<path d=\"M80,88v80H32a8,8,0,0,1-8-8V96a8,8,0,0,1,8-8Z\" opacity=\"0.2\"/><path d=\"M155.51,24.81a8,8,0,0,0-8.42.88L77.25,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H77.25l69.84,54.31A8,8,0,0,0,160,224V32A8,8,0,0,0,155.51,24.81ZM32,96H72v64H32ZM144,207.64,88,164.07V91.94l56-43.58Zm101.66-61.3a8,8,0,0,1-11.32,11.32L216,139.31l-18.34,18.35a8,8,0,0,1-11.32-11.32L204.69,128l-18.35-18.34a8,8,0,0,1,11.32-11.32L216,116.69l18.34-18.35a8,8,0,0,1,11.32,11.32L227.31,128Z\"/>","light":"<path d=\"M154.64,26.61a6,6,0,0,0-6.32.65L77.94,82H32A14,14,0,0,0,18,96v64a14,14,0,0,0,14,14H77.94l70.38,54.74A6,6,0,0,0,158,224V32A6,6,0,0,0,154.64,26.61ZM30,160V96a2,2,0,0,1,2-2H74v68H32A2,2,0,0,1,30,160Zm116,51.73L86,165.06V90.94l60-46.67Zm98.24-64a6,6,0,1,1-8.48,8.48L216,136.48l-19.76,19.76a6,6,0,0,1-8.48-8.48L207.52,128l-19.76-19.76a6,6,0,0,1,8.48-8.48L216,119.52l19.76-19.76a6,6,0,0,1,8.48,8.48L224.48,128Z\"/>"},"corners-out":{"regular":"<path d=\"M216,48V88a8,8,0,0,1-16,0V56H168a8,8,0,0,1,0-16h40A8,8,0,0,1,216,48ZM88,200H56V168a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H88a8,8,0,0,0,0-16Zm120-40a8,8,0,0,0-8,8v32H168a8,8,0,0,0,0,16h40a8,8,0,0,0,8-8V168A8,8,0,0,0,208,160ZM88,40H48a8,8,0,0,0-8,8V88a8,8,0,0,0,16,0V56H88a8,8,0,0,0,0-16Z\"/>","bold":"<path d=\"M220,48V88a12,12,0,0,1-24,0V60H168a12,12,0,0,1,0-24h40A12,12,0,0,1,220,48ZM88,196H60V168a12,12,0,0,0-24,0v40a12,12,0,0,0,12,12H88a12,12,0,0,0,0-24Zm120-40a12,12,0,0,0-12,12v28H168a12,12,0,0,0,0,24h40a12,12,0,0,0,12-12V168A12,12,0,0,0,208,156ZM88,36H48A12,12,0,0,0,36,48V88a12,12,0,0,0,24,0V60H88a12,12,0,0,0,0-24Z\"/>","fill":"<path d=\"M93.66,202.34A8,8,0,0,1,88,216H48a8,8,0,0,1-8-8V168a8,8,0,0,1,13.66-5.66ZM88,40H48a8,8,0,0,0-8,8V88a8,8,0,0,0,13.66,5.66l40-40A8,8,0,0,0,88,40ZM211.06,160.61a8,8,0,0,0-8.72,1.73l-40,40A8,8,0,0,0,168,216h40a8,8,0,0,0,8-8V168A8,8,0,0,0,211.06,160.61ZM208,40H168a8,8,0,0,0-5.66,13.66l40,40A8,8,0,0,0,216,88V48A8,8,0,0,0,208,40Z\"/>","duotone":"<path d=\"M208,48V208H48V48Z\" opacity=\"0.2\"/><path d=\"M216,48V88a8,8,0,0,1-16,0V56H168a8,8,0,0,1,0-16h40A8,8,0,0,1,216,48ZM88,200H56V168a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H88a8,8,0,0,0,0-16Zm120-40a8,8,0,0,0-8,8v32H168a8,8,0,0,0,0,16h40a8,8,0,0,0,8-8V168A8,8,0,0,0,208,160ZM88,40H48a8,8,0,0,0-8,8V88a8,8,0,0,0,16,0V56H88a8,8,0,0,0,0-16Z\"/>","light":"<path d=\"M214,48V88a6,6,0,0,1-12,0V54H168a6,6,0,0,1,0-12h40A6,6,0,0,1,214,48ZM88,202H54V168a6,6,0,0,0-12,0v40a6,6,0,0,0,6,6H88a6,6,0,0,0,0-12Zm120-40a6,6,0,0,0-6,6v34H168a6,6,0,0,0,0,12h40a6,6,0,0,0,6-6V168A6,6,0,0,0,208,162ZM88,42H48a6,6,0,0,0-6,6V88a6,6,0,0,0,12,0V54H88a6,6,0,0,0,0-12Z\"/>"},"subtitles":{"regular":"<path d=\"M224,48H32A16,16,0,0,0,16,64V192a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V64A16,16,0,0,0,224,48Zm0,144H32V64H224V192ZM48,136a8,8,0,0,1,8-8H72a8,8,0,0,1,0,16H56A8,8,0,0,1,48,136Zm160,0a8,8,0,0,1-8,8H104a8,8,0,0,1,0-16h96A8,8,0,0,1,208,136Zm-48,32a8,8,0,0,1-8,8H56a8,8,0,0,1,0-16h96A8,8,0,0,1,160,168Zm48,0a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16h16A8,8,0,0,1,208,168Z\"/>","bold":"<path d=\"M224,44H32A20,20,0,0,0,12,64V192a20,20,0,0,0,20,20H224a20,20,0,0,0,20-20V64A20,20,0,0,0,224,44Zm-4,144H36V68H220ZM48,128a12,12,0,0,1,12-12H76a12,12,0,0,1,0,24H60A12,12,0,0,1,48,128Zm56,0a12,12,0,0,1,12-12h80a12,12,0,0,1,0,24H116A12,12,0,0,1,104,128ZM48,164a12,12,0,0,1,12-12h80a12,12,0,0,1,0,24H60A12,12,0,0,1,48,164Zm160,0a12,12,0,0,1-12,12H180a12,12,0,0,1,0-24h16A12,12,0,0,1,208,164Z\"/>","fill":"<path d=\"M224,48H32A16,16,0,0,0,16,64V192a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V64A16,16,0,0,0,224,48ZM56,128H72a8,8,0,0,1,0,16H56a8,8,0,0,1,0-16Zm96,48H56a8,8,0,0,1,0-16h96a8,8,0,0,1,0,16Zm48,0H184a8,8,0,0,1,0-16h16a8,8,0,0,1,0,16Zm0-32H104a8,8,0,0,1,0-16h96a8,8,0,0,1,0,16Z\"/>","duotone":"<path d=\"M232,64V192a8,8,0,0,1-8,8H32a8,8,0,0,1-8-8V64a8,8,0,0,1,8-8H224A8,8,0,0,1,232,64Z\" opacity=\"0.2\"/><path d=\"M224,48H32A16,16,0,0,0,16,64V192a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V64A16,16,0,0,0,224,48Zm0,144H32V64H224V192ZM48,136a8,8,0,0,1,8-8H72a8,8,0,0,1,0,16H56A8,8,0,0,1,48,136Zm160,0a8,8,0,0,1-8,8H104a8,8,0,0,1,0-16h96A8,8,0,0,1,208,136Zm-48,32a8,8,0,0,1-8,8H56a8,8,0,0,1,0-16h96A8,8,0,0,1,160,168Zm48,0a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16h16A8,8,0,0,1,208,168Z\"/>","light":"<path d=\"M224,50H32A14,14,0,0,0,18,64V192a14,14,0,0,0,14,14H224a14,14,0,0,0,14-14V64A14,14,0,0,0,224,50Zm2,142a2,2,0,0,1-2,2H32a2,2,0,0,1-2-2V64a2,2,0,0,1,2-2H224a2,2,0,0,1,2,2ZM50,136a6,6,0,0,1,6-6H72a6,6,0,0,1,0,12H56A6,6,0,0,1,50,136Zm156,0a6,6,0,0,1-6,6H104a6,6,0,0,1,0-12h96A6,6,0,0,1,206,136Zm-48,32a6,6,0,0,1-6,6H56a6,6,0,0,1,0-12h96A6,6,0,0,1,158,168Zm48,0a6,6,0,0,1-6,6H184a6,6,0,0,1,0-12h16A6,6,0,0,1,206,168Z\"/>"},"compass":{"regular":"<path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM172.42,72.84l-64,32a8.05,8.05,0,0,0-3.58,3.58l-32,64A8,8,0,0,0,80,184a8.1,8.1,0,0,0,3.58-.84l64-32a8.05,8.05,0,0,0,3.58-3.58l32-64a8,8,0,0,0-10.74-10.74ZM138,138,97.89,158.11,118,118l40.15-20.07Z\"/>","bold":"<path d=\"M128,20A108,108,0,1,0,236,128,108.12,108.12,0,0,0,128,20Zm0,192a84,84,0,1,1,84-84A84.09,84.09,0,0,1,128,212ZM163.27,77l-56,24a12,12,0,0,0-6.3,6.3l-24,56A12,12,0,0,0,92.73,179l56-24a12,12,0,0,0,6.3-6.3l24-56A12,12,0,0,0,163.27,77Zm-28.41,57.89-24,10.29,10.29-24,24-10.29Z\"/>","fill":"<path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm51.58,57.79-32,64a4.08,4.08,0,0,1-1.79,1.79l-64,32a4,4,0,0,1-5.37-5.37l32-64a4.08,4.08,0,0,1,1.79-1.79l64-32A4,4,0,0,1,179.58,81.79Z\"/>","duotone":"<path d=\"M128,32a96,96,0,1,0,96,96A96,96,0,0,0,128,32Zm16,112L80,176l32-64,64-32Z\" opacity=\"0.2\"/><path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM172.42,72.84l-64,32a8.05,8.05,0,0,0-3.58,3.58l-32,64A8,8,0,0,0,80,184a8.1,8.1,0,0,0,3.58-.84l64-32a8.05,8.05,0,0,0,3.58-3.58l32-64a8,8,0,0,0-10.74-10.74ZM138,138,97.89,158.11,118,118l40.15-20.07Z\"/>","light":"<path d=\"M128,26A102,102,0,1,0,230,128,102.12,102.12,0,0,0,128,26Zm0,192a90,90,0,1,1,90-90A90.1,90.1,0,0,1,128,218ZM173.32,74.63l-64,32a6,6,0,0,0-2.69,2.69l-32,64A6,6,0,0,0,80,182a6.06,6.06,0,0,0,2.68-.63l64-32a6,6,0,0,0,2.69-2.69l32-64a6,6,0,0,0-8.05-8.05Zm-33.79,64.9L93.42,162.58l23-46.11,46.11-23Z\"/>"},"books":{"regular":"<path d=\"M231.65,194.55,198.46,36.75a16,16,0,0,0-19-12.39L132.65,34.42a16.08,16.08,0,0,0-12.3,19l33.19,157.8A16,16,0,0,0,169.16,224a16.25,16.25,0,0,0,3.38-.36l46.81-10.06A16.09,16.09,0,0,0,231.65,194.55ZM136,50.15c0-.06,0-.09,0-.09l46.8-10,3.33,15.87L139.33,66Zm6.62,31.47,46.82-10.05,3.34,15.9L146,97.53Zm6.64,31.57,46.82-10.06,13.3,63.24-46.82,10.06ZM216,197.94l-46.8,10-3.33-15.87L212.67,182,216,197.85C216,197.91,216,197.94,216,197.94ZM104,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V48A16,16,0,0,0,104,32ZM56,48h48V64H56Zm0,32h48v96H56Zm48,128H56V192h48v16Z\"/>","bold":"<path d=\"M235.57,193.73,202.38,35.93a20,20,0,0,0-23.76-15.48L131.81,30.51a19.82,19.82,0,0,0-11,6.65A20,20,0,0,0,104,28H56A20,20,0,0,0,36,48V208a20,20,0,0,0,20,20h48a20,20,0,0,0,20-20V90.25l25.62,121.82A20,20,0,0,0,169.15,228a20.27,20.27,0,0,0,4.23-.45l46.81-10.06A20.1,20.1,0,0,0,235.57,193.73ZM148.19,88.65l39-8.38,2.53,12-39,8.38Zm7.46,35.5,39-8.38,9.16,43.58-39,8.38Zm24.06-79.39,2.53,12-39,8.38-2.53-12ZM60,88h40v80H60Zm40-36V64H60V52ZM60,204V192h40v12Zm112.29-.76-2.53-12,39-8.38,2.53,12Z\"/>","fill":"<path d=\"M231.65,194.55,198.46,36.75a16,16,0,0,0-19-12.39L132.65,34.42a16.08,16.08,0,0,0-12.3,19l33.19,157.8A16,16,0,0,0,169.16,224a16.25,16.25,0,0,0,3.38-.36l46.81-10.06A16.09,16.09,0,0,0,231.65,194.55ZM136,50.15c0-.06,0-.09,0-.09l46.8-10,3.33,15.87L139.33,66Zm10,47.38-3.35-15.9,46.82-10.06,3.34,15.9Zm70,100.41-46.8,10-3.33-15.87L212.67,182,216,197.85C216,197.91,216,197.94,216,197.94ZM104,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V48A16,16,0,0,0,104,32ZM56,48h48V64H56Zm48,160H56V192h48v16Z\"/>","duotone":"<path d=\"M48,72h64V184H48ZM190.64,38.39a8,8,0,0,0-9.5-6.21l-46.81,10a8.07,8.07,0,0,0-6.15,9.57L139.79,107l62.46-13.42Z\" opacity=\"0.2\"/><path d=\"M231.65,194.55,198.46,36.75a16,16,0,0,0-19-12.39L132.65,34.42a16.08,16.08,0,0,0-12.3,19l33.19,157.8A16,16,0,0,0,169.16,224a16.25,16.25,0,0,0,3.38-.36l46.81-10.06A16.09,16.09,0,0,0,231.65,194.55ZM136,50.15c0-.06,0-.09,0-.09l46.8-10,3.33,15.87L139.33,66Zm6.62,31.47,46.82-10.05,3.34,15.9L146,97.53Zm6.64,31.57,46.82-10.06,13.3,63.24-46.82,10.06ZM216,197.94l-46.8,10-3.33-15.87L212.67,182,216,197.85C216,197.91,216,197.94,216,197.94ZM104,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V48A16,16,0,0,0,104,32ZM56,48h48V64H56Zm0,32h48v96H56Zm48,128H56V192h48v16Z\"/>","light":"<path d=\"M104,34H56A14,14,0,0,0,42,48V208a14,14,0,0,0,14,14h48a14,14,0,0,0,14-14V48A14,14,0,0,0,104,34ZM54,78h52V178H54Zm2-32h48a2,2,0,0,1,2,2V66H54V48A2,2,0,0,1,56,46Zm48,164H56a2,2,0,0,1-2-2V190h52v18A2,2,0,0,1,104,210Zm125.7-15L196.51,37.16a14,14,0,0,0-16.63-10.85L133.07,36.37A14.09,14.09,0,0,0,122.3,53l33.19,157.81a14,14,0,0,0,6.1,8.9,13.85,13.85,0,0,0,7.57,2.26,13.55,13.55,0,0,0,3-.32l46.81-10.05A14.09,14.09,0,0,0,229.7,195Zm-82.81-83.32,50.73-10.9,14.12,67.16L161,178.81Zm-6.63-31.56L191,69.19,195.15,89l-50.73,10.9Zm-4.66-32,46.8-10.05a2.18,2.18,0,0,1,.42,0,1.89,1.89,0,0,1,1.05.32,2,2,0,0,1,.89,1.31l3.75,17.82L137.79,68.34l-3.74-17.78A2.07,2.07,0,0,1,135.6,48.1Zm80.81,151.8L169.6,210a1.92,1.92,0,0,1-1.47-.27,2,2,0,0,1-.89-1.31l-3.75-17.82,50.72-10.9L218,197.43A2.07,2.07,0,0,1,216.41,199.9Z\"/>"},"squares-four":{"regular":"<path d=\"M104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-96,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Zm0,64H152V152h48v48Z\"/>","bold":"<path d=\"M100,36H56A20,20,0,0,0,36,56v44a20,20,0,0,0,20,20h44a20,20,0,0,0,20-20V56A20,20,0,0,0,100,36ZM96,96H60V60H96ZM200,36H156a20,20,0,0,0-20,20v44a20,20,0,0,0,20,20h44a20,20,0,0,0,20-20V56A20,20,0,0,0,200,36Zm-4,60H160V60h36Zm-96,40H56a20,20,0,0,0-20,20v44a20,20,0,0,0,20,20h44a20,20,0,0,0,20-20V156A20,20,0,0,0,100,136Zm-4,60H60V160H96Zm104-60H156a20,20,0,0,0-20,20v44a20,20,0,0,0,20,20h44a20,20,0,0,0,20-20V156A20,20,0,0,0,200,136Zm-4,60H160V160h36Z\"/>","fill":"<path d=\"M120,56v48a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40h48A16,16,0,0,1,120,56Zm80-16H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm-96,96H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm96,0H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Z\"/>","duotone":"<path d=\"M112,56v48a8,8,0,0,1-8,8H56a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8h48A8,8,0,0,1,112,56Zm88-8H152a8,8,0,0,0-8,8v48a8,8,0,0,0,8,8h48a8,8,0,0,0,8-8V56A8,8,0,0,0,200,48Zm-96,96H56a8,8,0,0,0-8,8v48a8,8,0,0,0,8,8h48a8,8,0,0,0,8-8V152A8,8,0,0,0,104,144Zm96,0H152a8,8,0,0,0-8,8v48a8,8,0,0,0,8,8h48a8,8,0,0,0,8-8V152A8,8,0,0,0,200,144Z\" opacity=\"0.2\"/><path d=\"M200,136H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Zm0,64H152V152h48v48ZM104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-96,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48Z\"/>","light":"<path d=\"M104,42H56A14,14,0,0,0,42,56v48a14,14,0,0,0,14,14h48a14,14,0,0,0,14-14V56A14,14,0,0,0,104,42Zm2,62a2,2,0,0,1-2,2H56a2,2,0,0,1-2-2V56a2,2,0,0,1,2-2h48a2,2,0,0,1,2,2Zm94-62H152a14,14,0,0,0-14,14v48a14,14,0,0,0,14,14h48a14,14,0,0,0,14-14V56A14,14,0,0,0,200,42Zm2,62a2,2,0,0,1-2,2H152a2,2,0,0,1-2-2V56a2,2,0,0,1,2-2h48a2,2,0,0,1,2,2Zm-98,34H56a14,14,0,0,0-14,14v48a14,14,0,0,0,14,14h48a14,14,0,0,0,14-14V152A14,14,0,0,0,104,138Zm2,62a2,2,0,0,1-2,2H56a2,2,0,0,1-2-2V152a2,2,0,0,1,2-2h48a2,2,0,0,1,2,2Zm94-62H152a14,14,0,0,0-14,14v48a14,14,0,0,0,14,14h48a14,14,0,0,0,14-14V152A14,14,0,0,0,200,138Zm2,62a2,2,0,0,1-2,2H152a2,2,0,0,1-2-2V152a2,2,0,0,1,2-2h48a2,2,0,0,1,2,2Z\"/>"},"list":{"regular":"<path d=\"M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM40,72H216a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16ZM216,184H40a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Z\"/>","bold":"<path d=\"M228,128a12,12,0,0,1-12,12H40a12,12,0,0,1,0-24H216A12,12,0,0,1,228,128ZM40,76H216a12,12,0,0,0,0-24H40a12,12,0,0,0,0,24ZM216,180H40a12,12,0,0,0,0,24H216a12,12,0,0,0,0-24Z\"/>","fill":"<path d=\"M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM192,184H64a8,8,0,0,1,0-16H192a8,8,0,0,1,0,16Zm0-48H64a8,8,0,0,1,0-16H192a8,8,0,0,1,0,16Zm0-48H64a8,8,0,0,1,0-16H192a8,8,0,0,1,0,16Z\"/>","duotone":"<path d=\"M216,64V192H40V64Z\" opacity=\"0.2\"/><path d=\"M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM40,72H216a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16ZM216,184H40a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Z\"/>","light":"<path d=\"M222,128a6,6,0,0,1-6,6H40a6,6,0,0,1,0-12H216A6,6,0,0,1,222,128ZM40,70H216a6,6,0,0,0,0-12H40a6,6,0,0,0,0,12ZM216,186H40a6,6,0,0,0,0,12H216a6,6,0,0,0,0-12Z\"/>"},"clock-counter-clockwise":{"regular":"<path d=\"M136,80v43.47l36.12,21.67a8,8,0,0,1-8.24,13.72l-40-24A8,8,0,0,1,120,128V80a8,8,0,0,1,16,0Zm-8-48A95.44,95.44,0,0,0,60.08,60.15C52.81,67.51,46.35,74.59,40,82V64a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H72a8,8,0,0,0,0-16H49c7.15-8.42,14.27-16.35,22.39-24.57a80,80,0,1,1,1.66,114.75,8,8,0,1,0-11,11.64A96,96,0,1,0,128,32Z\"/>","bold":"<path d=\"M140,80v41.21l34.17,20.5a12,12,0,1,1-12.34,20.58l-40-24A12,12,0,0,1,116,128V80a12,12,0,0,1,24,0ZM128,28A99.38,99.38,0,0,0,57.24,57.34c-4.69,4.74-9,9.37-13.24,14V64a12,12,0,0,0-24,0v40a12,12,0,0,0,12,12H72a12,12,0,0,0,0-24H57.77C63,86,68.37,80.22,74.26,74.26a76,76,0,1,1,1.58,109,12,12,0,0,0-16.48,17.46A100,100,0,1,0,128,28Z\"/>","fill":"<path d=\"M224,128A96,96,0,0,1,62.11,197.82a8,8,0,1,1,11-11.64A80,80,0,1,0,71.43,71.43C67.9,75,64.58,78.51,61.35,82L77.66,98.34A8,8,0,0,1,72,112H32a8,8,0,0,1-8-8V64a8,8,0,0,1,13.66-5.66L50,70.7c3.22-3.49,6.54-7,10.06-10.55A96,96,0,0,1,224,128ZM128,72a8,8,0,0,0-8,8v48a8,8,0,0,0,3.88,6.86l40,24a8,8,0,1,0,8.24-13.72L136,123.47V80A8,8,0,0,0,128,72Z\"/>","duotone":"<path d=\"M216,128a88,88,0,1,1-88-88A88,88,0,0,1,216,128Z\" opacity=\"0.2\"/><path d=\"M136,80v43.47l36.12,21.67a8,8,0,0,1-8.24,13.72l-40-24A8,8,0,0,1,120,128V80a8,8,0,0,1,16,0Zm-8-48A95.44,95.44,0,0,0,60.08,60.15C52.81,67.51,46.35,74.59,40,82V64a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H72a8,8,0,0,0,0-16H49c7.15-8.42,14.27-16.35,22.39-24.57a80,80,0,1,1,1.66,114.75,8,8,0,1,0-11,11.64A96,96,0,1,0,128,32Z\"/>","light":"<path d=\"M134,80v44.6l37.09,22.25a6,6,0,0,1-6.18,10.3l-40-24A6,6,0,0,1,122,128V80a6,6,0,0,1,12,0Zm-6-46A93.4,93.4,0,0,0,61.51,61.56c-8.58,8.68-16,17-23.51,25.8V64a6,6,0,0,0-12,0v40a6,6,0,0,0,6,6H72a6,6,0,0,0,0-12H44.73C52.86,88.29,60.79,79.35,70,70a82,82,0,1,1,1.7,117.62,6,6,0,1,0-8.24,8.72A94,94,0,1,0,128,34Z\"/>"},"eye":{"regular":"<path d=\"M247.31,124.76c-.35-.79-8.82-19.58-27.65-38.41C194.57,61.26,162.88,48,128,48S61.43,61.26,36.34,86.35C17.51,105.18,9,124,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208s66.57-13.26,91.66-38.34c18.83-18.83,27.3-37.61,27.65-38.4A8,8,0,0,0,247.31,124.76ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.47,133.47,0,0,1,25,128,133.33,133.33,0,0,1,48.07,97.25C70.33,75.19,97.22,64,128,64s57.67,11.19,79.93,33.25A133.46,133.46,0,0,1,231.05,128C223.84,141.46,192.43,192,128,192Zm0-112a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z\"/>","bold":"<path d=\"M251,123.13c-.37-.81-9.13-20.26-28.48-39.61C196.63,57.67,164,44,128,44S59.37,57.67,33.51,83.52C14.16,102.87,5.4,122.32,5,123.13a12.08,12.08,0,0,0,0,9.75c.37.82,9.13,20.26,28.49,39.61C59.37,198.34,92,212,128,212s68.63-13.66,94.48-39.51c19.36-19.35,28.12-38.79,28.49-39.61A12.08,12.08,0,0,0,251,123.13Zm-46.06,33C183.47,177.27,157.59,188,128,188s-55.47-10.73-76.91-31.88A130.36,130.36,0,0,1,29.52,128,130.45,130.45,0,0,1,51.09,99.89C72.54,78.73,98.41,68,128,68s55.46,10.73,76.91,31.89A130.36,130.36,0,0,1,226.48,128,130.45,130.45,0,0,1,204.91,156.12ZM128,84a44,44,0,1,0,44,44A44.05,44.05,0,0,0,128,84Zm0,64a20,20,0,1,1,20-20A20,20,0,0,1,128,148Z\"/>","fill":"<path d=\"M247.31,124.76c-.35-.79-8.82-19.58-27.65-38.41C194.57,61.26,162.88,48,128,48S61.43,61.26,36.34,86.35C17.51,105.18,9,124,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208s66.57-13.26,91.66-38.34c18.83-18.83,27.3-37.61,27.65-38.4A8,8,0,0,0,247.31,124.76ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z\"/>","duotone":"<path d=\"M128,56C48,56,16,128,16,128s32,72,112,72,112-72,112-72S208,56,128,56Zm0,112a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z\" opacity=\"0.2\"/><path d=\"M247.31,124.76c-.35-.79-8.82-19.58-27.65-38.41C194.57,61.26,162.88,48,128,48S61.43,61.26,36.34,86.35C17.51,105.18,9,124,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208s66.57-13.26,91.66-38.34c18.83-18.83,27.3-37.61,27.65-38.4A8,8,0,0,0,247.31,124.76ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.47,133.47,0,0,1,25,128,133.33,133.33,0,0,1,48.07,97.25C70.33,75.19,97.22,64,128,64s57.67,11.19,79.93,33.25A133.46,133.46,0,0,1,231.05,128C223.84,141.46,192.43,192,128,192Zm0-112a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z\"/>","light":"<path d=\"M245.48,125.57c-.34-.78-8.66-19.23-27.24-37.81C201,70.54,171.38,50,128,50S55,70.54,37.76,87.76c-18.58,18.58-26.9,37-27.24,37.81a6,6,0,0,0,0,4.88c.34.77,8.66,19.22,27.24,37.8C55,185.47,84.62,206,128,206s73-20.53,90.24-37.75c18.58-18.58,26.9-37,27.24-37.8A6,6,0,0,0,245.48,125.57ZM128,194c-31.38,0-58.78-11.42-81.45-33.93A134.77,134.77,0,0,1,22.69,128,134.56,134.56,0,0,1,46.55,95.94C69.22,73.42,96.62,62,128,62s58.78,11.42,81.45,33.94A134.56,134.56,0,0,1,233.31,128C226.94,140.21,195,194,128,194Zm0-112a46,46,0,1,0,46,46A46.06,46.06,0,0,0,128,82Zm0,80a34,34,0,1,1,34-34A34,34,0,0,1,128,162Z\"/>"},"eye-slash":{"regular":"<path d=\"M53.92,34.62A8,8,0,1,0,42.08,45.38L61.32,66.55C25,88.84,9.38,123.2,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208a127.11,127.11,0,0,0,52.07-10.83l22,24.21a8,8,0,1,0,11.84-10.76Zm47.33,75.84,41.67,45.85a32,32,0,0,1-41.67-45.85ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.16,133.16,0,0,1,25,128c4.69-8.79,19.66-33.39,47.35-49.38l18,19.75a48,48,0,0,0,63.66,70l14.73,16.2A112,112,0,0,1,128,192Zm6-95.43a8,8,0,0,1,3-15.72,48.16,48.16,0,0,1,38.77,42.64,8,8,0,0,1-7.22,8.71,6.39,6.39,0,0,1-.75,0,8,8,0,0,1-8-7.26A32.09,32.09,0,0,0,134,96.57Zm113.28,34.69c-.42.94-10.55,23.37-33.36,43.8a8,8,0,1,1-10.67-11.92A132.77,132.77,0,0,0,231.05,128a133.15,133.15,0,0,0-23.12-30.77C185.67,75.19,158.78,64,128,64a118.37,118.37,0,0,0-19.36,1.57A8,8,0,1,1,106,49.79,134,134,0,0,1,128,48c34.88,0,66.57,13.26,91.66,38.35,18.83,18.83,27.3,37.62,27.65,38.41A8,8,0,0,1,247.31,131.26Z\"/>","bold":"<path d=\"M56.88,31.93A12,12,0,1,0,39.12,48.07l16,17.65C20.67,88.66,5.72,121.58,5,123.13a12.08,12.08,0,0,0,0,9.75c.37.82,9.13,20.26,28.49,39.61C59.37,198.34,92,212,128,212a131.34,131.34,0,0,0,51-10l20.09,22.1a12,12,0,0,0,17.76-16.14ZM128,188c-29.59,0-55.47-10.73-76.91-31.88A130.69,130.69,0,0,1,29.52,128c5.27-9.31,18.79-29.9,42-44.29l90.09,99.11A109.33,109.33,0,0,1,128,188Zm123-55.12c-.36.81-9,20-28,39.16a12,12,0,1,1-17-16.9A130.48,130.48,0,0,0,226.48,128a130.36,130.36,0,0,0-21.57-28.12C183.46,78.73,157.59,68,128,68c-3.35,0-6.7.14-10,.42a12,12,0,1,1-2-23.91c3.93-.34,8-.51,12-.51,36,0,68.63,13.67,94.49,39.52,19.35,19.35,28.11,38.8,28.48,39.61A12.08,12.08,0,0,1,251,132.88Z\"/>","fill":"<path d=\"M96.68,57.87a4,4,0,0,1,2.08-6.6A130.13,130.13,0,0,1,128,48c34.88,0,66.57,13.26,91.66,38.35,18.83,18.83,27.3,37.62,27.65,38.41a8,8,0,0,1,0,6.5c-.35.79-8.82,19.57-27.65,38.4q-4.28,4.26-8.79,8.07a4,4,0,0,1-5.55-.36ZM213.92,210.62a8,8,0,1,1-11.84,10.76L180,197.13A127.21,127.21,0,0,1,128,208c-34.88,0-66.57-13.26-91.66-38.34C17.51,150.83,9,132.05,8.69,131.26a8,8,0,0,1,0-6.5C9,124,17.51,105.18,36.34,86.35a135,135,0,0,1,25-19.78L42.08,45.38A8,8,0,1,1,53.92,34.62Zm-65.49-48.25-52.69-58a40,40,0,0,0,52.69,58Z\"/>","duotone":"<path d=\"M128,56C48,56,16,128,16,128s32,72,112,72,112-72,112-72S208,56,128,56Zm0,112a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z\" opacity=\"0.2\"/><path d=\"M53.92,34.62A8,8,0,1,0,42.08,45.38L61.32,66.55C25,88.84,9.38,123.2,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208a127.11,127.11,0,0,0,52.07-10.83l22,24.21a8,8,0,1,0,11.84-10.76Zm47.33,75.84,41.67,45.85a32,32,0,0,1-41.67-45.85ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.16,133.16,0,0,1,25,128c4.69-8.79,19.66-33.39,47.35-49.38l18,19.75a48,48,0,0,0,63.66,70l14.73,16.2A112,112,0,0,1,128,192Zm6-95.43a8,8,0,0,1,3-15.72,48.16,48.16,0,0,1,38.77,42.64,8,8,0,0,1-7.22,8.71,6.39,6.39,0,0,1-.75,0,8,8,0,0,1-8-7.26A32.09,32.09,0,0,0,134,96.57Zm113.28,34.69c-.42.94-10.55,23.37-33.36,43.8a8,8,0,1,1-10.67-11.92A132.77,132.77,0,0,0,231.05,128a133.15,133.15,0,0,0-23.12-30.77C185.67,75.19,158.78,64,128,64a118.37,118.37,0,0,0-19.36,1.57A8,8,0,1,1,106,49.79,134,134,0,0,1,128,48c34.88,0,66.57,13.26,91.66,38.35,18.83,18.83,27.3,37.62,27.65,38.41A8,8,0,0,1,247.31,131.26Z\"/>","light":"<path d=\"M52.44,36A6,6,0,0,0,43.56,44L64.44,67c-37.28,21.9-53.23,57-53.92,58.57a6,6,0,0,0,0,4.88c.34.77,8.66,19.22,27.24,37.8C55,185.47,84.62,206,128,206a124.91,124.91,0,0,0,52.57-11.25l23,25.29a6,6,0,0,0,8.88-8.08Zm48.62,71.32,45,49.52a34,34,0,0,1-45-49.52ZM128,194c-31.38,0-58.78-11.42-81.45-33.93A134.57,134.57,0,0,1,22.69,128c4.29-8.2,20.1-35.18,50-51.91L92.89,98.3a46,46,0,0,0,61.35,67.48l17.81,19.6A113.47,113.47,0,0,1,128,194Zm6.4-99.4a6,6,0,0,1,2.25-11.79,46.17,46.17,0,0,1,37.15,40.87,6,6,0,0,1-5.42,6.53l-.56,0a6,6,0,0,1-6-5.45A34.1,34.1,0,0,0,134.4,94.6Zm111.08,35.85c-.41.92-10.37,23-32.86,43.12a6,6,0,1,1-8-8.94A134.07,134.07,0,0,0,233.31,128a134.67,134.67,0,0,0-23.86-32.07C186.78,73.42,159.38,62,128,62a120.19,120.19,0,0,0-19.69,1.6,6,6,0,1,1-2-11.83A131.12,131.12,0,0,1,128,50c43.38,0,73,20.54,90.24,37.76,18.58,18.58,26.9,37,27.24,37.81A6,6,0,0,1,245.48,130.45Z\"/>"},"plus":{"regular":"<path d=\"M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z\"/>","bold":"<path d=\"M228,128a12,12,0,0,1-12,12H140v76a12,12,0,0,1-24,0V140H40a12,12,0,0,1,0-24h76V40a12,12,0,0,1,24,0v76h76A12,12,0,0,1,228,128Z\"/>","fill":"<path d=\"M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM184,136H136v48a8,8,0,0,1-16,0V136H72a8,8,0,0,1,0-16h48V72a8,8,0,0,1,16,0v48h48a8,8,0,0,1,0,16Z\"/>","duotone":"<path d=\"M216,56V200a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40H200A16,16,0,0,1,216,56Z\" opacity=\"0.2\"/><path d=\"M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z\"/>","light":"<path d=\"M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z\"/>"},"minus":{"regular":"<path d=\"M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128Z\"/>","bold":"<path d=\"M228,128a12,12,0,0,1-12,12H40a12,12,0,0,1,0-24H216A12,12,0,0,1,228,128Z\"/>","fill":"<path d=\"M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM184,136H72a8,8,0,0,1,0-16H184a8,8,0,0,1,0,16Z\"/>","duotone":"<path d=\"M216,56V200a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40H200A16,16,0,0,1,216,56Z\" opacity=\"0.2\"/><path d=\"M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128Z\"/>","light":"<path d=\"M222,128a6,6,0,0,1-6,6H40a6,6,0,0,1,0-12H216A6,6,0,0,1,222,128Z\"/>"},"user":{"regular":"<path d=\"M230.92,212c-15.23-26.33-38.7-45.21-66.09-54.16a72,72,0,1,0-73.66,0C63.78,166.78,40.31,185.66,25.08,212a8,8,0,1,0,13.85,8c18.84-32.56,52.14-52,89.07-52s70.23,19.44,89.07,52a8,8,0,1,0,13.85-8ZM72,96a56,56,0,1,1,56,56A56.06,56.06,0,0,1,72,96Z\"/>","bold":"<path d=\"M234.38,210a123.36,123.36,0,0,0-60.78-53.23,76,76,0,1,0-91.2,0A123.36,123.36,0,0,0,21.62,210a12,12,0,1,0,20.77,12c18.12-31.32,50.12-50,85.61-50s67.49,18.69,85.61,50a12,12,0,0,0,20.77-12ZM76,96a52,52,0,1,1,52,52A52.06,52.06,0,0,1,76,96Z\"/>","fill":"<path d=\"M230.93,220a8,8,0,0,1-6.93,4H32a8,8,0,0,1-6.92-12c15.23-26.33,38.7-45.21,66.09-54.16a72,72,0,1,1,73.66,0c27.39,8.95,50.86,27.83,66.09,54.16A8,8,0,0,1,230.93,220Z\"/>","duotone":"<path d=\"M192,96a64,64,0,1,1-64-64A64,64,0,0,1,192,96Z\" opacity=\"0.2\"/><path d=\"M230.92,212c-15.23-26.33-38.7-45.21-66.09-54.16a72,72,0,1,0-73.66,0C63.78,166.78,40.31,185.66,25.08,212a8,8,0,1,0,13.85,8c18.84-32.56,52.14-52,89.07-52s70.23,19.44,89.07,52a8,8,0,1,0,13.85-8ZM72,96a56,56,0,1,1,56,56A56.06,56.06,0,0,1,72,96Z\"/>","light":"<path d=\"M229.19,213c-15.81-27.32-40.63-46.49-69.47-54.62a70,70,0,1,0-63.44,0C67.44,166.5,42.62,185.67,26.81,213a6,6,0,1,0,10.38,6C56.4,185.81,90.34,166,128,166s71.6,19.81,90.81,53a6,6,0,1,0,10.38-6ZM70,96a58,58,0,1,1,58,58A58.07,58.07,0,0,1,70,96Z\"/>"},"key":{"regular":"<path d=\"M216.57,39.43A80,80,0,0,0,83.91,120.78L28.69,176A15.86,15.86,0,0,0,24,187.31V216a16,16,0,0,0,16,16H72a8,8,0,0,0,8-8V208H96a8,8,0,0,0,8-8V184h16a8,8,0,0,0,5.66-2.34l9.56-9.57A79.73,79.73,0,0,0,160,176h.1A80,80,0,0,0,216.57,39.43ZM224,98.1c-1.09,34.09-29.75,61.86-63.89,61.9H160a63.7,63.7,0,0,1-23.65-4.51,8,8,0,0,0-8.84,1.68L116.69,168H96a8,8,0,0,0-8,8v16H72a8,8,0,0,0-8,8v16H40V187.31l58.83-58.82a8,8,0,0,0,1.68-8.84A63.72,63.72,0,0,1,96,95.92c0-34.14,27.81-62.8,61.9-63.89A64,64,0,0,1,224,98.1ZM192,76a12,12,0,1,1-12-12A12,12,0,0,1,192,76Z\"/>","bold":"<path d=\"M196,76a16,16,0,1,1-16-16A16,16,0,0,1,196,76Zm48,22.74A84.3,84.3,0,0,1,160.11,180H160a83.52,83.52,0,0,1-23.65-3.38l-7.86,7.87A12,12,0,0,1,120,188H108v12a12,12,0,0,1-12,12H84v12a12,12,0,0,1-12,12H40a20,20,0,0,1-20-20V187.31a19.86,19.86,0,0,1,5.86-14.14l53.52-53.52A84,84,0,1,1,244,98.74ZM202.43,53.57A59.48,59.48,0,0,0,158,36c-32,1-58,27.89-58,59.89a59.69,59.69,0,0,0,4.2,22.19,12,12,0,0,1-2.55,13.21L44,189v23H60V200a12,12,0,0,1,12-12H84V176a12,12,0,0,1,12-12h19l9.65-9.65a12,12,0,0,1,13.22-2.55A59.58,59.58,0,0,0,160,156h.08c32,0,58.87-26.07,59.89-58A59.55,59.55,0,0,0,202.43,53.57Z\"/>","fill":"<path d=\"M216.57,39.43A80,80,0,0,0,83.91,120.78L28.69,176A15.86,15.86,0,0,0,24,187.31V216a16,16,0,0,0,16,16H72a8,8,0,0,0,8-8V208H96a8,8,0,0,0,8-8V184h16a8,8,0,0,0,5.66-2.34l9.56-9.57A79.73,79.73,0,0,0,160,176h.1A80,80,0,0,0,216.57,39.43ZM180,92a16,16,0,1,1,16-16A16,16,0,0,1,180,92Z\"/>","duotone":"<path d=\"M232,98.36C230.73,136.92,198.67,168,160.09,168a71.68,71.68,0,0,1-26.92-5.17h0L120,176H96v24H72v24H40a8,8,0,0,1-8-8V187.31a8,8,0,0,1,2.34-5.65l58.83-58.83h0A71.68,71.68,0,0,1,88,95.91c0-38.58,31.08-70.64,69.64-71.87A72,72,0,0,1,232,98.36Z\" opacity=\"0.2\"/><path d=\"M216.57,39.43A80,80,0,0,0,83.91,120.78L28.69,176A15.86,15.86,0,0,0,24,187.31V216a16,16,0,0,0,16,16H72a8,8,0,0,0,8-8V208H96a8,8,0,0,0,8-8V184h16a8,8,0,0,0,5.66-2.34l9.56-9.57A79.73,79.73,0,0,0,160,176h.1A80,80,0,0,0,216.57,39.43ZM224,98.1c-1.09,34.09-29.75,61.86-63.89,61.9H160a63.7,63.7,0,0,1-23.65-4.51,8,8,0,0,0-8.84,1.68L116.69,168H96a8,8,0,0,0-8,8v16H72a8,8,0,0,0-8,8v16H40V187.31l58.83-58.82a8,8,0,0,0,1.68-8.84A63.72,63.72,0,0,1,96,95.92c0-34.14,27.81-62.8,61.9-63.89A64,64,0,0,1,224,98.1ZM192,76a12,12,0,1,1-12-12A12,12,0,0,1,192,76Z\"/>","light":"<path d=\"M215.15,40.85A78,78,0,0,0,86.2,121.31l-56.1,56.1a13.94,13.94,0,0,0-4.1,9.9V216a14,14,0,0,0,14,14H72a6,6,0,0,0,6-6V206H96a6,6,0,0,0,6-6V182h18a6,6,0,0,0,4.24-1.76l10.45-10.44A77.59,77.59,0,0,0,160,174h.1A78,78,0,0,0,215.15,40.85ZM226,98.16c-1.12,35.16-30.67,63.8-65.88,63.84a65.93,65.93,0,0,1-24.51-4.67,6,6,0,0,0-6.64,1.26L117.51,170H96a6,6,0,0,0-6,6v18H72a6,6,0,0,0-6,6v18H40a2,2,0,0,1-2-2V187.31a2,2,0,0,1,.58-1.41l58.83-58.83a6,6,0,0,0,1.26-6.64A65.61,65.61,0,0,1,94,95.92C94,60.71,122.68,31.16,157.83,30A66,66,0,0,1,226,98.16ZM190,76a10,10,0,1,1-10-10A10,10,0,0,1,190,76Z\"/>"},"copy":{"regular":"<path d=\"M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z\"/>","bold":"<path d=\"M216,28H88A12,12,0,0,0,76,40V76H40A12,12,0,0,0,28,88V216a12,12,0,0,0,12,12H168a12,12,0,0,0,12-12V180h36a12,12,0,0,0,12-12V40A12,12,0,0,0,216,28ZM156,204H52V100H156Zm48-48H180V88a12,12,0,0,0-12-12H100V52H204Z\"/>","fill":"<path d=\"M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32Zm-8,128H176V88a8,8,0,0,0-8-8H96V48H208Z\"/>","duotone":"<path d=\"M216,40V168H168V88H88V40Z\" opacity=\"0.2\"/><path d=\"M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z\"/>","light":"<path d=\"M216,34H88a6,6,0,0,0-6,6V82H40a6,6,0,0,0-6,6V216a6,6,0,0,0,6,6H168a6,6,0,0,0,6-6V174h42a6,6,0,0,0,6-6V40A6,6,0,0,0,216,34ZM162,210H46V94H162Zm48-48H174V88a6,6,0,0,0-6-6H94V46H210Z\"/>"},"arrow-square-out":{"regular":"<path d=\"M224,104a8,8,0,0,1-16,0V59.32l-66.33,66.34a8,8,0,0,1-11.32-11.32L196.68,48H152a8,8,0,0,1,0-16h64a8,8,0,0,1,8,8Zm-40,24a8,8,0,0,0-8,8v72H48V80h72a8,8,0,0,0,0-16H48A16,16,0,0,0,32,80V208a16,16,0,0,0,16,16H176a16,16,0,0,0,16-16V136A8,8,0,0,0,184,128Z\"/>","bold":"<path d=\"M228,104a12,12,0,0,1-24,0V69l-59.51,59.51a12,12,0,0,1-17-17L187,52H152a12,12,0,0,1,0-24h64a12,12,0,0,1,12,12Zm-44,24a12,12,0,0,0-12,12v64H52V84h64a12,12,0,0,0,0-24H48A20,20,0,0,0,28,80V208a20,20,0,0,0,20,20H176a20,20,0,0,0,20-20V140A12,12,0,0,0,184,128Z\"/>","fill":"<path d=\"M192,136v72a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V80A16,16,0,0,1,48,64h72a8,8,0,0,1,0,16H48V208H176V136a8,8,0,0,1,16,0Zm32-96a8,8,0,0,0-8-8H152a8,8,0,0,0-5.66,13.66L172.69,72l-42.35,42.34a8,8,0,0,0,11.32,11.32L184,83.31l26.34,26.35A8,8,0,0,0,224,104Z\"/>","duotone":"<path d=\"M184,80V208a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V80a8,8,0,0,1,8-8H176A8,8,0,0,1,184,80Z\" opacity=\"0.2\"/><path d=\"M224,104a8,8,0,0,1-16,0V59.32l-66.33,66.34a8,8,0,0,1-11.32-11.32L196.68,48H152a8,8,0,0,1,0-16h64a8,8,0,0,1,8,8Zm-40,24a8,8,0,0,0-8,8v72H48V80h72a8,8,0,0,0,0-16H48A16,16,0,0,0,32,80V208a16,16,0,0,0,16,16H176a16,16,0,0,0,16-16V136A8,8,0,0,0,184,128Z\"/>","light":"<path d=\"M222,104a6,6,0,0,1-12,0V54.49l-69.75,69.75a6,6,0,0,1-8.48-8.48L201.51,46H152a6,6,0,0,1,0-12h64a6,6,0,0,1,6,6Zm-38,26a6,6,0,0,0-6,6v72a2,2,0,0,1-2,2H48a2,2,0,0,1-2-2V80a2,2,0,0,1,2-2h72a6,6,0,0,0,0-12H48A14,14,0,0,0,34,80V208a14,14,0,0,0,14,14H176a14,14,0,0,0,14-14V136A6,6,0,0,0,184,130Z\"/>"},"lightning":{"regular":"<path d=\"M215.79,118.17a8,8,0,0,0-5-5.66L153.18,90.9l14.66-73.33a8,8,0,0,0-13.69-7l-112,120a8,8,0,0,0,3,13l57.63,21.61L88.16,238.43a8,8,0,0,0,13.69,7l112-120A8,8,0,0,0,215.79,118.17ZM109.37,214l10.47-52.38a8,8,0,0,0-5-9.06L62,132.71l84.62-90.66L136.16,94.43a8,8,0,0,0,5,9.06l52.8,19.8Z\"/>","bold":"<path d=\"M219.71,117.38a12,12,0,0,0-7.25-8.52L161.28,88.39l10.59-70.61a12,12,0,0,0-20.64-10l-112,120a12,12,0,0,0,4.31,19.33l51.18,20.47L84.13,238.22a12,12,0,0,0,20.64,10l112-120A12,12,0,0,0,219.71,117.38ZM113.6,203.55l6.27-41.77a12,12,0,0,0-7.41-12.92L68.74,131.37,142.4,52.45l-6.27,41.77a12,12,0,0,0,7.41,12.92l43.72,17.49Z\"/>","fill":"<path d=\"M213.85,125.46l-112,120a8,8,0,0,1-13.69-7l14.66-73.33L45.19,143.49a8,8,0,0,1-3-13l112-120a8,8,0,0,1,13.69,7L153.18,90.9l57.63,21.61a8,8,0,0,1,3,12.95Z\"/>","duotone":"<path d=\"M96,240l16-80L48,136,160,16,144,96l64,24Z\" opacity=\"0.2\"/><path d=\"M215.79,118.17a8,8,0,0,0-5-5.66L153.18,90.9l14.66-73.33a8,8,0,0,0-13.69-7l-112,120a8,8,0,0,0,3,13l57.63,21.61L88.16,238.43a8,8,0,0,0,13.69,7l112-120A8,8,0,0,0,215.79,118.17ZM109.37,214l10.47-52.38a8,8,0,0,0-5-9.06L62,132.71l84.62-90.66L136.16,94.43a8,8,0,0,0,5,9.06l52.8,19.8Z\"/>","light":"<path d=\"M213.84,118.63a6,6,0,0,0-3.73-4.25L150.88,92.17l15-75a6,6,0,0,0-10.27-5.27l-112,120a6,6,0,0,0,2.28,9.71l59.23,22.21-15,75a6,6,0,0,0,3.14,6.52A6.07,6.07,0,0,0,96,246a6,6,0,0,0,4.39-1.91l112-120A6,6,0,0,0,213.84,118.63ZM106,220.46l11.85-59.28a6,6,0,0,0-3.77-6.8l-55.6-20.85,91.46-98L138.12,94.82a6,6,0,0,0,3.77,6.8l55.6,20.85Z\"/>"},"cloud-arrow-down":{"regular":"<path d=\"M248,128a87.34,87.34,0,0,1-17.6,52.81,8,8,0,1,1-12.8-9.62A71.34,71.34,0,0,0,232,128a72,72,0,0,0-144,0,8,8,0,0,1-16,0,88,88,0,0,1,3.29-23.88C74.2,104,73.1,104,72,104a48,48,0,0,0,0,96H96a8,8,0,0,1,0,16H72A64,64,0,1,1,81.29,88.68,88,88,0,0,1,248,128Zm-69.66,42.34L160,188.69V128a8,8,0,0,0-16,0v60.69l-18.34-18.35a8,8,0,0,0-11.32,11.32l32,32a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z\"/>","bold":"<path d=\"M192.49,167.51a12,12,0,0,1,0,17l-32,32a12,12,0,0,1-17,0l-32-32a12,12,0,1,1,17-17L140,179V128a12,12,0,0,1,24,0v51l11.51-11.52A12,12,0,0,1,192.49,167.51ZM160,36A92.08,92.08,0,0,0,79,84.37,68,68,0,1,0,72,220H84a12,12,0,0,0,0-24H72a44,44,0,0,1-1.81-87.95A91.7,91.7,0,0,0,68,128a12,12,0,0,0,24,0,68,68,0,0,1,136,0,67.27,67.27,0,0,1-7.25,30.59,12,12,0,1,0,21.42,10.82A91.08,91.08,0,0,0,252,128,92.1,92.1,0,0,0,160,36Z\"/>","fill":"<path d=\"M247.93,124.52C246.11,77.54,207.07,40,160.06,40A88.1,88.1,0,0,0,81.29,88.67h0A87.48,87.48,0,0,0,72,127.73,8.18,8.18,0,0,1,64.57,136,8,8,0,0,1,56,128a103.66,103.66,0,0,1,5.34-32.92,4,4,0,0,0-4.75-5.18A64.09,64.09,0,0,0,8,152c0,35.19,29.75,64,65,64H160A88.09,88.09,0,0,0,247.93,124.52Zm-50.27,25.14-32,32a8,8,0,0,1-11.32,0l-32-32a8,8,0,0,1,11.32-11.32L152,156.69V96a8,8,0,0,1,16,0v60.69l18.34-18.35a8,8,0,0,1,11.32,11.32Z\"/>","duotone":"<path d=\"M240,128a80,80,0,0,1-80,80H72A56,56,0,1,1,85.92,97.74l0,.1A80,80,0,0,1,240,128Z\" opacity=\"0.2\"/><path d=\"M248,128a87.34,87.34,0,0,1-17.6,52.81,8,8,0,1,1-12.8-9.62A71.34,71.34,0,0,0,232,128a72,72,0,0,0-144,0,8,8,0,0,1-16,0,88,88,0,0,1,3.29-23.88C74.2,104,73.1,104,72,104a48,48,0,0,0,0,96H96a8,8,0,0,1,0,16H72A64,64,0,1,1,81.29,88.68,88,88,0,0,1,248,128Zm-69.66,42.34L160,188.69V128a8,8,0,0,0-16,0v60.69l-18.34-18.35a8,8,0,0,0-11.32,11.32l32,32a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z\"/>","light":"<path d=\"M246,128a85.27,85.27,0,0,1-17.2,51.6,6,6,0,1,1-9.6-7.2A74,74,0,1,0,86,128a6,6,0,0,1-12,0,85.54,85.54,0,0,1,3.91-25.64A50.68,50.68,0,0,0,72,102a50,50,0,0,0,0,100H96a6,6,0,0,1,0,12H72A62,62,0,1,1,82.43,90.88,86,86,0,0,1,246,128Zm-66.24,43.76L158,193.51V128a6,6,0,0,0-12,0v65.51l-21.76-21.75a6,6,0,0,0-8.48,8.48l32,32a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Z\"/>"},"monitor-play":{"regular":"<path d=\"M208,40H48A24,24,0,0,0,24,64V176a24,24,0,0,0,24,24H208a24,24,0,0,0,24-24V64A24,24,0,0,0,208,40Zm8,136a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V64a8,8,0,0,1,8-8H208a8,8,0,0,1,8,8Zm-48,48a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,224Zm-3.56-110.66-48-32A8,8,0,0,0,104,88v64a8,8,0,0,0,12.44,6.66l48-32a8,8,0,0,0,0-13.32ZM120,137.05V103l25.58,17Z\"/>","bold":"<path d=\"M168,120a12,12,0,0,1-5.12,9.83l-40,28A12,12,0,0,1,104,148V92a12,12,0,0,1,18.88-9.83l40,28A12,12,0,0,1,168,120Zm68-56V176a28,28,0,0,1-28,28H48a28,28,0,0,1-28-28V64A28,28,0,0,1,48,36H208A28,28,0,0,1,236,64Zm-24,0a4,4,0,0,0-4-4H48a4,4,0,0,0-4,4V176a4,4,0,0,0,4,4H208a4,4,0,0,0,4-4ZM160,216H96a12,12,0,0,0,0,24h64a12,12,0,0,0,0-24Z\"/>","fill":"<path d=\"M168,224a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,224ZM232,64V176a24,24,0,0,1-24,24H48a24,24,0,0,1-24-24V64A24,24,0,0,1,48,40H208A24,24,0,0,1,232,64Zm-68,56a8,8,0,0,0-3.41-6.55l-40-28A8,8,0,0,0,108,92v56a8,8,0,0,0,12.59,6.55l40-28A8,8,0,0,0,164,120Z\"/>","duotone":"<path d=\"M208,48H48A16,16,0,0,0,32,64V176a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V64A16,16,0,0,0,208,48ZM112,152V88l48,32Z\" opacity=\"0.2\"/><path d=\"M208,40H48A24,24,0,0,0,24,64V176a24,24,0,0,0,24,24H208a24,24,0,0,0,24-24V64A24,24,0,0,0,208,40Zm8,136a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V64a8,8,0,0,1,8-8H208a8,8,0,0,1,8,8Zm-48,48a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,224Zm-3.56-110.66-48-32A8,8,0,0,0,104,88v64a8,8,0,0,0,12.44,6.66l48-32a8,8,0,0,0,0-13.32ZM120,137.05V103l25.58,17Z\"/>","light":"<path d=\"M163.33,115l-48-32A6,6,0,0,0,106,88v64a6,6,0,0,0,9.33,5l48-32a6,6,0,0,0,0-10ZM118,140.79V99.21L149.18,120ZM208,42H48A22,22,0,0,0,26,64V176a22,22,0,0,0,22,22H208a22,22,0,0,0,22-22V64A22,22,0,0,0,208,42Zm10,134a10,10,0,0,1-10,10H48a10,10,0,0,1-10-10V64A10,10,0,0,1,48,54H208a10,10,0,0,1,10,10Zm-52,48a6,6,0,0,1-6,6H96a6,6,0,0,1,0-12h64A6,6,0,0,1,166,224Z\"/>"},"sparkle":{"regular":"<path d=\"M197.58,129.06,146,110l-19-51.62a15.92,15.92,0,0,0-29.88,0L78,110l-51.62,19a15.92,15.92,0,0,0,0,29.88L78,178l19,51.62a15.92,15.92,0,0,0,29.88,0L146,178l51.62-19a15.92,15.92,0,0,0,0-29.88ZM137,164.22a8,8,0,0,0-4.74,4.74L112,223.85,91.78,169A8,8,0,0,0,87,164.22L32.15,144,87,123.78A8,8,0,0,0,91.78,119L112,64.15,132.22,119a8,8,0,0,0,4.74,4.74L191.85,144ZM144,40a8,8,0,0,1,8-8h16V16a8,8,0,0,1,16,0V32h16a8,8,0,0,1,0,16H184V64a8,8,0,0,1-16,0V48H152A8,8,0,0,1,144,40ZM248,88a8,8,0,0,1-8,8h-8v8a8,8,0,0,1-16,0V96h-8a8,8,0,0,1,0-16h8V72a8,8,0,0,1,16,0v8h8A8,8,0,0,1,248,88Z\"/>","bold":"<path d=\"M199,125.31l-49.88-18.39L130.69,57a19.92,19.92,0,0,0-37.38,0L74.92,106.92,25,125.31a19.92,19.92,0,0,0,0,37.38l49.88,18.39L93.31,231a19.92,19.92,0,0,0,37.38,0l18.39-49.88L199,162.69a19.92,19.92,0,0,0,0-37.38Zm-63.38,35.16a12,12,0,0,0-7.11,7.11L112,212.28l-16.47-44.7a12,12,0,0,0-7.11-7.11L43.72,144l44.7-16.47a12,12,0,0,0,7.11-7.11L112,75.72l16.47,44.7a12,12,0,0,0,7.11,7.11L180.28,144ZM140,40a12,12,0,0,1,12-12h12V16a12,12,0,0,1,24,0V28h12a12,12,0,0,1,0,24H188V64a12,12,0,0,1-24,0V52H152A12,12,0,0,1,140,40ZM252,88a12,12,0,0,1-12,12h-4v4a12,12,0,0,1-24,0v-4h-4a12,12,0,0,1,0-24h4V72a12,12,0,0,1,24,0v4h4A12,12,0,0,1,252,88Z\"/>","fill":"<path d=\"M208,144a15.78,15.78,0,0,1-10.42,14.94L146,178l-19,51.62a15.92,15.92,0,0,1-29.88,0L78,178l-51.62-19a15.92,15.92,0,0,1,0-29.88L78,110l19-51.62a15.92,15.92,0,0,1,29.88,0L146,110l51.62,19A15.78,15.78,0,0,1,208,144ZM152,48h16V64a8,8,0,0,0,16,0V48h16a8,8,0,0,0,0-16H184V16a8,8,0,0,0-16,0V32H152a8,8,0,0,0,0,16Zm88,32h-8V72a8,8,0,0,0-16,0v8h-8a8,8,0,0,0,0,16h8v8a8,8,0,0,0,16,0V96h8a8,8,0,0,0,0-16Z\"/>","duotone":"<path d=\"M194.82,151.43l-55.09,20.3-20.3,55.09a7.92,7.92,0,0,1-14.86,0l-20.3-55.09-55.09-20.3a7.92,7.92,0,0,1,0-14.86l55.09-20.3,20.3-55.09a7.92,7.92,0,0,1,14.86,0l20.3,55.09,55.09,20.3A7.92,7.92,0,0,1,194.82,151.43Z\" opacity=\"0.2\"/><path d=\"M197.58,129.06,146,110l-19-51.62a15.92,15.92,0,0,0-29.88,0L78,110l-51.62,19a15.92,15.92,0,0,0,0,29.88L78,178l19,51.62a15.92,15.92,0,0,0,29.88,0L146,178l51.62-19a15.92,15.92,0,0,0,0-29.88ZM137,164.22a8,8,0,0,0-4.74,4.74L112,223.85,91.78,169A8,8,0,0,0,87,164.22L32.15,144,87,123.78A8,8,0,0,0,91.78,119L112,64.15,132.22,119a8,8,0,0,0,4.74,4.74L191.85,144ZM144,40a8,8,0,0,1,8-8h16V16a8,8,0,0,1,16,0V32h16a8,8,0,0,1,0,16H184V64a8,8,0,0,1-16,0V48H152A8,8,0,0,1,144,40ZM248,88a8,8,0,0,1-8,8h-8v8a8,8,0,0,1-16,0V96h-8a8,8,0,0,1,0-16h8V72a8,8,0,0,1,16,0v8h8A8,8,0,0,1,248,88Z\"/>","light":"<path d=\"M196.89,130.94,144.4,111.6,125.06,59.11a13.92,13.92,0,0,0-26.12,0L79.6,111.6,27.11,130.94a13.92,13.92,0,0,0,0,26.12L79.6,176.4l19.34,52.49a13.92,13.92,0,0,0,26.12,0L144.4,176.4l52.49-19.34a13.92,13.92,0,0,0,0-26.12Zm-4.15,14.86-55.08,20.3a6,6,0,0,0-3.56,3.56l-20.3,55.08a1.92,1.92,0,0,1-3.6,0L89.9,169.66a6,6,0,0,0-3.56-3.56L31.26,145.8a1.92,1.92,0,0,1,0-3.6l55.08-20.3a6,6,0,0,0,3.56-3.56l20.3-55.08a1.92,1.92,0,0,1,3.6,0l20.3,55.08a6,6,0,0,0,3.56,3.56l55.08,20.3a1.92,1.92,0,0,1,0,3.6ZM146,40a6,6,0,0,1,6-6h18V16a6,6,0,0,1,12,0V34h18a6,6,0,0,1,0,12H182V64a6,6,0,0,1-12,0V46H152A6,6,0,0,1,146,40ZM246,88a6,6,0,0,1-6,6H230v10a6,6,0,0,1-12,0V94H208a6,6,0,0,1,0-12h10V72a6,6,0,0,1,12,0V82h10A6,6,0,0,1,246,88Z\"/>"}};
+function svg(name, w) {
+  const set = ICONS[name]; if (!set) return "";
+  const body = set[w || "regular"] || set.regular;
+  return `<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">${body}</svg>`;
+}
+function paintIcons(root) {
+  root.querySelectorAll("i[data-icon]").forEach(el => {
+    const s = svg(el.dataset.icon, el.dataset.w);
+    el.outerHTML = el.style.width ? s.replace("<svg ", `<svg style="${el.getAttribute("style")}" `) : s;
+  });
+}
+// Icon grid
+const grid = document.getElementById("icongrid");
+function fillGrid(w) {
+  grid.innerHTML = Object.keys(ICONS).map(n => `<div data-n="${n}" class="${w==='duotone'?'duo':''}">${svg(n, w)}</div>`).join("");
+}
+fillGrid("regular");
+// Posters
+const arts = [["#7b2d1f","#2b0f12","Ember Line"],["#23466b","#0b1622","The Quiet Orbit"],["#4b2a6e","#160b22","Last Light"],["#1f5b4b","#081a15","Salt & Static"],["#6b5a23","#1d170a","Dust Choir"],["#6e2a4b","#1c0a14","Velvet Hours"],["#2a3f6e","#0a1020","North Harbor"],["#5b1f2a","#18080b","Red Meridian"],["#2f5a2a","#0c180b","Green Room"],["#3a3a46","#101016","Grey Signal"],["#6b3a1f","#1d0f08","Copper Sun"],["#264e5a","#0a151a","Tidewater"],["#57256b","#160a1c","Night Ferry"],["#5a4a1f","#181408","Glass Dunes"]];
+const posterHTML = ([a,b,t], i, extra="") => `<div class="poster ${extra}" style="--art:linear-gradient(160deg, ${a}, ${b} 75%)">
+  <div class="top"><span class="badge rating on-art"><i data-icon="star" data-w="fill"></i>${(7 + (i*37%20)/10).toFixed(1)}</span><span class="save ${i%5==1?'on':''}"><i data-icon="bookmark-simple" data-w="${i%5==1?'fill':'regular'}"></i></span></div>
+  <div class="art-title">${t}</div>
+  <div class="reveal"><b>${t}</b><span class="tab">${2019 + i%6} · ${i%3?'Movie':'Series'} · ${95 + i*7%60} min</span></div></div>`;
+document.getElementById("pgrid").innerHTML = arts.map((a,i)=>posterHTML(a,i)).join("");
+document.getElementById("eps").innerHTML = [1,2,3,4].map(n => `<div class="ep"><div class="still" style="--art:linear-gradient(135deg, ${arts[n+5][0]}, ${arts[n+5][1]})">${n<4?`<div class="prog"><i style="width:${n<3?100:38}%"></i></div>`:""}</div><div class="tx"><b>${n}. ${["Arrival","The Signal","Low Tide","Breakwater"][n-1]}</b><span class="tab">${48+n} min${n<3?" · Watched":n==3?" · 18 min left":""}</span></div></div>`).join("");
+// TV row
+let tvf = 1;
+function tv() {
+  document.getElementById("tvrow").innerHTML = arts.slice(0,7).map((a,i)=>posterHTML(a,i, i===tvf?"focus":"")).join("");
+  document.getElementById("tvtitle").textContent = arts[tvf][2];
+  document.getElementById("tvstage").style.background = `linear-gradient(180deg, rgba(7,8,10,.15), var(--canvas) 72%), radial-gradient(80% 70% at 70% 10%, ${arts[tvf][0]}, ${arts[tvf][1]} 55%, var(--canvas))`;
+  paintIcons(document.getElementById("tvrow"));
+}
+tv();
+document.getElementById("tvstage").addEventListener("keydown", e => { if (e.key==="ArrowRight") tvf=Math.min(6,tvf+1); else if (e.key==="ArrowLeft") tvf=Math.max(0,tvf-1); else return; e.preventDefault(); tv(); });
+document.getElementById("tvstage").addEventListener("click", e => e.currentTarget.focus());
+// Streams section: synthetic North Harbor S2 E2 (runtime 52 min).
+(() => {
+  const RUN = 52 * 60;
+  const S = [
+    {res:"4K",dr:"DV",drl:"Dolby Vision, HDR10",src:"WEB-DL",codec:"HEVC",audio:"Atmos 5.1",audiol:"Dolby Digital Plus Atmos 5.1",langs:[],size:7.9,seeds:412,acct:"AllDebrid",group:"NTb",tracker:"TorrentGalaxy",raw:"North.Harbor.S02E02.The.Signal.2160p.ATVP.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-NTb"},
+    {res:"1080p",src:"WEB-DL",codec:"AVC",audio:"Atmos 5.1",langs:[],size:3.6,seeds:1284,group:"NTb",tracker:"EZTV",raw:"North.Harbor.S02E02.The.Signal.1080p.ATVP.WEB-DL.DDP5.1.Atmos.H.264-NTb"},
+    {res:"4K",dr:"HDR10+",src:"WEB-DL",codec:"HEVC",audio:"5.1",langs:[],size:9.2,seeds:3,group:"GGEZ",tracker:"1337x",raw:"North.Harbor.S02E02.2160p.AMZN.WEB-DL.DDP5.1.HDR10Plus.H.265-GGEZ"},
+    {res:"1080p",src:"WEB-DL",codec:"AVC",audio:null,langs:[],size:2.4,seeds:688,group:"ETHEL",tracker:"EZTV",raw:"North.Harbor.S02E02.1080p.WEB.h264-ETHEL"},
+    {res:"4K",dr:"DV",src:"WEB-DL",codec:"HEVC",audio:"Atmos 5.1",langs:[],size:64.1,seeds:96,pack:true,acct:"AllDebrid",group:"FLUX",tracker:"TorrentGalaxy",raw:"North.Harbor.S02.2160p.ATVP.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX"},
+    {res:"1080p",src:"WEBRip",codec:"HEVC",audio:"AAC 5.1",langs:["IT","EN"],size:1.1,seeds:34,group:"Pahe",tracker:"ilCorSaRoNeRo",raw:"North.Harbor.S02E02.1080p.WEBRip.x265.10bit.AAC5.1.ITA.ENG-Pahe"},
+    {res:"720p",src:"WEB-DL",codec:"HEVC",audio:null,langs:[],size:0.4,seeds:210,group:"MiNX",tracker:"EZTV",raw:"North.Harbor.S02E02.720p.WEB.x265-MiNX"},
+    {res:"1080p",src:"Cam",codec:"AVC",audio:null,langs:[],size:1.4,seeds:0,cam:true,group:"",tracker:"1337x",raw:"North Harbor S02E02 HDCAM x264 [new source]"},
+  ];
+  const meter = n => { const lv = n>=200?4:n>=50?3:n>=10?2:n>=1?1:0; const cls = lv>=3?"ok":lv==2?"mid":"warn";
+    return `<span class="hm ${cls}">${[1,2,3,4].map(i=>`<i class="${i<=lv?'on':''}"></i>`).join("")}</span>`; };
+  const health = n => n>=50?["Healthy","ok"]:n>=10?["Fair",""]:n>=1?["Few seeders","warn"]:["No seeders","err"];
+  const rate = s => s.pack ? "season pack" : `≈ ${Math.round(s.size*8e3/RUN)} Mb/s`;
+  const plate = (s, lg) => `<div class="qp ${s.res==="4K"?"uhd":""} ${lg?"lg":""}"><b>${s.res}</b>${s.dr?`<small class="${s.dr==="DV"?"dv":""}">${s.dr}</small>`:""}</div>`;
+  const chips = s => [
+      s.cam ? `<span class="chip-a warn"><i data-icon="warning" data-w="fill"></i>Cam copy</span>` : "",
+      s.audio ? `<span class="chip-a"><i data-icon="speaker-high" data-w="fill"></i>${s.audio}</span>` : "",
+      s.langs.length ? `<span class="chip-a">${s.langs.join(" · ")}</span>` : "",
+      s.pack ? `<span class="chip-a"><i data-icon="squares-four"></i>Season pack</span>` : ""].join("");
+  const acct = (s, mode) => mode==="checking" ? `<span class="pending"><span class="ring" style="--d:12px"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="3"/><path d="M12 2.5a9.5 9.5 0 0 1 9.5 9.5" fill="none" stroke="var(--ink-2)" stroke-width="3" stroke-linecap="round"/></svg></span>Checking</span>`
+    : s.acct ? `<span class="badge ok"><i data-icon="lightning" data-w="fill"></i>${s.acct}</span>` : "";
+  const card = (s, i, o={}) => { const [hw, hc] = health(s.seeds); return `<div class="sc ${o.sel?"sel":""} ${s.cam?"dim":""}" data-i="${i}" tabindex="0" role="option" aria-selected="${!!o.sel}">
+    ${plate(s)}
+    <div class="m"><div class="h"><b>${s.src}<i> · ${s.codec}</i></b>${o.mark?`<span class="badge accent">${o.mark}</span>`:""}${chips(s)}</div>
+      <div class="raw" title="${s.raw}">${s.raw}</div>
+      ${o.narrow?`<div class="facts">${s.acct?`<span class="badge ok" style="height:16px"><i data-icon="lightning" data-w="fill"></i>AD</span>`:""}<span>${s.size} GB</span><span class="dot"></span><span>${rate(s)}</span><span class="dot"></span><span>${meter(s.seeds)}${s.seeds.toLocaleString("en")} · ${health(s.seeds)[0]}</span></div>`:""}</div>
+    <div class="acct">${acct(s, o.acct)}</div>
+    <div class="num"><b>${s.size} GB</b><span>${rate(s)}</span></div>
+    <div class="num"><b>${meter(s.seeds)}${s.seeds.toLocaleString("en")}</b><span class="${hc}">${hw}</span></div>
+    <span class="go" title="Play"><i data-icon="play" data-w="fill"></i></span></div>`; };
+  const prepFoot = `
+      <div class="row" style="justify-content:space-between"><span class="t-label">Preparing with AllDebrid</span><span class="t-caption tab">12 s</span></div>
+      <div class="bar ind"><i></i></div>
+      <div class="steps"><div class="done"><i data-icon="check-circle" data-w="fill"></i>Added to AllDebrid</div><div class="now"><i data-icon="clock-counter-clockwise"></i>Choosing the S2 E2 file</div><div><i data-icon="monitor-play"></i>Starting embedded mpv</div></div>
+      <button class="btn sm" style="align-self:flex-start">Cancel</button>`;
+  const inspector = (s, prep, brief) => brief ? `<div class="top">${plate(s, true)}<div><b>${s.src} · ${s.codec}</b><span class="t-caption">${s.size} GB · ${s.seeds} seeders · in your AllDebrid</span></div></div><div class="foot">${prepFoot}</div>` : `<div class="top">${plate(s, true)}<div><b>${s.src} · ${s.codec}</b><span class="t-caption">${[s.drl||s.dr, s.audio].filter(Boolean).join(" · ")||"No HDR or audio tags"}</span></div></div>
+    ${s===S[0]?`<div class="why"><i data-icon="sparkle" data-w="fill"></i><span>Suggested: already in your AllDebrid, 4K with Dolby Vision, 412 seeders.</span></div>`:""}
+    <dl><dt>Size</dt><dd>${s.size} GB <small>${rate(s)}</small></dd>
+      <dt>Health</dt><dd>${meter(s.seeds)}${s.seeds.toLocaleString("en")} seeders</dd>
+      <dt>Video</dt><dd>${s.res==="4K"?"2160p":s.res} · ${s.codec}${s.drl?` · ${s.drl}`:s.dr?` · ${s.dr}`:""}</dd>
+      <dt>Audio</dt><dd>${s.audiol||s.audio||"<small>Not in the name</small>"}</dd>
+      ${s.langs.length?`<dt>Languages</dt><dd>${s.langs.join(", ")}</dd>`:""}
+      ${s.group?`<dt>Group</dt><dd>${s.group}</dd>`:""}
+      <dt>Found on</dt><dd>Torrentio <small>· ${s.tracker}</small></dd></dl>
+    <div class="sect"><div class="t-over">Debrid accounts</div>
+      <div class="acc"><span>AllDebrid</span>${s.acct?`<span class="badge ok"><i data-icon="lightning" data-w="fill"></i>In your account</span>`:`<span class="t-caption">Not in your account</span>`}</div>
+      <div class="acc"><span>Real-Debrid</span><span class="t-caption">Not in your account</span></div></div>
+    <div class="sect"><div class="t-over">Release</div><div class="rawbox"><span style="flex:1">${s.raw}</span><button class="btn icon ghost" title="Copy name"><i data-icon="copy"></i></button></div>
+      <button class="btn sm ghost" style="margin-top:4px;padding:0 6px"><i data-icon="caret-down" data-w="bold"></i>Show file</button></div>
+    <div class="foot">${prep ? prepFoot : `
+      <div class="row" style="justify-content:space-between"><span class="t-caption">Play with</span><div class="seg" data-seg="stsvc"><span class="thumb"></span><button aria-selected="true">AllDebrid</button><button>Real-Debrid</button></div></div>
+      <button class="btn primary"><i data-icon="play" data-w="fill"></i>Resume · 18:42</button>
+      <div class="row" style="justify-content:space-between"><button class="btn sm ghost" style="padding:0 6px">Play from beginning</button><span class="t-caption">Opens in embedded mpv</span></div>`}</div>`;
+  const adv = `
+    <div class="g"><div class="t-over">Search on</div><div class="row"><div class="seg" data-seg="stsrc"><span class="thumb"></span><button aria-selected="true">Torrentio <span class="n">59</span></button><button>Peerflix <span class="n">31</span></button></div><button class="btn icon sm ghost" title="Refresh streams"><i data-icon="arrow-clockwise"></i></button></div></div>
+    <div class="g"><div class="t-over">Name</div><label class="field" style="height:28px"><i data-icon="magnifying-glass"></i><input placeholder="Group, tracker or any word"></label></div>
+    <div class="g"><div class="t-over">Size</div><div class="seg" data-seg="stsz"><span class="thumb"></span><button aria-selected="true">Any</button><button>≤ 2 GB</button><button>≤ 5 GB</button><button>≤ 15 GB</button></div></div>
+    <div class="g"><div class="t-over">Dynamic range</div><div class="row"><span class="fchip">Dolby Vision <span class="n">8</span></span><span class="fchip">HDR10 / 10+ <span class="n">11</span></span><span class="fchip">SDR <span class="n">40</span></span></div></div>
+    <div class="g"><div class="t-over">Video codec</div><div class="row"><span class="fchip">HEVC <span class="n">27</span></span><span class="fchip">AVC <span class="n">29</span></span><span class="fchip">AV1 <span class="n">3</span></span></div></div>
+    <div class="g"><div class="t-over">Audio · language</div><div class="row"><span class="fchip">Atmos <span class="n">12</span></span><span class="fchip">5.1+ <span class="n">33</span></span><span class="fchip">EN</span><span class="fchip">IT</span><span class="fchip">FR</span></div></div>
+    <div class="foot"><span class="lbl" style="font-size:12.5px"><span class="switch" role="switch" aria-checked="false"></span>Hide season packs when an episode release exists</span><span style="flex:1"></span><span class="t-caption">Quality, account, sort, service and these facets are remembered; the name filter is for this visit.</span><button class="btn sm ghost">Reset</button></div>`;
+  let sel = 0;
+  const main = () => {
+    document.getElementById("st-top").innerHTML = card(S[0], 0, {sel: sel===0});
+    document.getElementById("st-list").innerHTML = S.slice(1).map((s,k)=>card(s, k+1, {sel: sel===k+1})).join("");
+    document.getElementById("st-insp").innerHTML = inspector(S[sel], false);
+    paintIcons(document.getElementById("st-main"));
+    document.querySelectorAll("#st-main .seg").forEach(placeThumb);
+  };
+  window.__stMain = main;
+  document.getElementById("st-adv").innerHTML = adv;
+  document.getElementById("st-ranked").innerHTML = card(S[0], 0, {mark:"Best match", sel:true}) + card(S[1], 1, {mark:"Close match"});
+  document.getElementById("st-ranked-rest").innerHTML = card(S[3], 3);
+  document.getElementById("st-checking").innerHTML = card(S[0], 0, {acct:"checking"}).replace('class="acct"','class="acct" style="display:block"');
+  document.getElementById("st-prep").innerHTML = inspector(S[0], true, true);
+  document.getElementById("st-narrow").innerHTML = [0,1,3].map(i=>card(S[i], i, {narrow:true, sel:i===0})).join("");
+  document.getElementById("st-main").addEventListener("click", e => { const c = e.target.closest(".sc"); if (!c) return; sel = +c.dataset.i; main(); });
+  document.getElementById("st-main").addEventListener("dblclick", e => { const c = e.target.closest(".sc"); if (!c) return; document.getElementById("st-insp").innerHTML = inspector(S[+c.dataset.i], true); paintIcons(document.getElementById("st-insp")); });
+  document.getElementById("st-adv").addEventListener("click", e => { const c = e.target.closest(".fchip"); if (c) c.classList.toggle("on"); });
+  document.getElementById("st-filters-btn").addEventListener("click", e => { const a = document.getElementById("st-adv"); a.hidden = !a.hidden; e.currentTarget.setAttribute("aria-expanded", !a.hidden); a.querySelectorAll(".seg").forEach(placeThumb); });
+  // The board-wide switch handler flips the knob; mirror it on the chip afterwards.
+  document.getElementById("st-acct").addEventListener("click", e => { const t = e.currentTarget; setTimeout(() => { const on = t.querySelector(".switch").getAttribute("aria-checked")==="true"; t.setAttribute("aria-checked", on); t.classList.toggle("on", on); }); });
+  main();
+  if (location.hash === "#streams-open") document.getElementById("st-filters-btn").click();
+})();
+paintIcons(document);
+// Segmented controls with sliding thumb
+function placeThumb(seg) {
+  const sel = seg.querySelector('button[aria-selected="true"]'); const th = seg.querySelector(".thumb");
+  if (!sel || !th) return; th.style.left = sel.offsetLeft + "px"; th.style.width = sel.offsetWidth + "px";
+}
+document.querySelectorAll(".seg").forEach(seg => {
+  placeThumb(seg);
+  seg.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    seg.querySelectorAll("button").forEach(x => x.setAttribute("aria-selected", x===b)); placeThumb(seg);
+    const k = seg.dataset.seg, v = b.dataset.v;
+    if (k === "ui") { document.documentElement.dataset.ui = v; requestAnimationFrame(()=>document.querySelectorAll(".seg").forEach(placeThumb)); }
+    if (k === "display") { document.documentElement.dataset.display = v; }
+    if (k === "iw") fillGrid(v);
+  });
+});
+document.fonts.ready.then(()=>document.querySelectorAll(".seg").forEach(placeThumb));
+document.querySelectorAll("[data-tabs]").forEach(t => t.addEventListener("click", e => { const b=e.target.closest("button"); if(!b) return; t.querySelectorAll("button").forEach(x=>x.setAttribute("aria-selected", x===b)); }));
+document.querySelectorAll(".switch,.check").forEach(s => s.parentElement.addEventListener("click", () => s.setAttribute("aria-checked", s.getAttribute("aria-checked")!=="true")));
+document.getElementById("playmotion").addEventListener("click", () => document.getElementById("motionrows").classList.toggle("go"));
+</script>
+</body>
+</html>

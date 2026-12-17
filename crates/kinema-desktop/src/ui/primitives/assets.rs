@@ -1,4 +1,5 @@
-//! Embedded v3 assets, independent of the legacy Kit asset source.
+//! Embedded assets: the Lamp fonts and icons, the TMDB logo and the service
+//! logos (Settings › Services).
 //!
 //! Install with `application().with_assets(Assets)` and call [`init`] at startup.
 //! Sources, licenses and SHA-256 checksums are recorded in `assets/README.md`.
@@ -7,78 +8,171 @@ use std::{borrow::Cow, fmt, sync::Once};
 
 use gpui::{App, AssetSource, SharedString};
 
-macro_rules! icons {
+/// Declares [`GLYPHS`] and embeds every glyph of `assets/icons-lamp` in all
+/// six files: three weights, the fill, and the two duotone layers.
+macro_rules! glyphs {
     ($($name:literal),+ $(,)?) => {
-        &[$((concat!("icons/", $name, ".svg"),
-            include_bytes!(concat!("../../../assets/icons/", $name, ".svg")).as_slice())),+]
+        /// The glyph names, as in `assets/icons-lamp/README.md`.
+        #[cfg(test)]
+        const GLYPHS: &[&str] = &[$($name),+];
+        const ICONS: &[(&str, &[u8])] = &[$(
+            glyph!($name, "regular"),
+            glyph!($name, "light"),
+            glyph!($name, "bold"),
+            glyph!($name, "fill"),
+            glyph!($name, "duotone-bg"),
+            glyph!($name, "duotone-fg"),
+        )+];
     };
 }
 
-const ICONS: &[(&str, &[u8])] = icons![
+macro_rules! glyph {
+    ($name:literal, $style:literal) => {
+        (
+            concat!("icons/", $name, ".", $style, ".svg"),
+            include_bytes!(concat!(
+                "../../../assets/icons-lamp/",
+                $name,
+                ".",
+                $style,
+                ".svg"
+            ))
+            .as_slice(),
+        )
+    };
+}
+
+glyphs! {
+    "appearance",
     "arrow-left",
+    "arrow-up",
+    "bell",
     "bookmark",
-    "bookmark-off",
-    "bookmark-filled",
-    "circle-check",
+    "caret-down",
+    "caret-left",
+    "caret-right",
+    "caret-up",
     "check",
+    "check-circle",
     "circle",
     "circle-dot",
-    "chevron-down",
-    "chevron-left",
-    "chevron-right",
-    "chevron-up",
-    "x",
+    "close",
+    "cloud-download",
+    "compass",
     "copy",
+    "database",
     "download",
+    "error",
     "external-link",
+    "eye",
+    "eye-off",
     "film",
-    "folder-open",
+    "filters",
+    "folder",
+    "fullscreen",
+    "fullscreen-exit",
+    "grid",
+    "grip",
+    "history",
     "info",
-    "key-round",
+    "key",
+    "keyboard",
+    "layers",
+    "library",
     "menu",
-    "ellipsis",
-    "play",
-    "pause",
-    "volume-2",
-    "volume-x",
-    "maximize",
-    "minimize",
-    "rotate-ccw",
-    "rotate-cw",
     "minus",
+    "monitor-play",
+    "more",
+    "pause",
+    "play",
+    "plugs",
     "plus",
     "power",
-    "refresh-cw",
+    "refresh",
     "search",
+    "seek-back",
+    "seek-forward",
     "settings",
-    "star",
-    "star-filled",
-    "square",
-    "arrow-down-up",
-    "tv",
-    "triangle-alert",
-    "circle-alert",
-    "compass",
-    "library-big",
-    "sliders-horizontal",
-    "layers-2",
-    "zap",
-    "arrow-up",
-    "arrow-down-wide-narrow",
-    "keyboard",
-    "timer",
-    "bell",
     "skip-back",
     "skip-forward",
-];
+    "sort",
+    "sparkle",
+    "star",
+    "stop",
+    "subtitles",
+    "timer",
+    "transfers",
+    "tv",
+    "user",
+    "volume",
+    "volume-muted",
+    "warning",
+    "window-maximize",
+    "window-restore",
+    "zap",
+}
 
 const LOGO: &[u8] = include_bytes!("../../../assets/tmdb-logo.svg");
-const FONTS: [&[u8]; 5] = [
-    include_bytes!("../../../assets/fonts/Inter-Regular.ttf"),
-    include_bytes!("../../../assets/fonts/Inter-Medium.ttf"),
-    include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf"),
-    include_bytes!("../../../assets/fonts/Inter-Bold.ttf"),
+/// Service logos for the Services rows, full colour: draw them with `img(..)`,
+/// which keeps their colours (`svg()` would tint them one colour).
+pub const LOGO_CINEMETA: &str = "kinema/logos/cinemeta.svg";
+pub const LOGO_TMDB: &str = "kinema/logos/tmdb-square.svg";
+pub const LOGO_REAL_DEBRID: &str = "kinema/logos/rd.svg";
+pub const LOGO_ALLDEBRID: &str = "kinema/logos/ad.svg";
+pub const LOGO_OPENSUBTITLES: &str = "kinema/logos/os.svg";
+const SERVICE_LOGOS: [(&str, &[u8]); 5] = [
+    (
+        LOGO_CINEMETA,
+        include_bytes!("../../../assets/logos/cinemeta.svg"),
+    ),
+    (
+        LOGO_TMDB,
+        include_bytes!("../../../assets/logos/tmdb-square.svg"),
+    ),
+    (
+        LOGO_REAL_DEBRID,
+        include_bytes!("../../../assets/logos/rd.svg"),
+    ),
+    (
+        LOGO_ALLDEBRID,
+        include_bytes!("../../../assets/logos/ad.svg"),
+    ),
+    (
+        LOGO_OPENSUBTITLES,
+        include_bytes!("../../../assets/logos/os.svg"),
+    ),
+];
+/// The spinner: a quarter arc (rotated as a sprite) over its track ring.
+pub const SPINNER_ARC: &str = "kinema/spinner-arc.svg";
+pub const SPINNER_TRACK: &str = "kinema/spinner-track.svg";
+/// The Kinema mark (the k-play glyph, one colour), tinted by the caller.
+pub const LOGO_MARK: &str = "kinema/logo-mark.svg";
+const MOTION: [(&str, &[u8]); 3] = [
+    (
+        LOGO_MARK,
+        include_bytes!("../../../assets/brand/dev.tlmtech.kinema-symbolic.svg"),
+    ),
+    (
+        SPINNER_ARC,
+        include_bytes!("../../../assets/motion/spinner-arc.svg"),
+    ),
+    (
+        SPINNER_TRACK,
+        include_bytes!("../../../assets/motion/spinner-track.svg"),
+    ),
+];
+/// The Lamp faces: Mona Sans (UI), Archivo Condensed and Expanded (display)
+/// and JetBrains Mono. Static instances, because GPUI ignores variable axes.
+const FONTS: [&[u8]; 9] = [
+    include_bytes!("../../../assets/fonts/MonaSans-Regular.ttf"),
+    include_bytes!("../../../assets/fonts/MonaSans-Medium.ttf"),
+    include_bytes!("../../../assets/fonts/MonaSans-SemiBold.ttf"),
+    include_bytes!("../../../assets/fonts/MonaSans-Bold.ttf"),
+    include_bytes!("../../../assets/fonts/ArchivoCondensed-ExtraBold.ttf"),
+    include_bytes!("../../../assets/fonts/ArchivoCondensed-Heavy.ttf"),
+    include_bytes!("../../../assets/fonts/ArchivoExpanded-SemiBold.ttf"),
     include_bytes!("../../../assets/fonts/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../../../assets/fonts/JetBrainsMono-Medium.ttf"),
 ];
 
 /// The complete asset source for v3 windows; unknown paths are not delegated.
@@ -88,6 +182,12 @@ impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         let bytes = if path == "kinema/tmdb-logo.svg" {
             Some(LOGO)
+        } else if let Some((_, bytes)) = MOTION
+            .iter()
+            .chain(SERVICE_LOGOS.iter())
+            .find(|(name, _)| *name == path)
+        {
+            Some(*bytes)
         } else {
             ICONS
                 .iter()
@@ -117,7 +217,7 @@ impl fmt::Display for FontRegistrationError {
 
 impl std::error::Error for FontRegistrationError {}
 
-/// Register only the five bundled faces. Failures are logged once per process.
+/// Register the bundled faces. Failures are logged once per process.
 ///
 /// Registration is intentionally not process-cached: each App owns its text system.
 pub fn register_fonts(cx: &mut App) -> Result<(), FontRegistrationError> {
@@ -132,7 +232,7 @@ pub fn register_fonts(cx: &mut App) -> Result<(), FontRegistrationError> {
         })
 }
 
-/// Initialize v3 fonts and theme tokens; font failures do not prevent startup.
+/// Initialize the bundled fonts and theme tokens; font failures do not prevent startup.
 pub fn init(cx: &mut App) {
     let _ = register_fonts(cx);
     crate::ui::theme::init(cx);
@@ -144,16 +244,19 @@ mod tests {
     use crate::ui::primitives::icon::IconName;
 
     #[test]
-    fn every_icon_loads_and_is_listed() -> gpui::Result<()> {
+    fn every_icon_in_every_style_loads_and_is_listed() -> gpui::Result<()> {
         let listing = Assets.list("icons/")?;
-        assert_eq!(listing.len(), IconName::ALL.len());
+        assert_eq!(listing.len(), GLYPHS.len() * 6);
+        assert_eq!(IconName::ALL.len(), GLYPHS.len(), "one IconName per glyph");
         for icon in IconName::ALL {
-            let path = icon.path();
-            assert!(
-                matches!(Assets.load(path)?, Some(bytes) if bytes.starts_with(b"<svg")),
-                "{path}"
-            );
-            assert!(listing.iter().any(|name| name.as_ref() == path), "{path}");
+            assert!(GLYPHS.contains(&icon.glyph()), "{icon:?}");
+            for path in icon.paths() {
+                assert!(
+                    matches!(Assets.load(&path)?, Some(bytes) if bytes.starts_with(b"<svg")),
+                    "{path}"
+                );
+                assert!(listing.contains(&path), "{path}");
+            }
         }
         assert_eq!(Assets.list("icons")?, listing);
         Ok(())
@@ -161,14 +264,27 @@ mod tests {
 
     #[test]
     fn logo_loads_and_unknown_paths_are_empty() -> gpui::Result<()> {
-        assert!(matches!(
-            Assets.load("kinema/tmdb-logo.svg")?,
-            Some(bytes) if bytes.starts_with(b"<svg")
-        ));
+        for path in [
+            "kinema/tmdb-logo.svg",
+            SPINNER_ARC,
+            SPINNER_TRACK,
+            LOGO_MARK,
+            LOGO_CINEMETA,
+            LOGO_TMDB,
+            LOGO_REAL_DEBRID,
+            LOGO_ALLDEBRID,
+            LOGO_OPENSUBTITLES,
+        ] {
+            assert!(
+                matches!(Assets.load(path)?, Some(bytes) if bytes.windows(4).any(|w| w == b"<svg")),
+                "{path}"
+            );
+        }
         for path in [
             "kinema/missing.svg",
             "icons/missing.svg",
-            "fonts/Inter-Regular.ttf",
+            "fonts/MonaSans-Regular.ttf",
+            "icons/search.svg",
             "",
         ] {
             assert!(Assets.load(path)?.is_none(), "{path}");

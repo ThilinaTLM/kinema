@@ -4,16 +4,16 @@ use super::layout;
 use super::*;
 use crate::ui::blocks::{MediaHero, MetaItem, uses_over_art};
 use crate::ui::primitives::button::{Button, ButtonSize, ButtonVariant};
-use crate::ui::theme::typography::{TextSize, TypeExt, Weight};
+use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 
 /// Wraps a page section in the shared frame: the same side gutters and
 /// maximum width as the hero content, centred only beyond that width.
-pub(super) fn body_shell(child: impl IntoElement) -> Div {
+pub(super) fn body_shell(child: impl IntoElement, gutter: Pixels) -> Div {
     div().w_full().flex().justify_center().child(
         div()
             .w_full()
             .max_w(geometry::PAGE_MAX_WIDTH)
-            .px(GUTTER)
+            .px(gutter)
             .child(child),
     )
 }
@@ -33,7 +33,7 @@ impl Detail {
             .size_full()
             .relative()
             .overflow_hidden()
-            .bg(p.muted)
+            .bg(p.surface_3)
             .child(
                 div()
                     .size_full()
@@ -43,10 +43,10 @@ impl Detail {
                     .justify_center()
                     .px(s::S12)
                     .gap(s::S8)
-                    .text_color(p.foreground)
+                    .text_color(p.ink_1)
                     .child(
                         div()
-                            .text(TextSize::Lg)
+                            .text(TextRole::Title)
                             .weight(Weight::Semibold)
                             .text_center()
                             .child(title.name().to_owned()),
@@ -54,8 +54,8 @@ impl Detail {
                     .when_some(title.year(), |el, year| {
                         el.child(
                             div()
-                                .text(TextSize::Sm)
-                                .text_color(p.subtle_foreground)
+                                .text(TextRole::BodySm)
+                                .text_color(p.ink_3)
                                 .child(year.to_string()),
                         )
                     }),
@@ -76,14 +76,22 @@ impl Detail {
         )
     }
 
-    /// Hero meta line: plain text pieces separated by dots, with the
-    /// certification (and the SERIES marker) as small chips.
+    /// Hero meta line: plain text pieces separated by small dots, with the
+    /// certification as a chip. The SERIES marker moves to the overline.
     fn meta_items(parts: Vec<layout::MetaPart>, muted: Hsla) -> Vec<MetaItem> {
         let mut items = Vec::new();
-        for (i, part) in parts.into_iter().enumerate() {
+        let parts = parts
+            .into_iter()
+            .filter(|part| !matches!(part, layout::MetaPart::Kind(_)));
+        for (i, part) in parts.enumerate() {
             if i > 0 {
                 items.push(MetaItem::Element(
-                    div().text_color(muted).child("·").into_any_element(),
+                    div()
+                        .flex_none()
+                        .size(geometry::META_DOT)
+                        .rounded(theme::radius::PILL)
+                        .bg(muted)
+                        .into_any_element(),
                 ));
             }
             items.push(match part {
@@ -92,45 +100,69 @@ impl Detail {
                 }
                 layout::MetaPart::Chip(text) => MetaItem::Badge(Badge::new(text)),
                 layout::MetaPart::Kind(text) => {
-                    MetaItem::Badge(Badge::new(text).uppercase(true).tone(BadgeTone::Primary))
+                    MetaItem::Badge(Badge::new(text).tone(BadgeTone::Primary))
                 }
             });
         }
         items
     }
 
+    /// What the primary button does, as a label request: Resume when the
+    /// embedded player can pick up a saved position.
+    fn primary_label(&self, action: &PrimaryAction, cx: &mut Context<Self>) -> labels::Primary {
+        match action {
+            PrimaryAction::Episodes => labels::Primary::Episodes,
+            PrimaryAction::Continue(season, episode) => {
+                match self.resume_offered(Some((*season, *episode)), cx) {
+                    Some(point) => labels::Primary::Resume {
+                        episode: Some((*season, *episode)),
+                        at: point.timestamp(),
+                    },
+                    None => labels::Primary::Continue(*season, *episode),
+                }
+            }
+            PrimaryAction::Streams => match self.resume_offered(None, cx) {
+                Some(point) => labels::Primary::Resume {
+                    episode: None,
+                    at: point.timestamp(),
+                },
+                None => labels::Primary::Play,
+            },
+            PrimaryAction::Blocked(_) => labels::Primary::Play,
+        }
+    }
+
+    /// The accent overline above the title: the kind, and where a saved
+    /// position stops when the primary resumes it.
+    fn overline(&self, cx: &mut Context<Self>) -> SharedString {
+        let action = self.primary_action(cx);
+        let stopped_at = match self.primary_label(&action, cx) {
+            labels::Primary::Resume { at, .. } => Some(at),
+            _ => None,
+        };
+        labels::overline(self.is_series(), stopped_at.as_deref()).into()
+    }
+
     fn primary_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let action = self.primary_action(cx);
-        let (label, icon): (SharedString, _) = match &action {
-            PrimaryAction::Episodes => ("Episodes".into(), IconName::Tv),
-            PrimaryAction::Continue(season, episode) => (
-                match self.resume_offered(Some((*season, *episode)), cx) {
-                    Some(point) => progress::resume_label(Some((*season, *episode)), point),
-                    None => format!("Continue · S{season} E{episode}"),
-                }
-                .into(),
-                IconName::Play,
-            ),
-            PrimaryAction::Streams => (
-                match self.resume_offered(None, cx) {
-                    Some(point) => progress::resume_label(None, point),
-                    None => "Play".into(),
-                }
-                .into(),
-                IconName::Play,
-            ),
-            PrimaryAction::Blocked(_) => ("Play".into(), IconName::Play),
+        let icon = match &action {
+            PrimaryAction::Episodes => IconName::Tv,
+            _ => IconName::Play,
         };
+        let text = labels::primary(&self.primary_label(&action, cx));
         let blocked = match &action {
             PrimaryAction::Blocked(reason) => Some(*reason),
             _ => None,
         };
-        let mut button = Button::new("detail-primary", label)
+        let mut button = Button::new("detail-primary", text.label.clone())
             .variant(ButtonVariant::Primary)
-            .size(ButtonSize::Md)
+            .size(ButtonSize::Lg)
             .icon(icon)
             .focus_handle(self.primary_focus.clone())
             .on_click(cx.listener(|this, _, _, cx| this.run_primary(cx)));
+        if text.name != text.label {
+            button = button.name(text.name.clone()).tooltip(text.name);
+        }
         // The reason becomes the tooltip of the disabled button.
         if let Some(reason) = blocked {
             button = button.disabled_because(reason);
@@ -145,9 +177,10 @@ impl Detail {
         &self,
         title: &BrowseTitle,
         status: &MetaStatus,
-        viewport: Pixels,
+        viewport: Size<Pixels>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let viewport = viewport.width;
         let p = self.tinted_palette(cx);
         let (poster_url, backdrop) = self.hero_art(title, cx);
         let over_art = uses_over_art(backdrop.is_some(), theme::theme(cx).mode);
@@ -158,14 +191,14 @@ impl Detail {
         let mut banner = MediaHero::new("detail-hero", title.name().to_owned())
             .backdrop(backdrop)
             .poster(poster)
-            .fade_into(p.background)
-            .min_height(Pixels::ZERO)
-            .top_inset(size::TOOLBAR_HEIGHT)
-            .frame(GUTTER, geometry::PAGE_MAX_WIDTH)
+            .fade_into(p.canvas)
+            .title_role(layout::hero_title_role(title.name(), viewport))
+            .eyebrow(self.overline(cx))
+            .frame(gutter(cx), geometry::PAGE_MAX_WIDTH)
             .sizing(hero_layout.poster, hero_layout.overview_max)
             .overview_loading(status.busy && !status.loaded)
             .primary(self.primary_button(cx));
-        for item in Self::meta_items(view.meta.clone(), p.subtle_foreground) {
+        for item in Self::meta_items(view.meta.clone(), p.ink_4) {
             banner = banner.meta_item(item);
         }
         if let Some(tagline) = view.tagline.clone() {
@@ -181,49 +214,78 @@ impl Detail {
             title: title.name().to_owned().into(),
             over_art,
         });
-        // Action row: primary, Watch, Library | Refresh, IMDb. All share one
+        // Action row: primary, Watch, Library, Refresh, IMDb, then the
+        // watched progress as a caption. The buttons share one
         // Button face; Watch and Library collapse to icons when narrow.
         let compact = layout::compact_actions(viewport);
         // Continue and Resume play without the stream list; this is the way back to it.
         if let PrimaryAction::Continue(season, episode) = self.primary_action(cx) {
             banner = banner.secondary(
-                Button::new("detail-choose-stream", "Choose stream")
-                    .size(ButtonSize::Md)
-                    .icon(IconName::Search)
+                Button::new("detail-choose-stream", labels::CHOOSE_STREAM)
+                    .size(ButtonSize::Lg)
+                    .icon(IconName::Menu)
+                    .over_art(over_art)
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.choose_stream(season, episode, cx)),
                     ),
             );
         }
-        banner = banner.secondary(if self.is_series() {
-            self.series_watched_toggle(cx).compact(compact)
+        // Watched: the state word or the action; progress is a quiet
+        // caption at the end of the row, never part of the label.
+        let (watched, caption) = if self.is_series() {
+            (
+                self.series_watched_toggle(cx),
+                self.series_tally(cx)
+                    .filter(|_| self.title_id(cx).is_some())
+                    .and_then(labels::watched_caption),
+            )
         } else {
-            self.movie_hero_toggle(cx).compact(compact)
-        });
-        banner = banner.secondary(self.membership_toggle(cx).compact(compact));
+            (self.movie_hero_toggle(cx), None)
+        };
         banner = banner.secondary(
-            div()
-                .flex_none()
-                .w(size::HAIRLINE)
-                .h(s::S20)
-                .mx(s::S4)
-                .bg(p.border),
+            watched
+                .compact(compact)
+                .size(ButtonSize::Lg)
+                .over_art(over_art),
+        );
+        // Library: "Add to Library" / "In Library"; a bookmark glyph when narrow.
+        banner = banner.secondary(
+            self.membership_toggle(cx)
+                .compact(compact)
+                .size(ButtonSize::Lg)
+                .over_art(over_art),
         );
         banner = banner.secondary(
             Button::new("detail-refresh", "Refresh")
-                .size(ButtonSize::Md)
+                .size(ButtonSize::Lg)
                 .square(true)
                 .icon(IconName::Refresh)
+                .over_art(over_art)
+                .busy(self.refresh_busy(cx))
                 .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
         );
         if let Some(id) = title.imdb() {
             let url = format!("https://www.imdb.com/title/{}/", id.as_str());
             banner = banner.secondary(
                 Button::new("detail-imdb", "Open on IMDb")
-                    .size(ButtonSize::Md)
+                    .size(ButtonSize::Lg)
                     .square(true)
                     .icon(IconName::ExternalLink)
+                    .over_art(over_art)
                     .on_click(move |_, _, cx| cx.open_url(&url)),
+            );
+        }
+
+        // Progress is text, not a control: it ends the row.
+        if let Some(caption) = caption.filter(|_| !compact) {
+            banner = banner.secondary(
+                div()
+                    .debug_selector(|| "detail-watched-caption".into())
+                    .pl(s::S4)
+                    .text(TextRole::Label)
+                    .tabular()
+                    .text_color(p.ink_3)
+                    .child(caption),
             );
         }
 
@@ -254,11 +316,13 @@ impl Detail {
         let title = self.display_title(cx);
         let status = self.meta_status(cx);
         let p = self.tinted_palette(cx);
-        let viewport = window.viewport_size().width;
-        let width = content_width(viewport);
+        let viewport_size = crate::ui::blocks::window_frame::content_size(window, cx);
+        let viewport = viewport_size.width;
+        let gutter = gutter(cx);
+        let width = content_width(viewport, gutter);
         #[cfg(all(test, feature = "ui-probe-test"))]
         let _hero_watch = super::work::stopwatch(super::work::Timed::Hero);
-        let hero = self.hero(&title, &status, viewport, cx);
+        let hero = self.hero(&title, &status, viewport_size, cx);
         #[cfg(all(test, feature = "ui-probe-test"))]
         drop(_hero_watch);
         let facts = self.facts_section(&title, &status, width, cx);
@@ -271,14 +335,22 @@ impl Detail {
             #[cfg(all(test, feature = "ui-probe-test"))]
             let _watch = super::work::stopwatch(super::work::Timed::EpisodesSection);
             let episodes = self.episodes_section(width, cx);
-            scroll = scroll.child(body_shell(episodes)).child(body_shell(facts));
+            scroll = scroll
+                .child(body_shell(episodes, gutter))
+                .child(body_shell(facts, gutter));
         } else {
-            scroll = scroll.child(body_shell(facts));
+            scroll = scroll.child(body_shell(facts, gutter));
         }
-        div()
+        // Below the header: only the frame's bottom corners are rounded.
+        let corners = crate::ui::blocks::window_frame::page_corners(window, cx);
+        crate::ui::blocks::window_frame::rounded_to_frame(div(), corners)
             .size_full()
-            .bg(p.background)
-            .child(scroll.child(body_shell(similar)).child(body_shell(footer)))
+            .bg(p.canvas)
+            .child(
+                scroll
+                    .child(body_shell(similar, gutter))
+                    .child(body_shell(footer, gutter)),
+            )
             .into_any_element()
     }
 }

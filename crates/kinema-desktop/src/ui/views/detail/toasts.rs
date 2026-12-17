@@ -66,7 +66,7 @@ impl Detail {
                     let write = write.clone();
                     let _ = again.update(cx, |this, cx| this.perform(write, cx));
                 })
-                .on_close(move |cx| {
+                .on_closed(move |cx| {
                     let _ = close.update(cx, |this, cx| {
                         if this.write_error.as_ref().is_some_and(|(_, e)| *e == seen) {
                             this.write_error = None;
@@ -95,7 +95,7 @@ impl Detail {
                         this.request_season(request.season, request.watched, cx)
                     });
                 })
-                .on_close(move |cx| {
+                .on_closed(move |cx| {
                     let _ = close.update(cx, |this, cx| {
                         if this
                             .season_confirm

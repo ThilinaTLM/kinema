@@ -1,92 +1,52 @@
-//! Floating header: scroll scrim and scope/kind/filter/global controls.
+//! Title-bar header slots: scope/kind/filter/global controls.
 use super::*;
-
-/// Top fade behind the floating header. Offset is read at paint time so it
-/// tracks scrolling without re-rendering the window; it is invisible at scroll top.
-pub(super) fn scroll_scrim(
-    scrolled: Rc<dyn Fn(&App) -> Pixels>,
-    canvas_color: Hsla,
-) -> impl IntoElement {
-    let height = size::TOOLBAR_HEIGHT + s::S24;
-    canvas(
-        |_, _, _| (),
-        move |bounds, _, window, cx| {
-            let strength = (scrolled(cx) / SCRIM_RAMP).clamp(0., 1.);
-            if strength <= 0. {
-                return;
-            }
-            // Stepped eased ramp: two-stop GPUI gradients leave visible seams
-            // where alpha reaches zero, thin solid strips do not.
-            let step = height / SCRIM_STEPS as f32;
-            for i in 0..SCRIM_STEPS {
-                let t = (i as f32 + 0.5) / SCRIM_STEPS as f32;
-                let hold = theme::layout::browse::SCRIM_HOLD;
-                let falloff = if t <= hold {
-                    1.
-                } else {
-                    let u = (t - hold) / (1. - hold);
-                    1. - u * u * (3. - 2. * u)
-                };
-                let color = canvas_color.alpha(opacity::HEADER_SCRIM * strength * falloff);
-                let strip = Bounds::new(
-                    point(bounds.origin.x, bounds.origin.y + step * i as f32),
-                    size(bounds.size.width, step + size::SUBPIXEL),
-                );
-                window.paint_quad(fill(strip, color));
-            }
-        },
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .right_0()
-    .h(height)
-}
-pub(super) const SCRIM_STEPS: usize = 36;
 
 /// Header controls. Every view composes the same primitives (see
 /// `ui::blocks::toolbar`), so only the slot contents differ between routes.
 impl MainWindow {
-    /// Discover/Library switch: the chip shows the current scope and each
-    /// click (or Enter/Space) flips to the other one; no popover.
-    pub(super) fn scope_control(
+    /// Discover/Library as text tabs with the lamp underline; the
+    /// selected tab is the current scope.
+    pub(super) fn scope_control(&self, scope: Scope, cx: &mut Context<Self>) -> AnyElement {
+        let weak = cx.entity().downgrade();
+        div()
+            .flex_none()
+            .debug_selector(|| "scope-toggle".into())
+            .child(
+                Tabs::new(
+                    "scope",
+                    [Scope::Discover, Scope::Library]
+                        .map(|scope| (scope, SharedString::from(scope_face(scope).1))),
+                    scope,
+                )
+                .label("Scope")
+                .on_change(move |next: &Scope, window, cx| {
+                    let next = *next;
+                    let _ = weak.update(cx, |this, cx| this.switch_scope(next, window, cx));
+                }),
+            )
+            .into_any_element()
+    }
+
+    /// Movies/Series (Discover) or All/Movies/Series (Library), always
+    /// visible; glyphs only in a compact header.
+    pub(super) fn kind_control(
         &self,
         scope: Scope,
         compact: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (icon, label) = scope_face(scope);
-        let next = other_scope(scope);
-        let hint: SharedString = format!("Switch to {}", scope_face(next).1).into();
-        let p = *theme::palette(cx);
-        div()
-            .id("scope-toggle")
-            .debug_selector(|| "scope-toggle".into())
-            .flex_none()
-            .rounded(theme::radius::LG)
-            .role(Role::Button)
-            .aria_label(SharedString::from(format!("{label}. {hint}")))
-            .focusable()
-            .tab_stop(true)
-            .focus_visible(move |s| s.border(size::FOCUS_RING).border_color(p.ring))
-            .tooltip(crate::ui::primitives::tooltip::tooltip(hint))
-            .on_click(cx.listener(move |this, _, window, cx| this.switch_scope(next, window, cx)))
-            .child(
-                ToolbarChip::new(icon, label)
-                    .chevron(false)
-                    .compact(compact),
-            )
-            .into_any_element()
-    }
-
-    /// Movies/Series (Discover) or All/Movies/Series (Library), always visible.
-    pub(super) fn kind_control(&self, scope: Scope, cx: &mut Context<Self>) -> AnyElement {
         let weak = cx.entity().downgrade();
         if scope == Scope::Library {
             let kind = self.browse.read(cx).library_filters().kind;
             return Segmented::new("library-kind", LibraryFilters::kind_options(), kind)
-                .icons([IconName::Layers, IconName::Film, IconName::Tv])
-                .toolbar()
+                .icons(if compact {
+                    vec![IconName::Layers, IconName::Film, IconName::Tv]
+                } else {
+                    Vec::new()
+                })
+                .icon_only(compact)
+                .label("Kind")
+                .size(crate::ui::theme::ControlSize::Md)
                 .on_change(move |kind: &LibraryKind, _, cx| {
                     let kind = *kind;
                     let _ =
@@ -102,8 +62,14 @@ impl MainWindow {
             ],
             self.coordinator.read(cx).kind,
         )
-        .icons([IconName::Film, IconName::Tv])
-        .toolbar()
+        .icons(if compact {
+            vec![IconName::Film, IconName::Tv]
+        } else {
+            Vec::new()
+        })
+        .icon_only(compact)
+        .label("Kind")
+        .size(crate::ui::theme::ControlSize::Md)
         .on_change(move |kind, _, cx| {
             let kind = *kind;
             let _ = weak.update(cx, |this, cx| {
@@ -202,13 +168,16 @@ impl MainWindow {
         }
     }
 
-    /// Open local file and Refresh, the Transfers status, then Settings and the
-    /// app menu: same capsule, same place, every view.
+    /// Transfers, notifications, Settings and the app menu: quiet ghost
+    /// icons, same place in every view. Open local file and Refresh live in
+    /// the app menu (and on Ctrl+O / F5).
     pub(super) fn global_group(&self, window: &Window, cx: &mut Context<Self>) -> ToolbarGroup {
+        let m = theme::metrics(cx);
         let coordinator = self.coordinator.read(cx);
         let summary = coordinator.transfer_summary();
         let speed = coordinator.transfer_bytes_per_second();
-        let compact = window.viewport_size().width < theme::layout::breakpoints::WIDE;
+        let compact = crate::ui::blocks::window_frame::content_size(window, cx).width
+            < theme::layout::thresholds::HEADER_COMPACT_BELOW;
         let transfer_trigger = div().child(TransferStatus::new(summary, speed, compact));
         let transfer_trigger = if self.launch_pulse > 0 {
             transfer_trigger.animate_with(
@@ -225,15 +194,6 @@ impl MainWindow {
         ToolbarGroup::new()
             .debug_selector("toolbar-global")
             .child(
-                Button::icon_button("open-local", IconName::Folder, "Open local file")
-                    .on_click(cx.listener(|this, _, window, cx| this.open_local(window, cx))),
-            )
-            .child(
-                Button::icon_button("refresh", IconName::Refresh, "Refresh")
-                    .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
-            )
-            .divider()
-            .child(
                 Popover::new("transfers")
                     .align(PopoverAlign::End)
                     .label("Transfers")
@@ -241,10 +201,9 @@ impl MainWindow {
                         let handle = self.transfers_popover.clone();
                         move |popover| *handle.borrow_mut() = Some(popover)
                     })
-                    .trigger(icon_cell(transfer_trigger))
+                    .trigger(icon_cell(transfer_trigger, &m))
                     .content(self.transfers.clone()),
             )
-            .divider()
             .child({
                 let unread = self.toasts.read(cx).unread_count();
                 let host = self.toasts.clone();
@@ -263,19 +222,26 @@ impl MainWindow {
                 }),
             )
             .child(
-                Button::icon_button("overflow", IconName::MoreHorizontal, "More").on_click(
-                    cx.listener(|this, event: &ClickEvent, window, cx| {
-                        this.overflow(!event.is_keyboard(), window, cx)
+                // The app menu hangs off its button, end-aligned, like the
+                // Transfers and notification panels beside it.
+                div()
+                    .relative()
+                    .child(
+                        Button::icon_button("overflow", IconName::MoreHorizontal, "More").on_click(
+                            cx.listener(|this, event: &ClickEvent, window, cx| {
+                                this.overflow(!event.is_keyboard(), window, cx)
+                            }),
+                        ),
+                    )
+                    .when_some(self.menu.clone(), |el, menu| {
+                        el.child(
+                            Anchored::parent("overflow-menu")
+                                .placement(Placement::BOTTOM_END)
+                                .presentation(menu.read(cx).presentation())
+                                .child(menu),
+                        )
                     }),
-                ),
             )
-    }
-}
-
-pub(super) fn other_scope(scope: Scope) -> Scope {
-    match scope {
-        Scope::Discover => Scope::Library,
-        Scope::Library => Scope::Discover,
     }
 }
 

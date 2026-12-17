@@ -113,8 +113,8 @@ impl Render for ProbeProxy {
         let p = Palette::cinema();
         div()
             .size_full()
-            .bg(p.surface)
-            .text_color(p.foreground)
+            .bg(p.surface_1)
+            .text_color(p.ink_1)
             .child("Offline auxiliary surface — no settings or services")
     }
 }
@@ -253,6 +253,10 @@ pub enum SubtitleScene {
     DockBusy,
     /// `player-dock-failure`: both enabled, with the failure notice in the dock.
     DockFailure,
+    /// `player-dock-live`: controls enabled, mid-episode, scrub preview shown.
+    DockLive,
+    /// `player-buffering`: the live dock during a cache stall, spinner shown.
+    Buffering,
     /// `player-up-next`: the end-of-file card three seconds into its countdown.
     UpNext,
     /// `player-up-next-early`: the card ahead of the end, halfway through the last 30 s.
@@ -329,6 +333,10 @@ fn run_probe_inner(
             titlebar: Some(TitlebarOptions { title: Some(if gpu_playback { "Kinema / EMBEDDED GPU SMOKE" } else { "Kinema Design Lab / Player — FIXTURE ONLY" }.into()), ..Default::default() }),
             ..Default::default()
         };
+        if let Some(frame) = crate::ui::blocks::window_frame::FrameOverride::from_env() {
+            cx.set_global(frame);
+        }
+        let options = crate::ui::blocks::window_frame::client_decorated(options);
         let handle = cx.open_window(options, |window, cx| cx.new(|cx| {
             let mut view = PlayerWindow::new_mode(if gpu_playback { playback_title("Offline fixture", None) } else { playback_title("The Outsider", Some((1, 4, Some("Que Viene el Coco")))) }, media.map(|path| path.to_string_lossy().into_owned()), mode, window, cx);
             if gpu_playback { cx.defer_in(window, |_, _, _| install_probe_gpu_guard()); }
@@ -371,6 +379,20 @@ fn run_probe_inner(
                     match scene {
                         SubtitleScene::DockNeighbours => view.neighbours = Neighbours { previous: NeighbourState::Disabled, next: NeighbourState::Enabled },
                         SubtitleScene::DockBusy => view.neighbours = Neighbours { previous: NeighbourState::Enabled, next: NeighbourState::Busy },
+                        SubtitleScene::DockLive | SubtitleScene::Buffering => {
+                            if scene == SubtitleScene::Buffering {
+                                view.state.paused_for_cache = true;
+                                view.buffering_since = Instant::now().checked_sub(timing::BUFFERING_SPINNER_DELAY);
+                            }
+                            view.neighbours = Neighbours { previous: NeighbourState::Enabled, next: NeighbourState::Enabled };
+                            view.fixture_controls = true;
+                            view.state.paused = false;
+                            view.state.position_observed = true;
+                            view.state.file_loaded = true;
+                            view.state.media_stopped = false;
+                            view.state.seekable = Some(true);
+                            view.hover_ratio = Some(0.3);
+                        }
                         SubtitleScene::DockFailure => {
                             view.neighbours = Neighbours { previous: NeighbourState::Enabled, next: NeighbourState::Enabled };
                             view.neighbour_notice = Some((Some(NeighbourDirection::Next), Instant::now()));

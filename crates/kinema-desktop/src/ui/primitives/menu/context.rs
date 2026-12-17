@@ -1,9 +1,11 @@
 //! Context-menu trigger wrapper and the per-window open-menu registry.
 //!
 //! Accessibility: the wrapped element opens the menu with the context-menu
-//! key / `OpenContextMenu` as well as the secondary click; Esc dismisses and
+//! key / `OpenContextMenu` (Shift+F10) as well as the secondary click and a
+//! touch long press; Esc dismisses and
 //! returns focus to the trigger (see `Menu`).
 use super::*;
+use crate::ui::primitives::overlay::Anchored;
 use std::collections::HashMap;
 
 actions!(kinema_context_menu, [OpenContextMenu]);
@@ -12,6 +14,9 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("shift-f10", OpenContextMenu, Some("KinemaContextMenu")),
         KeyBinding::new("menu", OpenContextMenu, Some("KinemaContextMenu")),
+        // An open menu handles Escape itself; window-level Escape (Back)
+        // would otherwise win, as GPUI dispatches bindings first.
+        KeyBinding::new("escape", NoAction, Some("KinemaMenu")),
     ]);
 }
 #[derive(Default)]
@@ -122,6 +127,7 @@ impl<E: InteractiveElement + IntoElement + 'static> RenderOnce for ContextMenu<E
         });
         let key_bounds = bounds.clone();
         let key_open = open.clone();
+        let touch_open = open.clone();
         let mut root = div()
             .id(self.id)
             .relative()
@@ -137,6 +143,13 @@ impl<E: InteractiveElement + IntoElement + 'static> RenderOnce for ContextMenu<E
                 cx.stop_propagation();
             })
             .child(self.element)
+            .child(crate::ui::primitives::pressable::long_press_listener(
+                Rc::new(
+                    move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                        touch_open(event.position(), true, window, cx)
+                    },
+                ),
+            ))
             .child(
                 canvas(
                     move |b, _, cx| {
@@ -151,13 +164,10 @@ impl<E: InteractiveElement + IntoElement + 'static> RenderOnce for ContextMenu<E
         let state = state.read(cx);
         if let Some(menu) = &state.menu {
             root = root.child(
-                deferred(
-                    anchored()
-                        .position(state.position)
-                        .snap_to_window_with_margin(space::S8)
-                        .child(menu.clone()),
-                )
-                .priority(10),
+                Anchored::point("context-menu-overlay", state.position)
+                    .offset(Pixels::ZERO)
+                    .presentation(menu.read(cx).presentation())
+                    .child(menu.clone()),
             );
         }
         root

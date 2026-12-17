@@ -1,6 +1,4 @@
-//! Plain action menu entry used by context menus and overflow menus.
-use std::rc::Rc;
-
+//! Plain action menu entries used by context menus and overflow menus.
 use gpui::{App, Window};
 
 use super::MenuItem;
@@ -10,14 +8,7 @@ pub fn menu_item(
     label: &'static str,
     handler: impl Fn(&mut Window, &mut App) + 'static,
 ) -> MenuItem {
-    MenuItem::Action {
-        label: label.into(),
-        shortcut: None,
-        icon: None,
-        disabled_reason: None,
-        checked: false,
-        handler: Rc::new(handler),
-    }
+    MenuItem::action(label, handler)
 }
 
 /// Action entry with a leading icon.
@@ -26,12 +17,5 @@ pub fn menu_item_icon(
     icon: IconName,
     handler: impl Fn(&mut Window, &mut App) + 'static,
 ) -> MenuItem {
-    MenuItem::Action {
-        label: label.into(),
-        shortcut: None,
-        icon: Some(icon),
-        disabled_reason: None,
-        checked: false,
-        handler: Rc::new(handler),
-    }
+    MenuItem::action(label, handler).icon(icon)
 }

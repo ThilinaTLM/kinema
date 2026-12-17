@@ -88,14 +88,15 @@ use crate::{
     ui::primitives::button::{Button, ButtonVariant},
     ui::primitives::icon::{Icon, IconName},
     ui::primitives::menu::{Menu, MenuItem},
-    ui::theme::typography::{self, TextSize, TypeExt, Weight},
-    ui::theme::{Palette, radius, size, space as s},
+    ui::theme::typography::{self, TextRole, TypeExt, Weight},
+    ui::theme::{Palette, metrics, radius, size, space as s},
 };
 use controls::{
-    PointerHide, PointerScene, Scrub, VOLUME_STEP, chapter_index, chapter_label, chapter_ticks,
-    displayed_position, displayed_volume, format_clock, format_remaining, pointer_hidden,
-    ratio_in_span, scrub_settled, speed_label, step_volume, subtitle_position, track_labels,
-    volume_at, volume_fraction, volume_rail_height, volume_settled,
+    PointerHide, PointerScene, Scrub, VOLUME_STEP, buffering_spinner_shown, chapter_index,
+    chapter_label, chapter_ticks, displayed_position, displayed_volume, format_clock,
+    format_remaining, pointer_hidden, ratio_in_span, scrub_settled, speed_label, step_volume,
+    subtitle_position, track_labels, volume_at, volume_fraction, volume_rail_height,
+    volume_settled,
 };
 
 #[cfg(feature = "gpu-surface")]
@@ -220,6 +221,10 @@ pub struct PlayerWindow {
     /// Lab only: hold the subtitle notice and drop hint for capture.
     #[cfg(feature = "ui-probe")]
     fixture_subtitles: bool,
+    /// Lab only: draw the controls as if a backend were attached, so the
+    /// enabled dock can be captured. Commands still report "unavailable".
+    #[cfg(feature = "ui-probe")]
+    fixture_controls: bool,
     #[cfg(feature = "gpu-surface")]
     gpu_frame: Option<Arc<VideoSurfaceFrame>>,
     last_activity: Instant,
@@ -254,6 +259,11 @@ pub struct PlayerWindow {
     /// Files dragged over the window: Some(true) when any looks like a subtitle.
     drop_hover: Option<bool>,
     subtitle_chooser: Option<Task<()>>,
+    /// When the current cache stall began; the spinner shows only after
+    /// [`timing::BUFFERING_SPINNER_DELAY`], so short stalls stay quiet.
+    buffering_since: Option<Instant>,
+    /// Redraws once the spinner delay has passed; dropped when the stall ends.
+    buffering_reveal: Option<Task<()>>,
     subtitle_admission: Task<()>,
     subtitle_pending: Option<SubtitlePending>,
     subtitle_notice: Option<(SubtitleNotice, Instant)>,

@@ -17,8 +17,8 @@ use crate::{
     ui::primitives::alert::{Alert, AlertTone},
     ui::primitives::button::{Button, ButtonSize, ButtonVariant},
     ui::primitives::progress::Progress,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{self, size, space as s},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
+    ui::theme::{self, ControlSize, space as s},
 };
 use gpui::{prelude::*, *};
 use kinema_core::sources::{
@@ -107,15 +107,15 @@ impl PlaySession {
     fn step(&self, label: String, state: StepState, cx: &App) -> Div {
         let p = *theme::palette(cx);
         let (icon, ink, text) = match state {
-            StepState::Done => (IconName::CircleCheck, p.success, p.muted_foreground),
-            StepState::Now => (IconName::CircleDot, p.primary_text, p.foreground),
-            StepState::Later => (IconName::Circle, p.subtle_foreground, p.subtle_foreground),
+            StepState::Done => (IconName::CircleCheck, p.ok, p.ink_2),
+            StepState::Now => (IconName::CircleDot, p.accent_text, p.ink_1),
+            StepState::Later => (IconName::Circle, p.ink_3, p.ink_3),
         };
         div()
             .flex()
             .items_center()
             .gap(s::S8)
-            .text(TextSize::Sm)
+            .text(TextRole::BodySm)
             .weight(if state == StepState::Now {
                 Weight::Medium
             } else {
@@ -136,7 +136,7 @@ enum StepState {
 
 /// A row of session actions: equal full-width slots in a narrow host, or
 /// natural-width buttons aligned to the end in the inline layout.
-fn action_row(inline: bool, buttons: Vec<Button>) -> Div {
+fn action_row(inline: bool, slot: Pixels, buttons: Vec<Button>) -> Div {
     let row = div().w_full().flex().gap(s::S8);
     if inline {
         row.justify_end().children(buttons)
@@ -144,7 +144,7 @@ fn action_row(inline: bool, buttons: Vec<Button>) -> Div {
         row.children(
             buttons
                 .into_iter()
-                .map(|b| div().flex_1().child(button_slot(size::CONTROL, b))),
+                .map(|b| div().flex_1().child(button_slot(slot, b))),
         )
     }
 }
@@ -164,6 +164,7 @@ pub(crate) fn button_slot(height: Pixels, button: impl IntoElement) -> Div {
 impl Render for PlaySession {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let player = player_label(self.coordinator.read(cx).settings.as_ref());
+        let slot = theme::metrics(cx).control(ControlSize::Md);
         let mut body = div()
             .id("play-session")
             .w_full()
@@ -217,7 +218,7 @@ impl Render for PlaySession {
                 } else {
                     body.child(steps)
                         .child(Progress::indeterminate("prepare-progress"))
-                        .child(button_slot(size::CONTROL, cancel))
+                        .child(button_slot(slot, cancel))
                 };
             }
             PlayPhase::Failed(message) => {
@@ -242,6 +243,7 @@ impl Render for PlaySession {
                 }
                 body = body.child(notice).child(action_row(
                     self.inline,
+                    slot,
                     vec![
                         Button::new("play-retry", "Try again")
                             .size(ButtonSize::Md)
@@ -264,6 +266,7 @@ impl Render for PlaySession {
                     )
                     .child(action_row(
                         self.inline,
+                        slot,
                         vec![
                             Button::new("play-settings", "Open Settings")
                                 .size(ButtonSize::Md)

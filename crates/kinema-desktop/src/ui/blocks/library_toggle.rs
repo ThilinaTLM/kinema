@@ -54,7 +54,7 @@ pub fn face(status: ToggleStatus, subject: &str) -> LibraryFace {
         ToggleStatus::Known { on, pending } => LibraryFace {
             label: if on { "In Library" } else { "Add to Library" },
             icon: if on {
-                IconName::BookmarkFilled
+                IconName::Bookmark
             } else {
                 IconName::Plus
             },
@@ -86,6 +86,8 @@ pub struct LibraryToggle {
     status: ToggleStatus,
     subject: SharedString,
     compact: bool,
+    size: ButtonSize,
+    over_art: bool,
     on_change: Option<Change>,
     on_retry: Option<Retry>,
 }
@@ -102,9 +104,21 @@ impl LibraryToggle {
             status,
             subject: subject.into(),
             compact: false,
+            size: ButtonSize::Md,
+            over_art: false,
             on_change: None,
             on_retry: None,
         }
+    }
+    /// Height of the (non-action) toggle; `Md` by default, `Lg` in heroes.
+    pub fn size(mut self, size: ButtonSize) -> Self {
+        self.size = size;
+        self
+    }
+    /// Glass face over artwork (see `Button::over_art`).
+    pub fn over_art(mut self, over_art: bool) -> Self {
+        self.over_art = over_art;
+        self
     }
     /// Icon-only square for narrow windows.
     pub fn compact(mut self, compact: bool) -> Self {
@@ -126,7 +140,8 @@ impl RenderOnce for LibraryToggle {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let face = face(self.status, &self.subject);
         let mut button = Button::new(self.id, face.label)
-            .size(ButtonSize::Md)
+            .size(self.size)
+            .over_art(self.over_art)
             .square(self.compact)
             .icon(face.icon)
             .selected(face.on)
@@ -181,7 +196,7 @@ mod tests {
         );
         assert_eq!(
             (on.label, on.icon, on.on),
-            ("In Library", IconName::BookmarkFilled, true)
+            ("In Library", IconName::Bookmark, true)
         );
         assert_eq!(on.tooltip, "Remove from Library");
         assert_eq!(on.toggled, Some(true));

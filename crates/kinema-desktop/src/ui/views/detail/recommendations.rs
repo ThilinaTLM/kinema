@@ -1,13 +1,14 @@
 //! Provider-scoped recommendations as a wrapping grid, two rows at a time;
 //! never consult TMDB for Cinemeta.
 use super::*;
-use crate::ui::theme::typography::{TextSize, TypeExt};
+use crate::ui::theme::typography::{TextRole, TypeExt};
 use crate::{
     tmdb::{TmdbPage, TmdbTitle},
     ui::blocks::POSTER_ASPECT,
     ui::blocks::ViewState,
-    ui::motion::interaction::focus_ring,
-    ui::theme::elevation,
+    ui::motion::transition::HOVER,
+    ui::primitives::Pressable,
+    ui::theme::lighting,
 };
 
 /// Rows shown before "Show more", and rows added by each click.
@@ -15,6 +16,18 @@ const INITIAL_ROWS: usize = 2;
 const ROWS_STEP: usize = 2;
 /// TMDB serves no pages beyond this.
 const LAST_PAGE: u32 = 500;
+
+/// The similar-title grid for a section `width` wide.
+fn similar_tiles(width: Pixels) -> ResponsiveGrid {
+    ResponsiveGrid::new(
+        width,
+        GridSpec::new(
+            geometry::SIMILAR_MIN,
+            geometry::SIMILAR_MAX,
+            geometry::SIMILAR_GAP,
+        ),
+    )
+}
 
 /// Similar titles accumulated across catalog pages, plus how many grid rows
 /// are revealed. Pure state: the coordinator holds only one page at a time.
@@ -36,12 +49,6 @@ impl Default for SimilarGrid {
     }
 }
 impl SimilarGrid {
-    /// Forget loaded titles (refresh); the revealed row count is kept.
-    pub(super) fn reset(&mut self) {
-        self.titles.clear();
-        self.loaded_page = 0;
-        self.total_pages = 0;
-    }
     /// Fold in a page: page 1 replaces, the page after the last loaded one
     /// appends (deduplicated); stale or repeated pages are ignored.
     pub(super) fn merge(&mut self, page: &TmdbPage) {
@@ -105,12 +112,7 @@ impl Detail {
             let c = self.coordinator.read(cx);
             (c.similar.busy(), c.similar.error().map(str::to_owned))
         };
-        let fit = fit_grid(
-            width,
-            geometry::SIMILAR_MIN,
-            geometry::SIMILAR_MAX,
-            geometry::SIMILAR_GAP,
-        );
+        let fit = similar_tiles(width).fit();
         let cols = fit.cols;
         self.similar_cols = cols;
         let sel = selection(
@@ -125,19 +127,12 @@ impl Detail {
         }
         let weak = cx.entity().downgrade();
         let mut view = state_view("similar", sel)
-            .skeleton(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_wrap()
-                    .gap(geometry::SIMILAR_GAP)
-                    .children((0..cols * 2).map(|_| {
-                        Skeleton::block()
-                            .w(fit.tile)
-                            .h(fit.tile * POSTER_ASPECT)
-                            .rounded(radius::LG)
-                    })),
-            )
+            .skeleton(similar_tiles(width).children((0..cols * 2).map(|_| {
+                Skeleton::block()
+                    .w(fit.item)
+                    .h(fit.item * POSTER_ASPECT)
+                    .rounded(radius::POSTER)
+            })))
             .message(if series {
                 "Couldn’t load similar series"
             } else {
@@ -159,7 +154,7 @@ impl Detail {
             view = view.hint(error.clone());
         }
         if sel.state == ViewState::Content {
-            view = view.content(self.similar_grid(fit, busy, error, cx));
+            view = view.content(self.similar_grid(width, busy, error, cx));
         }
         div()
             .id("detail-similar")
@@ -184,41 +179,49 @@ impl Detail {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = *theme::palette(cx);
-        let mut tile = div()
-            .id(("similar-title", title.id))
-            .debug_selector(|| format!("similar-title-{}", title.id))
+        let id = title.id;
+        let mut tile = Pressable::new(("similar-title", title.id), Role::Button)
+            .name(title.name.clone())
+            .tooltip(title.name.clone())
+            .transition(HOVER)
+            .hover_shadow(lighting::lift_1(&p), lighting::lift_2(&p))
+            .debug_selector(move || format!("similar-title-{id}"))
             .w(tile_width)
             .h(tile_width * POSTER_ASPECT)
             .flex_none()
             .relative()
             .overflow_hidden()
-            .rounded(radius::LG)
-            .bg(p.muted)
-            .border(size::HAIRLINE)
-            .border_color(p.poster_edge)
-            .shadow(elevation::sm(&p))
-            .focusable()
-            .tab_stop(true)
-            .cursor_pointer()
-            .hover(move |el| el.shadow(elevation::md(&p)).border_color(p.input))
-            .focus_visible(move |el| el.shadow(vec![focus_ring(&p)]))
-            .tooltip(tooltip(title.name.clone()));
+            .rounded(radius::POSTER)
+            .bg(p.surface_2);
         if let Some(image) = self.image(
             title.poster_url(),
             ArtworkKind::Poster,
             &format!("similar:{}", title.id),
             cx,
         ) {
-            tile = tile.child(img(image).size_full().object_fit(ObjectFit::Cover));
+            tile = tile.child(
+                img(image)
+                    .size_full()
+                    .rounded(radius::POSTER)
+                    .object_fit(ObjectFit::Cover),
+            );
         } else {
             tile = tile.child(
                 div()
                     .p(s::S8)
-                    .text(TextSize::Sm)
-                    .text_color(p.muted_foreground)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_2)
                     .child(title.name.clone()),
             );
         }
+        // The inner edge sits over the artwork.
+        let tile = tile.child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(radius::POSTER)
+                .shadow(lighting::inner_edge(p.poster_edge)),
+        );
         let click = title.clone();
         let enter = title.clone();
         tile.on_click(
@@ -235,33 +238,28 @@ impl Detail {
 
     fn similar_grid(
         &self,
-        fit: GridFit,
+        width: Pixels,
         busy: bool,
         error: Option<String>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = *theme::palette(cx);
-        let cols = fit.cols;
-        let tiles: Vec<AnyElement> = self
+        let tiles = similar_tiles(width);
+        let (cols, item) = (tiles.columns(), tiles.item_width());
+        let cards: Vec<AnyElement> = self
             .similar
             .visible(cols)
             .iter()
-            .map(|title| self.similar_tile(title, fit.tile, cx))
+            .map(|title| self.similar_tile(title, item, cx))
             .collect();
-        let mut grid = div().w_full().flex().flex_col().gap(s::S12).child(
-            div()
-                .id("similar-grid")
-                .w_full()
-                .flex()
-                .flex_wrap()
-                .gap(geometry::SIMILAR_GAP)
-                .children(tiles),
-        );
+        let mut grid = Stack::vertical(s::S12)
+            .w_full()
+            .child(tiles.id("similar-grid").children(cards));
         if let Some(error) = error {
             grid = grid.child(
                 div()
-                    .text(TextSize::Sm)
-                    .text_color(p.subtle_foreground)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_3)
                     .child(format!("Couldn’t load more: {error}")),
             );
         }
@@ -339,12 +337,16 @@ mod tests {
     }
 
     #[test]
-    fn reset_keeps_revealed_rows() {
+    fn refreshed_first_page_replaces_loaded_pages_and_keeps_revealed_rows() {
         let mut grid = SimilarGrid::default();
-        grid.merge(&page(1, 1, 0..30));
+        grid.merge(&page(1, 3, 0..20));
+        grid.merge(&page(2, 3, 20..40));
         grid.show_more(6);
-        grid.reset();
-        assert!(grid.is_empty());
+        // Refresh reloads page 1; until then the shown titles stay.
+        grid.merge(&page(1, 2, 100..110));
+        assert_eq!(grid.titles.len(), 10);
+        assert_eq!(grid.titles[0].id, 100);
+        assert_eq!(grid.next_page(), Some(2));
         assert_eq!(grid.rows, INITIAL_ROWS + ROWS_STEP);
     }
 

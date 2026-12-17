@@ -9,13 +9,12 @@
 //! tooltip and accessible name. Exposed as a checkbox-like toggle whose state
 //! is `Mixed` for partial progress.
 //!
-//! `action_form` shows the same control as a plain verb button ("Mark Season 1
-//! as watched") whose glyph previews the resulting state, for places where the
-//! progress is already written next to it and a state pill would not read as
-//! clickable.
+//! Its glyph, like every watch mark, shows the *current* state (empty circle
+//! = not watched), never the result of the click; the tooltip names the click.
 use crate::{
     ui::blocks::watch_mark::{WatchMark, WatchMarkState},
-    ui::primitives::button::{Button, ButtonSize, ButtonVariant},
+    ui::primitives::ToggleState,
+    ui::primitives::button::{Button, ButtonSize},
 };
 use gpui::{prelude::*, *};
 use kinema_core::watch_progress::{Tally, WatchedState};
@@ -57,6 +56,9 @@ impl WatchedLabels {
     }
 }
 
+/// Visible word of the failed state; the reason is the tooltip and name.
+pub const UNAVAILABLE: &str = "Unavailable";
+
 /// `N of M` sub-label.
 pub fn count_label(tally: Tally) -> String {
     format!("{} of {}", tally.watched.min(tally.total), tally.total)
@@ -73,14 +75,15 @@ pub struct ToggleFace {
     pub word: String,
     pub count: Option<String>,
     pub mark: WatchMarkState,
-    pub on: bool,
-    pub mixed: bool,
-    /// Glyph of the state a click leads to (the action form shows it).
-    pub target_mark: WatchMarkState,
+    /// `On` for all watched, `Mixed` for partial progress.
+    pub toggle: ToggleState,
     /// Why the button is inert, also its tooltip.
     pub blocked_reason: Option<String>,
     /// Tooltip and accessible action ("Mark series as watched").
     pub action: String,
+    /// The one accessible name: the state, count and action, without
+    /// repeating an action the visible word already states.
+    pub name: String,
     /// Desired value a click requests, if clicking is meaningful.
     pub intent: Option<bool>,
 }
@@ -100,11 +103,7 @@ pub fn face(
         None => format!("No episodes in this {subject}"),
     };
     let (word, count, mark) = match (unavailable, state) {
-        (Some(_), _) => (
-            "Watched status unavailable".to_owned(),
-            None,
-            WatchMarkState::None,
-        ),
+        (Some(_), _) => (UNAVAILABLE.to_owned(), None, WatchMarkState::None),
         (None, Some(state)) => (
             labels.word(state).to_owned(),
             show_count.then(|| count_label(tally)),
@@ -116,16 +115,29 @@ pub fn face(
             WatchMarkState::None,
         ),
     };
+    let name = match (unavailable, state, &count) {
+        (Some(reason), _, _) => format!("Watched status unavailable. {reason}"),
+        (None, None, _) => action.clone(),
+        // The visible word is itself the action ("Mark watched"): say it once,
+        // in its full form.
+        (None, Some(_), count) if word.starts_with("Mark ") => match count {
+            Some(count) => format!("{action}, {count} watched"),
+            None => action.clone(),
+        },
+        (None, Some(_), Some(count)) => format!("{word}, {count}. {action}"),
+        (None, Some(_), None) => format!("{word}. {action}"),
+    };
     ToggleFace {
+        name,
         word,
         count,
         mark,
-        on: all,
-        mixed: unavailable.is_none() && state == Some(WatchedState::Partial),
-        target_mark: if state == Some(WatchedState::All) {
-            WatchMarkState::None
+        toggle: if all {
+            ToggleState::On
+        } else if unavailable.is_none() && state == Some(WatchedState::Partial) {
+            ToggleState::Mixed
         } else {
-            WatchMarkState::All
+            ToggleState::Off
         },
         blocked_reason: unavailable
             .map(str::to_owned)
@@ -150,7 +162,8 @@ pub struct WatchedToggle {
     subject: SharedString,
     show_count: bool,
     compact: bool,
-    action_form: bool,
+    size: ButtonSize,
+    over_art: bool,
     on_change: Option<Change>,
 }
 
@@ -165,7 +178,8 @@ impl WatchedToggle {
             subject: "season".into(),
             show_count: true,
             compact: false,
-            action_form: false,
+            size: ButtonSize::Md,
+            over_art: false,
             on_change: None,
         }
     }
@@ -193,15 +207,19 @@ impl WatchedToggle {
         self.show_count = show;
         self
     }
+    /// Height of the (non-action) toggle; `Md` by default, `Lg` in heroes.
+    pub fn size(mut self, size: ButtonSize) -> Self {
+        self.size = size;
+        self
+    }
+    /// Glass face over artwork (see `Button::over_art`).
+    pub fn over_art(mut self, over_art: bool) -> Self {
+        self.over_art = over_art;
+        self
+    }
     /// Icon-only square for narrow windows; tooltip and name are kept.
     pub fn compact(mut self, compact: bool) -> Self {
         self.compact = compact;
-        self
-    }
-    /// Plain action button labelled with the verb ("Mark Season 1 as
-    /// watched"), glyph showing the resulting state; no count or selected look.
-    pub fn action_form(mut self, action: bool) -> Self {
-        self.action_form = action;
         self
     }
     /// Receives the desired value (`true` = all watched).
@@ -220,33 +238,15 @@ impl RenderOnce for WatchedToggle {
             self.unavailable.as_deref(),
             self.show_count,
         );
-        let name = match &face.count {
-            Some(count) => format!("{}, {count}. {}", face.word, face.action),
-            None => format!("{}. {}", face.word, face.action),
-        };
-        if self.action_form {
-            let mut button = Button::new(self.id, face.action.clone())
-                .size(ButtonSize::Sm)
-                .variant(ButtonVariant::Outline)
-                .glyph(WatchMark::new(face.target_mark))
-                .busy(self.busy)
-                .name(name);
-            if let Some(reason) = face.blocked_reason.clone() {
-                button = button.disabled_because(reason);
-            }
-            if let (Some(change), Some(desired)) = (self.on_change, face.intent) {
-                button = button.on_click(move |_, window, cx| change(desired, window, cx));
-            }
-            return button;
-        }
+        let name = face.name.clone();
         let mut button = Button::new(self.id, face.word.clone())
-            .size(ButtonSize::Md)
+            .size(self.size)
+            .over_art(self.over_art)
             .square(self.compact)
             .glyph(WatchMark::new(face.mark))
-            .selected(face.on)
+            .selected(face.toggle.is_on())
             .busy(self.busy)
-            .toggled(face.on)
-            .mixed(face.mixed)
+            .toggled(face.toggle)
             .name(name)
             .tooltip(face.action.clone());
         if let Some(count) = face.count.clone() {
@@ -315,22 +315,30 @@ mod tests {
         let f = |t, u: Option<&str>| face(t, WatchedLabels::SERIES_HERO, "series", u, true);
         let none = f(tally(0, 10), None);
         assert_eq!(
-            (none.word.as_str(), none.on, none.mixed),
-            ("Not watched", false, false)
+            (none.word.as_str(), none.toggle),
+            ("Not watched", ToggleState::Off)
         );
         assert_eq!(none.intent, Some(true));
         let part = f(tally(2, 10), None);
         assert_eq!(part.word, "Watching");
+        assert_eq!(part.name, "Watching, 2 of 10. Mark series as watched");
         assert_eq!(part.count.as_deref(), Some("2 of 10"));
-        assert!(part.mixed && !part.on);
+        assert_eq!(part.toggle, ToggleState::Mixed);
         assert_eq!(part.intent, Some(true));
         let all = f(tally(10, 10), None);
-        assert!(all.on && !all.mixed);
+        assert_eq!(all.toggle, ToggleState::On);
         assert_eq!(all.action, "Mark series as unwatched");
         assert_eq!(all.intent, Some(false));
-        assert_eq!(all.target_mark, WatchMarkState::None);
-        assert_eq!(part.target_mark, WatchMarkState::All);
-        assert_eq!(none.target_mark, WatchMarkState::All);
+    }
+
+    #[test]
+    fn the_glyph_shows_the_current_state_not_the_result() {
+        // Every watched control reads the same way: an empty circle means
+        // "not watched" before the click, a check means "watched".
+        let f = |t| face(t, WatchedLabels::DEFAULT, "season", None, false);
+        assert_eq!(f(tally(0, 8)).mark, WatchMarkState::None);
+        assert_eq!(f(tally(8, 8)).mark, WatchMarkState::All);
+        assert_eq!(f(tally(3, 8)).mark, WatchMarkState::from_tally(tally(3, 8)));
     }
 
     #[test]
@@ -343,13 +351,15 @@ mod tests {
             true,
         );
         assert_eq!(off.blocked_reason.as_deref(), Some("No storage"));
+        assert_eq!(off.word, "Unavailable");
+        assert_eq!(off.name, "Watched status unavailable. No storage");
         assert_eq!(off.intent, None);
-        assert!(!off.on && off.count.is_none());
+        assert!(!off.toggle.is_on() && off.count.is_none());
         assert_eq!(off.mark, WatchMarkState::None);
         let empty = face(tally(0, 0), WatchedLabels::DEFAULT, "season", None, true);
         assert_eq!(empty.intent, None);
         assert!(empty.blocked_reason.is_some());
-        assert!(!empty.on);
+        assert!(!empty.toggle.is_on());
     }
 
     #[test]
@@ -357,8 +367,9 @@ mod tests {
         let f = face(tally(0, 1), WatchedLabels::MOVIE, "Dune", None, false);
         assert_eq!((f.word.as_str(), f.count), ("Mark watched", None));
         assert_eq!(f.action, "Mark Dune as watched");
+        assert_eq!(f.name, "Mark Dune as watched", "the action is said once");
         let f = face(tally(1, 1), WatchedLabels::MOVIE, "Dune", None, false);
-        assert!(f.on);
+        assert!(f.toggle.is_on());
         assert_eq!(f.word, "Watched");
     }
 }

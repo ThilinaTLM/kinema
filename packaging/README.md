@@ -40,6 +40,14 @@ includes a 1024px Retina image. Generation is explicit, never a Cargo build step
 Different librsvg/Pillow versions may change encoded bytes; this revision was
 generated with librsvg 2.63.4 and Pillow 13.0.0.
 
+## Regenerate Lamp fonts and icons
+
+`generate-lamp-fonts.py` (needs fontTools) and `generate-lamp-icons.py`
+(stdlib only) download pinned, SHA-256-checked sources into
+`target/lamp-asset-cache/` and write `assets/fonts/` and `assets/icons-lamp/`.
+See the [design-language assets](../docs/proposals/design-language/README.md#assets).
+`test_assets.py` checks the outputs without fontTools.
+
 ## Linux staging
 
 `linux/make-tarball.sh VERSION BINARY OUT_DIR` stages the table below under a

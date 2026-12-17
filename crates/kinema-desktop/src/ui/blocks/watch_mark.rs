@@ -183,21 +183,21 @@ impl RenderOnce for WatchMark {
         let frame = div().relative().flex_none().size(px(g.size));
         match self.state {
             WatchMarkState::All => frame
-                .rounded(radius::FULL)
-                .bg(p.primary)
+                .rounded(radius::PILL)
+                .bg(p.accent)
                 .flex()
                 .items_center()
                 .justify_center()
                 .child(
                     Icon::new(IconName::Check)
                         .size(px(g.check))
-                        .color(p.primary_foreground),
+                        .color(p.accent_ink),
                 ),
-            WatchMarkState::None => frame.child(ring(0., p.subtle_foreground, p.primary, g)),
+            WatchMarkState::None => frame.child(ring(0., p.ink_3, p.accent, g)),
             WatchMarkState::Partial(f) => frame.child(ring(
                 f.clamp(0.01, 0.99),
-                p.subtle_foreground.opacity(opacity::INK_FAINT),
-                p.primary,
+                p.ink_3.opacity(opacity::INK_FAINT),
+                p.accent,
                 g,
             )),
         }

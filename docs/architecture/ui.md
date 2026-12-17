@@ -11,21 +11,27 @@ Kinema is a **media browser, not a dashboard.** These principles are in priority
 order:
 
 1. **Artwork first.** The chrome is near-black and quiet so posters carry the
-   color. Dark is the default theme regardless of the OS setting, and Light is
-   available.
+   color, and brand orange is the only lamp in the room. Dark is the default
+   theme regardless of the OS setting, and Light is available.
 2. **One screen, one job.** Browse grid → Detail → Streams → play. There are no
    dashboards, no tab bars and no left rail. Back restores the exact previous
    context.
 3. **Strong defaults, few knobs.** Every setting has to earn its place.
    Settings apply immediately, with no Save/Revert bar and with errors shown per
    field.
-4. **Desktop native.** Compact density, 1 px hairlines and restrained radii.
-   Hover, right-click, Menu or Shift+F10, and the keyboard work everywhere.
-   Settings and About share one separate window (single instance).
-5. **Motion explains space.** Animations show where things come from and where
-   they go. Nothing animates decoratively, and reduced motion is instant.
+4. **Desktop native, cinematic.** Compact density (pointer controls 28–32 px on
+   a 4 px rhythm). Surfaces separate by tone and light, never by 1 px boxes;
+   titles over artwork are set in condensed display capitals. Hover,
+   right-click, Menu or Shift+F10, and the keyboard work everywhere. Settings
+   and About share one separate window (single instance).
+5. **Respond first, then move.** Feedback lands in the first frame; movement
+   uses short, interruptible springs and shows where things come from and where
+   they go. Posters never move on hover. Nothing animates decoratively, and
+   reduced motion keeps only short crossfades.
 
-Fonts are bundled (Inter, JetBrains Mono) so rendering is the same on every OS.
+The visual language is Lamp ([design system](design-system.md)). Fonts (Mona
+Sans, Archivo Condensed and Expanded, JetBrains Mono) and the icon set
+(Phosphor-based) are bundled, so rendering is the same on every OS.
 
 ## Navigation and screens
 
@@ -41,26 +47,68 @@ flowchart LR
 
 ### Toolbar
 
-There is one floating 52 px header language for every main-window view, and only
-the contents of its slots change. Every header control uses the **glass**
-material (`Palette::glass`), is `CONTROL` high and uses `radius::MD`. The
-toolbar owns pointer hits across its height, and the wheel still scrolls the
-page. Once content scrolls under the toolbar, a canvas-colored top scrim fades
-in.
+There is one header language for every main-window view, and only the
+contents of its slots change. The header is the window's **title bar**: a solid
+`surface_1` band `toolbar_height()` tall (44 px on pointer, 56 touch; TV keeps
+the overscan inset above its controls) with a hairline `separator` along its
+bottom edge and the frame's top corners. Pages are laid out **below** it and
+never scroll under it; there is no scrim or translucency. Once the page has
+scrolled, the bottom edge firms up toward `rim_strong`
+(`toolbar::scroll_edge`, read at paint time). Header controls are
+`toolbar_control()` high (`ControlSize::Md`). The Settings window uses the same
+`Toolbar` as its title row.
 
 | Slot | Browse | Detail / Streams |
 | --- | --- | --- |
-| Leading | Scope chip (one click switches Discover ⇄ Library), kind segmented control | Back |
-| Center | Search, 180–440 px | — |
-| Trailing | **Filters** chip with an active-count badge, then the global capsule | Global capsule |
+| Leading | Logo mark, **Discover / Library** text tabs (lamp underline), kind segmented control (Movies/Series; All/Movies/Series in Library) | Back (a quiet icon button) |
+| Center | Search, 180–440 px (112 px minimum when the header also holds window controls) | — |
+| Trailing | **Filters** chip with an active-count badge, then the global capsule, a vertical rule, then the [window controls](#window-frame) | Global capsule, rule, window controls |
 
-The global capsule holds Open local file, Refresh, the transfers status, the
+The global capsule holds the transfers status, the
 [notifications](#toasts) bell, Settings and the overflow menu (Open local file,
 Refresh, About, Quit). **Filters** is the only home for
 advanced options, so the header never grows. Facets are never faked: if the
 primary provider can't filter server-side, Kinema offers only "sort loaded
-results" and says why. Below 1100 px, chips become icon-only and keep their
-accessible names.
+results" and says why. Below 1100 px (`HEADER_COMPACT_BELOW`) the header is
+compact: the logo is hidden, the kind control shows glyphs only
+(`Segmented::icon_only`), chips become icon-only, and every control keeps its
+accessible name. At phone widths the trailing controls can still run past the
+right edge; Kinema is a desktop app and this is a known gap.
+
+### Window frame
+
+Main, Settings and Player windows ask for **client-side decorations**
+(`window_frame::client_decorated`), and the header row becomes the title bar.
+The `ui::blocks::window_frame` block owns all of it; views only place
+`WindowFrame`, `DragRegion` and `WindowControls`.
+
+| Frame (`FrameKind`) | When | Header |
+| --- | --- | --- |
+| `Native` | The platform kept server decorations | Unchanged, no controls (never a double title bar) |
+| `Client(tiling)` | Linux, decorations granted | Drag region + Minimize, Maximize/Restore, Close; resize edges |
+| `Caption` | Windows | Drag region + drawn caption buttons |
+| `TrafficLights` | macOS | Native traffic lights (`appears_transparent`), leading inset `TRAFFIC_LIGHTS` |
+
+- **Dragging.** Pressing empty header space and moving starts
+  `start_window_move`; a double click runs `titlebar_double_click`; a right
+  click opens `show_window_menu` (Linux). The drag layer sits behind the slot
+  contents, and every control is occluded, so pressing a control never moves
+  the window. The drag region has no a11y node and no tab stop.
+- **Controls** always sit at the far right, filtered by `window_controls()`
+  (the desktop's button layout is not followed), set apart from the app
+  actions by a short vertical `separator` rule. They are quiet icon buttons
+  with role Button and names Minimize, Maximize or Restore, and Close; Close
+  hovers `err`. In the player they replace the close button.
+- **Frame.** An untiled client frame is inset by `FRAME_INSET` (room for the
+  `window_lift` shadow and the resize edges, with the matching cursors),
+  rounded to `radius::PANEL` with a rim. Maximized, fullscreen or tiled edges
+  are full-bleed. Full-bleed layers (canvas, player, settings) round
+  with `rounded_to_frame`; the header takes the top corners
+  (`header_corners`) and a page below it only the bottom ones
+  (`page_corners`), so nothing under the header is rounded, and layout measures `content_size`, not the
+  viewport, because the surface includes the inset.
+- **Settings** gets its own title row ("Settings") when the frame is a title
+  bar; the embedded welcome sheet does not.
 
 ### Browse grid
 
@@ -69,7 +117,7 @@ accessible names.
   or focus lifts the card and reveals the title, facts, genres and two lines of
   synopsis over a scrim. The artwork never zooms.
 - Poster width is S/M/L = 140/172/212. The gap is `GRID_GAP`, the inset is
-  `PAGE_INSET` and the aspect is 2:3. Columns are
+  the horizontal `Metrics::page_inset` and the aspect is 2:3. Columns are
   `max(2, floor((W+g)/(P+g)))`.
 - The grid is **virtualized by row** with 2 rows of overscan. Stable media keys
   own focus and selection, so a resize keeps the anchor title.
@@ -114,6 +162,12 @@ accessible names.
 ### Detail
 
 - A single scrolling page with a 2400 px maximum frame and the shared page inset.
+  The hero starts right under the header with the page inset above it; its
+  poster and story column are top-aligned and its height follows its content,
+  with the backdrop behind it (no empty band above the title). Titles of up
+  to 24 characters are `Hero` capitals; longer ones step down to `Display`,
+  past 60 to `Headline`, and wrap (`layout::hero_title_role`); narrow windows
+  start at `Display` and phones use `Headline`.
   The hero holds the poster and, in one left-aligned story column: title, meta
   line, a key-facts row (ratings, status, network, air dates; wraps when
   narrow), tagline, overview and actions. Nothing sits in a right-hand panel.
@@ -124,11 +178,24 @@ accessible names.
   movies show writers, studios and countries; series show creators, writers,
   studios, countries, episode length and language. Empty facts are dropped,
   and an empty block is not rendered.
-- **Series order:** hero → Episodes (wrapping season tiles with progress, a
-  next-up highlight, and **Continue · SxEy** in the hero) → About → Cast →
-  Similar.
-- The hero has **one primary action** (Play, Resume or Continue). Library,
-  watched and other actions are secondary buttons from the same 32 px family.
+- **Series order:** hero → Episodes (season tabs, or wrapping season tiles
+  with progress for long series, a next-up highlight, and **Continue S1 E3**
+  in the hero) → About → Cast → Similar.
+- **Season header:** the season tabs' labels and lamp underline sit on the
+  content's left edge (the tab padding hangs into the gutter). Under them
+  the season overview across the full content width, clamped to two lines;
+  **More/Less shows only when the text really wraps past two lines**
+  (measured with `typography::wrapped_lines` at the content width). Then one
+  action row: on the left the same watched toggle as the hero (**Mark
+  watched** / **Watched**) and **IMDb** (the season's IMDb episode list; not for
+  Specials or titles without an IMDb id); on the right the meta line
+  (`2014–2015 · 16 episodes · 3 of 16 watched`). On narrow widths the meta
+  line wraps below the buttons.
+- The hero has **one primary action**: **Play**, **Resume** (movie) /
+  **Resume S1 E3**, **Continue S1 E3** or **Episodes**. A saved position is
+  written in the overline (`Movie · Stopped at 24:18`) and the accessible
+  name (`Resume from 24:18`), never in the label. Library, watched and other
+  actions are secondary buttons from the same family.
 - Detail actions are **the same from every entry point** (Discover, Library,
   search, recommendations). Only the Back target differs.
 - **Library (Local) titles show the same sections as Discover.** The saved
@@ -149,6 +216,20 @@ accessible names.
   remembered like any other.
 - Enrichment arrives asynchronously, is checked by generation, and never moves
   focus.
+- **Refresh reloads the whole page** (`Detail::refresh`, used by the hero
+  **Refresh**, the header menu's Refresh and every metadata/episodes
+  **Retry**, so they cannot drift). Provider data bypasses cache freshness:
+  title details (with cast and credits), the open season's episodes (TMDB
+  and Local), page 1 of similar titles and, on the Streams page, the stream
+  list. Personal state is re-read from storage: Library membership, watched
+  state, show and season tallies, the open season's episode marks and saved
+  progress, plus a Local title's saved projection. Artwork misses are
+  retried. Each loader cancels its obsolete request and rejects late replies
+  by generation; what is shown stays until its replacement lands. A failure
+  is reported (a toast beside the last good provider data, or a Failed
+  personal toggle), never shown as empty or as success. A bulk season change whose snapshot read the reload
+  abandoned is asked again. The Refresh button is busy while any of these
+  loads is in flight (`Detail::refresh_busy`).
 
 ### Streams
 
@@ -160,13 +241,71 @@ accessible names.
   match** / **Close match**, and selects the first. Sort preferences do not apply
   while it is ranked. Back or Esc from a player window's list returns that
   window's control to Enabled; picking a stream there plays into that window.
-- It has a compact header, filter controls and a list. The list shows parsed
-  quality, codec and audio tags, size, seeders, and **account presence** in the
-  debrid service. Account presence is not a cache or readiness check.
-- Provider, quality, sort and "in my debrid account" are remembered globally,
-  while the text filter lasts for one visit.
-- **Single-click selects. Double-click, Enter or the Play button prepares
-  inline.** There is no modal Play sheet. A frame ≥ 1040 px gets a side
+- **Layout.** A compact hero, then one filter row: **filters on the left**
+  (quality tabs with counts, the **Filters** popover, the active filters as
+  removable chips, and Clear when there are several), **the count and Sort on
+  the right** ("57 of 231 streams", or "231 streams · Torrentio" unfiltered).
+  The list and the inspector start on the same line under it. Below a
+  720 px frame (`thresholds::STREAMS_QUALITY_TABS_MIN_FRAME`) quality moves into
+  Filters as its first section and shows as a chip when set. The list is a
+  column of `StreamCard`s. Each card has a quality plate, a source · codec
+  headline with audio, language and cam/pack chips, the release name (in the
+  UI face, not mono), an account badge, size, and a health meter. The selected
+  card is raised and its **quality plate is lit** (the lamp), with no side
+  marker. Scroll columns keep `controls::SCROLLBAR_LANE` so the thumb never
+  touches a card.
+- **Inspector**, top to bottom: what the release is (plate, source · codec;
+  range, audio and named languages), why it is suggested, three fact tiles
+  (Size with bitrate, Seeders with the health word, and the account: "In
+  account" / "Not in account" / "Checking…"), the release name with Copy and
+  "Found on <provider> · tracker · Group", Show file, then the play footer:
+  Play/Resume and one line "with <service> · in <player>" (a service switch
+  appears above Play only with two accounts). Nothing repeats the title.
+- **Facts come from one parser**, `kinema_core::release::ReleaseFacts`. A fact
+  the release name doesn't state stays unknown and shows as unknown (an em
+  dash, "size unknown", "seeders unknown"). A filter never matches an unknown
+  fact, and a size cap hides unknown sizes. Bitrate shows only when the runtime
+  is known. The health meter pairs its bars with a word (Healthy, Fair, Few
+  seeders, No seeders), never colour alone.
+- **Account presence is not a cache or readiness check.** The badge says
+  "In <service>", "Checking" or nothing. It never says "cached" or "instant".
+- **Suggested is the default sort.** Under Suggested only, a **Suggested** pin
+  heads the list with its reasons (`kinema_core::stream_choice::suggest`: in an
+  account, healthy, quality, source, range). Cams, packs when episode releases
+  exist, and dead releases outside an account are never suggested. A ranked
+  list shows no pin.
+- **Filters popover**, by weight: Quality (narrow frames only), **Source**
+  (provider with counts and refresh), **Show** (the switches that decide what
+  can play: "Only releases in <service>", with how many are in the account and
+  "Not a readiness check"; "Hide season packs" for episodes), Name, Size, then
+  three folds — **Picture** (codec, dynamic range), **Sound** and
+  **Language** — each showing its selection ("HEVC", "Any · 9 named") while
+  folded. Languages are only those named in the loaded releases, most common
+  first, six shown and the rest behind "Show all"; a release that names none is
+  unknown, never "not that language". At touch phone size the popover is a
+  bottom sheet.
+- **Remembered vs per visit.** Provider, quality, sort, the account filter and the
+  Filters facets (range, codec, audio, size cap, hide packs) are remembered in
+  settings ([data](data.md#settings-file)). The name search and language last
+  for one visit.
+- **States**, each honest: loading skeleton cards; account check pending
+  (badges say "Checking"); ranked closest matches; empty after filters with
+  **Clear filters** / **Show all**; nothing found, offering the other provider
+  with its count; failure with **Retry**.
+- **Keyboard and a11y.** The list is one tab stop (the selected card); arrows
+  move the selection, and Tab reaches the inspector and Filters. Each card's
+  accessible name summarizes its facts. Copying the release name copies the
+  name only, never links or credentials.
+- **Cost and first view.** Facts are parsed once per list generation and
+  cached. The list first shows **only the cards that fit** above "Show more"
+  (no scrollbar on arrival), measured from the last frame's card bounds and
+  extrapolated by the card pitch (`streams_page::cards_that_fit`; it settles
+  within two frames and follows resizes). "Show N more" then adds
+  `layout::streams::CARDS_PAGE` cards and the list scrolls; arrows past the
+  last drawn card extend it the same way. Changing a filter, quality or sort
+  goes back to what fits.
+- **Single-click selects. Double-click, Enter, the card's play disc or the
+  Play button prepares inline.** There is no modal Play sheet. A frame ≥ 1040 px gets a side
   inspector with the play controls, and narrower windows get a bottom play dock.
   Starting another stream, or leaving the page, cancels the preparation.
 
@@ -175,24 +314,94 @@ accessible names.
 - The **Transfers popover** lists sessions and the cache line. Copy is truthful:
   "Launch requested", never "Playing". Stop releases the session and does not
   kill the player. Cleanup reports freed and protected bytes.
-- The **Settings window** has the sections General (with **Run setup again**,
-  which reopens the [first-run sheet](#first-run)), Accounts, Playback,
-  Keyboard & Mouse, Storage, Appearance and About. Theme, poster size and motion
-  apply live. With "Reduce animations" off, motion follows the OS setting, and
-  the copy says when the OS currently asks for less motion. **General** holds
-  **Export library**: a native save prompt, then the outcome as a toast (and
-  inline under the button); see [data](data.md#portability-export).
-  **Playback** holds the ordered subtitle language list (add menu
-  offering only unchosen languages, move up/down, remove; the last one cannot be
-  removed) and **External players**: the mpv/VLC executable found (or "Not
-  found"), Rescan, Use this path, and a custom path field (rules in
-  [playback](playback.md#external-players)). **Accounts** lists OpenSubtitles API key and OpenSubtitles login as ordinary
-  credential rows (Add/Replace, Remove, Test) in the Credentials list; the login
-  entry card has a username and a password field, and fields clear as soon as
-  they are submitted. Test on the key row runs one fixed search; on the login row
-  it signs in and reports the remaining allowance. Design-lab scenes:
-  `settings-playback-subtitles`, `settings-accounts-no-subtitle-key`,
-  `settings-accounts-login-entry`.
+- The **Settings window** has a sidebar with an icon per section: Services
+  (default), Playback, Storage, Appearance, Shortcuts and About. At phone width
+  the sidebar is a full-width list and a section opens full width with Back
+  (in the title row). Opened from the menu it shows Services (the list on
+  phones); a destination (`SettingsDestination`) opens its section.
+- **Quiet rows.** Every list uses the row grid in `settings/rows.rs`: a 32 px
+  leading slot, a fixed-width name column, a status column (dot + words) and
+  one action flush right; a setting's control spans status and action. A row
+  is a name, a status and at most one action. Explanations live in tooltips
+  on the name, a card or an ⓘ, and the same text is the element's accessible
+  description. Only the status dot is coloured, except error text. Problems
+  show as a banner with one action and a warn/error dot on the Services
+  sidebar entry (`set_services_attention`); there is no "all fine" message.
+  No page intros, no "GiB", "PATH" or implementation words in the copy.
+- **Playback:** player cards Kinema, mpv, VLC and Other with a status
+  (`Ready`, `Found`, `Not found`, `Choose…`; Kinema says `Needs libmpv` when
+  libmpv does not load, details in the tooltip). Other opens the native file
+  picker and stores the program as the custom player (rules in
+  [playback](playback.md#external-players); a macOS `.app` bundle stores the
+  program inside it). The refresh button looks for players and libmpv again.
+  Subtitle languages are ordered rows (grip, rank, name, remove): drag a row
+  onto another, or Alt+Up/Down on a focused row, or its context menu; the last
+  one cannot be removed; **Add language** offers only unchosen languages.
+- **Storage:** a usage card (`8.0 of 20 GB`, a meter of downloaded and
+  reserved space, Clean up), Limit presets 10/20/50/100 GB plus Custom (a GB
+  field applied on Enter or blur), the media Folder with **Open** (the
+  platform opener, no shell), and **Export library**: a native save prompt,
+  then the outcome in the row and as a toast; see
+  [data](data.md#portability-export). An unreadable total says so; it is
+  never shown as an empty cache.
+- **Appearance:** theme cards with previews (Dark, Light, System), poster size
+  with a live preview strip, and Reduce animations; with it off, motion follows
+  the OS, and its ⓘ says what the OS currently asks for. All apply live.
+- **Shortcuts:** one keycap card per group of player shortcuts; the ⓘ says
+  they apply only to the Kinema player.
+- **About:** the mark, version and OS with **Copy**, Setup guide › **Run
+  again** (reopens the [first-run sheet](#first-run)), Licenses and the TMDB
+  attribution line with its logo.
+- **Services** (`settings/services.rs`) has three groups. **Titles:** Cinemeta
+  (`Ready`), TMDB, and "Search with" (segmented Cinemeta | TMDB; it puts the
+  choice first in the metadata priority and shows the effective primary; TMDB
+  is disabled with the tooltip "Connect TMDB first." until a token is saved).
+  **Streams:** "Source" (segmented Torrentio | Peerflix), Real-Debrid and
+  AllDebrid; the debrid in use (`Settings::debrid`) has an **In use** tag
+  beside its name (no radios). **Subtitles:** OpenSubtitles.
+  - Service rows use the grid exactly: logo slot, fixed name column, status
+    column at the same x in every row, and only the action flush right; a row
+    without an action leaves no slot. Logos are the full-colour marks in
+    `assets/logos/` drawn with `img(..)`, used only to identify the service.
+  - **Status** comes from keyring presence (the coordinator's snapshots; for
+    OpenSubtitles this view's on-demand read) and the coordinator's cached
+    `CredentialCheck` (`services::service_state`): `Ready` (Cinemeta), the
+    account text when verified (`tlm · Premium to Mar 2027`, `tlm · 18
+    downloads left today`) else `Connected`, `Checking` (spinner), `Not
+    checked` (warn), `Token rejected` / `Sign-in rejected` (error, red text),
+    `Couldn't reach <service>` (warn), `Check failed` (warn), `Not connected`,
+    `Unavailable` (keyring). Never `Connected` for a key that was not verified.
+    OpenSubtitles is one row: the key decides connected; a saved login's check
+    (which proves the key) speaks for it unless the key was refused.
+  - Present credentials are checked when Services (or a welcome credential
+    step) shows, through `check_credential(target, false)`: at most once per
+    credential generation. **⋯ › Check again** forces it.
+  - **Action:** not connected → **Connect**; rejected → **Fix** (primary);
+    keyring unavailable → none; otherwise **⋯** with `Use for streams` (debrid
+    not in use), `Check again`, `Replace <token>`, `Sign out` (OpenSubtitles
+    login), `Get <token> ↗` (the provider's key page), `Disconnect`
+    (destructive; OpenSubtitles removes the login too).
+  - **Connect panel** under the row (the row is raised while open, its action
+    hidden): a masked paste field, `Get token ↗`, **Connect**
+    (`SaveCredential { verify: true }`, status `Checking`), **Save without
+    checking** (`verify: false`, status `Not checked`), Cancel. OpenSubtitles
+    adds optional username and password; the key is saved first, then the
+    login. A refused paste shows one error line under the field and keeps it
+    (nothing is stored); `Couldn't reach <service>.` likewise. Fields clear only
+    when the save succeeds; Cancel, another row or another welcome step drops
+    what was typed. Phone width: the panel spans the row.
+  - **Banner**, only when needed and one at a time: keyring unavailable (error,
+    "Can't reach your system keyring", ⓘ how to fix, **Check again** forces
+    every check), a rejected token (error, "<Service> rejected its token",
+    **Fix**), no debrid connected (warn, **Connect Real-Debrid**). The Services
+    sidebar dot follows it (`set_services_attention`). Phone width: the status
+    is only the coloured dot; the account text stays in the row's name.
+- Lab scenes: `settings-services` (all set), `-services-fresh`,
+  `-services-rejected`, `-services-keyring`, `-services-connect`,
+  `-services-connect-error`, `-services-connect-os`, `-services-phone`,
+  `settings-playback`, `-playback-subtitles`, `-playback-custom`,
+  `settings-storage`, `settings-appearance`, `settings-shortcuts`,
+  `settings-about`.
 - The player's **subtitle search sheet** (subtitle menu → **Search online**) is a
   `Sheet` over the video: language filter, optional title field, ranked results
   with badges, the remaining allowance, and one distinct state per outcome
@@ -202,37 +411,35 @@ accessible names.
   `player-search-loading`, `-empty`, `-quota`, `-no-key`, `-key`, `-text`.
 - The **quit sheet** appears only when sessions or launches are active. Cancel is
   focused first, and Esc cancels.
-- Credential rows whose status is **Secure storage unavailable** explain it under
-  the row (the reason, and that keys are kept only in the OS keyring), unless a
-  field error already says so. **Playback** shows whether libmpv loads, and what
-  is missing, with **Check again**. **Storage** shows the resolved media folder.
-  Both facts are resolved on the background executor when the view opens.
+- Whether libmpv loads (the Kinema card) and the media folder (Storage) are
+  resolved on the background executor when the view opens, and again from the
+  Playback refresh button.
 
 ### First run
 
 - A skippable **welcome sheet** (`Sheet` over the main window) walks through
-  four steps: **Metadata** (Cinemeta needs no token; optional TMDB API Read
-  Access Token, with the TMDB logo and notice), **Debrid** (Real-Debrid or
-  AllDebrid, key, **Test**), **Playback** (player choice and the libmpv check)
-  and **Storage** (media limit, default 20 GiB, usage and folder).
+  four steps: **Metadata** (the Cinemeta and TMDB Services rows, with the TMDB
+  logo and notice), **Debrid** (the Real-Debrid and AllDebrid rows; the first
+  connected becomes the one in use), **Playback** (the player cards and the
+  libmpv check) and **Storage** (the Limit and Folder rows and usage).
 - **One implementation.** The sheet is a `SettingsWindow` in welcome mode: each
-  step renders the Settings pieces (credential rows, entry card, Debrid select,
-  player control, libmpv line, limit field) and uses the same actions, so keys
-  still go only to the OS keyring. Do not add wizard-only credential or
-  settings logic.
+  step renders the Settings pieces (Services rows with their connect panel and
+  ⋯ menu, player cards, libmpv line, limit and folder rows) and uses the same
+  actions, so keys still go only to the OS keyring. Do not add wizard-only
+  credential or settings logic.
 - It opens **by itself only on a fresh install**: on the first settings
   snapshot of a start, while `welcome` in `settings.toml` is `pending`. Only a
   missing settings file starts pending. An existing file without the key
   predates the welcome and counts as already set up (`completed`), so existing
   users never see it unasked. Settings saved before the sheet closes keep it
   `pending`. **Done** stores `completed`, **Skip setup** or Esc stores
-  `skipped`; after that it opens only from Settings › General › **Run setup
-  again**. The state lives in the TOML settings, never in SQLite.
+  `skipped`; after that it opens only from Settings › About › Setup guide ›
+  **Run again**. The state lives in the TOML settings, never in SQLite.
 - **Done** stays open when the limit is invalid or the save cannot be
   submitted, with the error on the sheet. Skip always closes. Changing step
   drops a half-typed secret.
-- When the keyring is unavailable, the Metadata and Debrid rows show the same
-  guidance as Settings; there is no separate trigger.
+- When the keyring is unavailable, the Metadata and Debrid rows say
+  `Unavailable` as in Settings; there is no separate trigger.
 - While it is open, the main window's Back, search, open-file, transfers and
   type-to-search do nothing, and the `KinemaWelcome` key context unbinds the
   host's Tab and Esc so the sheet's focus trap and dismissal win.
@@ -329,11 +536,15 @@ over it), aligned with the header's right edge, newest on top.
 - **Placement:** posters have an always-visible top-right bookmark. The movie
   hero has membership and watched toggles. The show hero has membership only.
   Episode stills have a top-right watched toggle. The series hero uses a
-  tri-state `WatchedToggle`; the season header writes its progress in the meta
-  line ("3 of 8 watched") and offers the same control in `action_form` right
-  under it: an outlined verb button ("Mark Season 1 as watched/unwatched")
-  whose glyph previews the result. Both apply immediately. Tooltips and accessible
-  names describe the *next* action.
+  tri-state `WatchedToggle` labelled **Mark watched** / **Watched**, with
+  the progress as a quiet caption at the end of the action row, after the
+  icon buttons ("3 of 12 watched"), because it is not a control. The season
+  header uses the same toggle at the small size (named "Mark Season 1 as
+  watched" / "Watched. Mark Season 1 as unwatched") and writes its progress
+  in the meta line ("3 of 8 watched"). **Every watch glyph shows the current
+  state** (empty circle = not watched, arc = partly, check = watched), never
+  the result of the click; the verb says what the click does. Both apply
+  immediately. Tooltips and accessible names describe the *next* action.
 - **Child controls never bubble** into card, Detail, Streams or playback
   navigation.
 - One global personal-state [toast](#toasts) confirms changes. A removal offers
@@ -349,9 +560,19 @@ over it), aligned with the header's right edge, newest on top.
   with nothing highlighted. A menu opened with the keyboard highlights the first
   enabled row. If any row has a leading icon, every row gets one.
 - **Action labels are short and meaningful, and never end in "…".** Name the
-  action in a word or two (**Add file**, **Search online**) and let the
-  surrounding menu or panel supply the context. Status text such as
-  "Loading…" keeps its ellipsis.
+  action in a word or two (**Add file**, **Search online**, **Mark watched**)
+  and let the surrounding menu, panel or section supply the context; the
+  accessible name and tooltip carry the full wording ("Mark Season 1 as
+  watched"). Counts and timestamps are never part of a label: they go in a
+  quiet caption, a meta line or the overline. Detail takes every action word
+  from one module (`views/detail/labels.rs`): **Play**, **Resume**,
+  **Continue S1 E3**, **Episodes**, **Choose stream**, **Mark watched** /
+  **Mark unwatched** / **Watched**, **Add to Library** / **In Library**.
+  The Browse poster menu takes its watched words from the same module. A failed
+  watched toggle reads **Unavailable**; the reason is its tooltip and
+  accessible name. A control's accessible name says its action once (the
+  toggle's word is not repeated before its full wording).
+  Status text such as "Loading…" keeps its ellipsis.
 - **Context menus** exist on cards, episodes, streams, transfer rows and text
   inputs. Copied values never include credentials or debrid links.
 - **Never shrink text to fit.** Wrap it, clamp it with `clamp_lines`, or
@@ -380,6 +601,15 @@ over it), aligned with the header's right edge, newest on top.
   conservative, because a stale UI is worse than an extra render.
 - Virtualize long collections. Do not trade away keyboard focus or tab stops for
   virtualization.
+- **Cached views** (`Entity::cached(style)`) skip render, layout, prepaint and
+  paint while nothing they read changed. Vendored patch 0015 makes them safe
+  for accessibility: a reused view keeps its nodes, focus and actions. Rules:
+  the style must give the view a definite size (it is laid out without its
+  content); notify the cached entity itself when its content changes, never
+  only its parent; and keep `.id(..)`/`.role(..)` on its controls as usual.
+  Cover each newly cached view with a `ui-probe-test` that reads
+  `VisualTestContext::a11y_tree()` across a reused frame (see
+  `ui/cached_view_a11y_tests.rs`).
 - Target budgets (p95 frame ≤ 16.7 ms, input ≤ 100 ms) are goals. They have not
   been measured. See [performance budgets](../proposals/performance-budgets.md).
 

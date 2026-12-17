@@ -1,7 +1,13 @@
-//! Playback section.
+//! Playback section: the player cards (Kinema, mpv, VLC, Other) and the
+//! subtitle language list (`subtitles.rs`).
+use super::rows::{self, OptionCard, Status};
 use super::*;
 use crate::player::{Discovered, ExternalPlayer, PlayerDiscovery, PlayerError};
-use std::path::PathBuf;
+use std::path::Path;
+
+/// Shown when a picked or typed player path is not a usable program.
+pub(super) const UNUSABLE_PLAYER: &str =
+    "That file can't be used as a player. Choose the player program itself.";
 
 /// The latest external player discovery for this window. Scans run on the
 /// background executor; a result is applied only if its generation is current.
@@ -35,48 +41,62 @@ impl PlayerScan {
     }
 }
 
-/// What Settings shows for one player: the absolute path or why there is none.
-pub(super) fn discovery_line(scan: &PlayerScan, player: ExternalPlayer) -> String {
-    match (scan.found(player), &scan.result, scan.scanning) {
-        (Some(found), _, _) => found.path.to_string_lossy().into_owned(),
-        (None, None, true) => "Searching…".into(),
-        (None, None, false) => "Not scanned".into(),
-        (None, Some(_), _) => "Not found".into(),
+/// An external player card's status: found, not found, or still looking
+/// (a rescan keeps the previous result until the new one lands).
+pub(super) fn discovery_status(scan: &PlayerScan, player: ExternalPlayer) -> Status {
+    match (scan.found(player), &scan.result) {
+        (Some(_), _) => Status::new(Tone::Ok, "Found"),
+        (None, Some(_)) => Status::new(Tone::Off, "Not found"),
+        (None, None) if scan.scanning => Status::new(Tone::Busy, "Looking…"),
+        (None, None) => Status::new(Tone::Off, "Not checked"),
     }
 }
 
-/// How the current choice uses a found executable, if at all.
-pub(super) fn discovery_note(
-    choice: &PlayerChoice,
-    player: ExternalPlayer,
-    found: Option<&Discovered>,
-) -> Option<String> {
-    let found = found?;
-    let source = found.source.label();
-    Some(match choice {
-        PlayerChoice::Custom(path) if *path == found.path => {
-            format!("Found in {source} · pinned as the custom player")
-        }
-        choice if *choice == player.choice() => {
-            format!("Found in {source} · used by External {}", player.label())
-        }
-        _ => format!("Found in {source}"),
-    })
+/// The Kinema (embedded) card's status and the line its tooltip adds.
+pub(super) fn embedded_status(
+    compiled: bool,
+    libmpv: &Check<Result<(), kinema_mpv::PlaybackFailure>>,
+) -> (Status, Option<String>) {
+    if !compiled {
+        return (
+            Status::new(Tone::Off, "Unavailable"),
+            Some("This build of Kinema has no built-in player.".into()),
+        );
+    }
+    match libmpv {
+        Check::Checking => (Status::new(Tone::Busy, "Checking"), None),
+        Check::Done(Ok(())) => (Status::new(Tone::Ok, "Ready"), None),
+        Check::Done(Err(failure)) => (
+            Status::new(Tone::Error, "Needs libmpv"),
+            Some(libmpv_label(Some(Err(*failure)))),
+        ),
+    }
 }
 
-/// A typed custom path; validation follows the custom-player rules.
-pub(super) fn custom_choice(text: &str) -> Result<PlayerChoice, PlayerError> {
-    let trimmed = text.trim();
-    let choice = PlayerChoice::Custom(PathBuf::from(trimmed));
-    if trimmed.is_empty() {
-        return Err(PlayerError::InvalidExecutable);
-    }
+/// A path from the "Other" file picker. On macOS the picker returns an app
+/// bundle (`VLC.app`); the program inside it (`Contents/MacOS/VLC`) is what
+/// gets launched. Pure: no filesystem access.
+pub(super) fn picked_player(path: &Path, macos: bool) -> Result<PlayerChoice, PlayerError> {
+    let bundle = macos
+        && path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("app"));
+    let path = match path.file_stem() {
+        Some(stem) if bundle => path.join("Contents").join("MacOS").join(stem),
+        _ => path.to_path_buf(),
+    };
+    let choice = PlayerChoice::Custom(path);
     crate::player::validate_choice(&choice)?;
     Ok(choice)
 }
+
+const KINEMA_TIP: &str = "Plays inside Kinema, with Resume, subtitle search and Up next.";
+const OTHER_TIP: &str = "Pick any player program. Kinema opens the stream with it.";
+
 impl SettingsWindow {
     /// Re-runs discovery off the UI thread. Called when Settings opens and from
-    /// Rescan; never from render. Dropping the task cancels a superseded scan.
+    /// the look-again button; never from render. Dropping the task cancels a
+    /// superseded scan.
     pub(super) fn rescan_players(&mut self, cx: &mut Context<Self>) {
         if self.fixture {
             return;
@@ -96,152 +116,180 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    pub(super) fn apply_custom_player(&mut self, cx: &mut Context<Self>) {
-        match custom_choice(self.custom_player.read(cx).text()) {
+    /// "Other": a native file picker; the chosen program becomes the custom player.
+    pub(super) fn pick_player(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        tracing::debug!("UI player file chooser requested");
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Choose player".into()),
+        });
+        self.player_prompt = Some(cx.spawn_in(window, async move |this, cx| {
+            let answer = receiver.await;
+            let _ = this.update(cx, |this, cx| {
+                this.player_prompt = None;
+                match answer {
+                    Ok(Ok(Some(paths))) => {
+                        if let Some(path) = paths.into_iter().next() {
+                            this.use_picked_player(&path, cx);
+                        }
+                    }
+                    Ok(Ok(None)) => {}
+                    _ => {
+                        tracing::warn!(
+                            category = "file_chooser",
+                            "The player file chooser could not be opened"
+                        );
+                        this.show_error("Player", "The file chooser could not be opened.".into());
+                        cx.notify();
+                    }
+                }
+            });
+        }));
+    }
+
+    pub(super) fn use_picked_player(&mut self, path: &Path, cx: &mut Context<Self>) {
+        match picked_player(path, cfg!(target_os = "macos")) {
             Ok(choice) => self.apply_player(choice, cx),
-            Err(error) => {
-                self.show_error("Player", error.to_string());
+            Err(_) => {
+                self.show_error("Player", UNUSABLE_PLAYER.into());
                 cx.notify();
             }
         }
     }
 
-    fn use_found_player(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        let text = path.to_string_lossy().into_owned();
-        self.custom_player
-            .update(cx, |input, cx| input.set_text(text, cx));
-        self.apply_player(PlayerChoice::Custom(path), cx);
-    }
-
     pub(super) fn playback(
         &self,
-        mut body: Div,
+        body: Div,
         p: theme::Palette,
-        weak: WeakEntity<Self>,
+        compact: bool,
         cx: &Context<Self>,
     ) -> Div {
-        body = body.child(self.player_row(weak.clone())).child(text(
-            "Player changes apply to new sessions; replay keeps its original player.",
-            p.subtle_foreground,
-        ));
-        if matches!(self.settings.player, PlayerChoice::Custom(_)) {
-            body = body.child(text(
-                "Using the custom player path below. Select a player above to replace it.",
-                p.muted_foreground,
-            ));
-        }
-        body = body.child(text(
-            player_preview(&self.settings.player),
-            p.muted_foreground,
-        ));
-        if self.settings.player == PlayerChoice::Embedded {
-            body = body.child(self.libmpv_status(p, weak.clone()));
-        }
-        body.child(self.external_players(p, weak))
-            .child(self.subtitle_languages_block(p, cx))
-    }
-
-    fn external_players(&self, p: theme::Palette, weak: WeakEntity<Self>) -> AnyElement {
-        let scanning = self.players.scanning();
-        let rescan = weak.clone();
-        let mut block = div().flex().flex_col().gap(s::S12).child(
+        let scanning = self.players.scanning() || self.environment.libmpv == Check::Checking;
+        let weak = cx.entity().downgrade();
+        let look_again = Button::icon_button(
+            "settings-player-rescan",
+            IconName::Refresh,
+            "Look for players again",
+        )
+        .busy(scanning)
+        .on_click(move |_, _, cx| {
+            let _ = weak.update(cx, |this, cx| {
+                this.rescan_players(cx);
+                this.check_environment(cx);
+            });
+        });
+        body.child(
             div()
                 .flex()
-                .items_center()
-                .gap(s::S16)
-                .child(
-                    div()
-                        .flex_1()
-                        .weight(Weight::Semibold)
-                        .child("External players"),
-                )
-                .child(
-                    Button::new("settings-player-rescan", "Rescan")
-                        .busy(scanning)
-                        .disabled(scanning)
-                        .on_click(move |_, _, cx| {
-                            let _ = rescan.update(cx, |this, cx| this.rescan_players(cx));
-                        }),
-                ),
-        );
-        for player in ExternalPlayer::ALL {
-            let found = self.players.found(player).cloned();
-            let pinned = matches!(
-                (&self.settings.player, &found),
-                (PlayerChoice::Custom(path), Some(found)) if *path == found.path
-            );
-            let mut detail = div().flex().flex_col().gap(s::S2).child(
-                div()
-                    .text(TextSize::Sm)
-                    .text_color(if found.is_some() {
-                        p.foreground
-                    } else {
-                        p.muted_foreground
-                    })
-                    .child(discovery_line(&self.players, player)),
-            );
-            if let Some(note) = discovery_note(&self.settings.player, player, found.as_ref()) {
-                detail = detail.child(
-                    div()
-                        .text(TextSize::Sm)
-                        .text_color(p.subtle_foreground)
-                        .child(note),
-                );
+                .items_end()
+                .justify_between()
+                .child(rows::group_label("Player", true, &p))
+                .child(div().mb(s::S2).child(look_again)),
+        )
+        .child(self.player_cards(compact, cx))
+        .child(rows::group_label("Subtitle languages", false, &p))
+        .child(self.subtitle_languages_block(p, cx))
+    }
+
+    pub(super) fn player_cards(&self, compact: bool, cx: &Context<Self>) -> AnyElement {
+        let player = &self.settings.player;
+        let (kinema, kinema_note) =
+            embedded_status(cfg!(feature = "gpu-surface"), &self.environment.libmpv);
+        let kinema_tip = match kinema_note {
+            Some(note) => format!("{KINEMA_TIP}\n{note}"),
+            None => KINEMA_TIP.into(),
+        };
+        let choose = |choice: PlayerChoice| {
+            let weak = cx.entity().downgrade();
+            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                let _ = weak.update(cx, |this, cx| this.apply_player(choice.clone(), cx));
             }
-            let weak = weak.clone();
-            let path = found.as_ref().map(|found| found.path.clone());
-            block = block.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(s::S16)
-                    .child(row(player.label(), detail))
-                    .child(
-                        Button::new(("settings-player-use", player as usize), "Use this path")
-                            .disabled(path.is_none() || pinned)
-                            .on_click(move |_, _, cx| {
-                                if let Some(path) = path.clone() {
-                                    let _ =
-                                        weak.update(cx, |this, cx| this.use_found_player(path, cx));
-                                }
-                            }),
-                    ),
+        };
+        let mut cards = vec![
+            OptionCard::new("settings-player-kinema", "Kinema")
+                .selected(*player == PlayerChoice::Embedded)
+                .disabled(!cfg!(feature = "gpu-surface") && *player != PlayerChoice::Embedded)
+                .status(kinema)
+                .tip(kinema_tip)
+                .on_click(choose(PlayerChoice::Embedded))
+                .into_any_element(),
+        ];
+        for external in ExternalPlayer::ALL {
+            let (title, tip, missing_tip) = match external {
+                ExternalPlayer::Mpv => (
+                    "mpv",
+                    "Opens in its own window with your mpv settings.",
+                    "Install mpv, or pick its program with Other.",
+                ),
+                ExternalPlayer::Vlc => (
+                    "VLC",
+                    "Opens in its own window with your VLC settings.",
+                    "Install VLC, or pick its program with Other.",
+                ),
+            };
+            let status = discovery_status(&self.players, external);
+            let found = self.players.found(external);
+            let selected = *player == external.choice();
+            let tip = match found {
+                Some(found) => format!("{tip}\n{}", found.path.display()),
+                None => missing_tip.into(),
+            };
+            cards.push(
+                OptionCard::new(("settings-player", external as usize), title)
+                    .selected(selected)
+                    .disabled(status.text == "Not found" && !selected)
+                    .status(status)
+                    .tip(tip)
+                    .on_click(choose(external.choice()))
+                    .into_any_element(),
             );
         }
-        block
-            .child(row("Custom path", self.custom_player.clone()))
-            .child(text(
-                "External MPV and VLC look up their executable again at each launch (PATH, then \
-                 the Windows App Paths registry, then standard install locations). Use this \
-                 path pins the found executable as the custom player. Custom paths must be \
-                 absolute; nothing is run until playback starts.",
-                p.subtle_foreground,
-            ))
+        let custom = match player {
+            PlayerChoice::Custom(path) => Some(path),
+            _ => None,
+        };
+        let weak = cx.entity().downgrade();
+        cards.push(
+            OptionCard::new("settings-player-other", "Other")
+                .selected(custom.is_some())
+                .status(match custom {
+                    Some(path) => Status::new(
+                        Tone::Ok,
+                        path.file_name()
+                            .map(|name| name.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "Chosen".into()),
+                    ),
+                    None => Status::new(Tone::Off, "Choose…"),
+                })
+                .tip(match custom {
+                    Some(path) => format!("{OTHER_TIP}\n{}", path.display()),
+                    None => OTHER_TIP.into(),
+                })
+                .on_click(move |_, window, cx| {
+                    let _ = weak.update(cx, |this, cx| this.pick_player(window, cx));
+                })
+                .into_any_element(),
+        );
+        div()
+            .id("settings-players")
+            .role(Role::RadioGroup)
+            .aria_label("Player")
+            .grid()
+            .grid_cols(if compact { 2 } else { 4 })
+            .gap(s::S8)
+            .children(cards)
             .into_any_element()
     }
-    pub(super) fn player_row(&self, weak: WeakEntity<Self>) -> AnyElement {
-        row(
-            "Player",
-            Segmented::new(
-                "settings-player",
-                [
-                    (PlayerChoice::Embedded, "Embedded MPV".into()),
-                    (PlayerChoice::Mpv, "External MPV".into()),
-                    (PlayerChoice::Vlc, "External VLC".into()),
-                ],
-                self.settings.player.clone(),
-            )
-            .on_change(move |value, _, cx| {
-                let _ = weak.update(cx, |this, cx| this.apply_player(value.clone(), cx));
-            }),
-        )
-    }
+
+    // The welcome sheet's Playback step reuses the cards and this line.
     /// Whether libmpv loads, and what is missing when it does not, with **Check again**.
     pub(super) fn libmpv_status(&self, p: theme::Palette, weak: WeakEntity<Self>) -> AnyElement {
         let (message, ink) = match &self.environment.libmpv {
-            Check::Checking => (libmpv_label(None), p.muted_foreground),
-            Check::Done(Ok(())) => (libmpv_label(Some(Ok(()))), p.success),
-            Check::Done(Err(failure)) => (libmpv_label(Some(Err(*failure))), p.destructive),
+            Check::Checking => (libmpv_label(None), p.ink_2),
+            Check::Done(Ok(())) => (libmpv_label(Some(Ok(()))), p.ok),
+            Check::Done(Err(failure)) => (libmpv_label(Some(Err(*failure))), p.err),
         };
         div()
             .flex()
@@ -275,14 +323,4 @@ pub(super) fn libmpv_label(result: Option<Result<(), kinema_mpv::PlaybackFailure
              External MPV or VLC do not need it."
         ),
     }
-}
-
-pub(super) fn player_preview(player: &PlayerChoice) -> String {
-    let executable = match player {
-        PlayerChoice::Embedded => return if cfg!(feature = "gpu-surface") { "GPU playback in a managed Kinema window. Requires SDR GPU interop; no CPU fallback. Windows/macOS runtime qualification pending." } else { "Embedded GPU backend not compiled. Enable gpu-surface, or choose external MPV, VLC, or a custom player." }.into(),
-        PlayerChoice::Mpv => "mpv".into(),
-        PlayerChoice::Vlc => "vlc".into(),
-        PlayerChoice::Custom(path) => path.to_string_lossy(),
-    };
-    format!("[{executable:?}, \"--\", \"http://127.0.0.1:<port>/<local-media>\"]")
 }

@@ -9,6 +9,7 @@
 //! owns both workers and its polling task; no blocking work runs on the UI thread.
 //! `needs_quit_confirmation` includes pending launches, not just active sessions.
 mod continuity;
+mod credentials;
 mod library_export;
 mod neighbours;
 mod personal;
@@ -18,6 +19,7 @@ mod search;
 pub(crate) use continuity::EpisodeLaunch;
 #[cfg(all(test, feature = "ui-probe-test"))]
 pub(crate) use continuity::{NeighbourEvent, SessionProbe, SwapError, SwapRequest, SwapStep};
+pub use credentials::CredentialCheck;
 pub(crate) use library_export::ExportStatus;
 pub use neighbours::DirectPlay;
 use neighbours::FlowStore;
@@ -213,12 +215,15 @@ pub enum CoordinatorEvent {
     App(AppEvent),
     OpenSettings,
     OpenSettingsAt(SettingsDestination),
-    /// Show the welcome sheets in the main window (Settings › General).
+    /// Show the welcome sheets in the main window (Settings › About › Setup guide).
     OpenWelcome,
     About,
     /// A player window asked for an episode whose stream needs a choice: show
     /// [`AppCoordinator::stream_picker`] in the main window.
     OpenStreamPicker,
+    /// The cached check of this credential changed; read it with
+    /// [`AppCoordinator::credential_check`].
+    CredentialCheck(crate::app::CredentialTarget),
     /// The answer to [`AppCoordinator::play_episode_direct`].
     DirectPlay {
         ticket: u64,
@@ -311,6 +316,7 @@ pub struct AppCoordinator {
     accepted_settings: Option<Settings>,
     pub tmdb_credential: Option<CredentialState>,
     pub credentials: Vec<(kinema_core::sources::DebridKind, CredentialState)>,
+    credential_checks: credentials::CredentialChecks,
     pub usage: Option<crate::media::UsageSnapshot>,
     pub sessions: Vec<SessionSnapshot>,
     embedded_sessions: std::collections::HashSet<String>,
@@ -379,8 +385,9 @@ pub struct AppCoordinator {
     pub(crate) fixture_similar: std::collections::HashMap<(u64, u32), crate::tmdb::TmdbPage>,
 }
 impl AppCoordinator {
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        let poll = cx.spawn(async move |this, cx| {
+    /// Owner of the worker polling loop; it ends with the coordinator.
+    fn poll_workers(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(80))
@@ -389,7 +396,18 @@ impl AppCoordinator {
                     break;
                 }
             }
-        });
+        })
+    }
+    /// Design lab only: back this fixture's personal records with a real
+    /// catalog worker over a throwaway store (see `detail::fixture_store`),
+    /// so reads, writes and Refresh go through the production local queue.
+    #[cfg(feature = "ui-probe")]
+    pub(crate) fn fixture_attach_store(&mut self, worker: CatalogWorker, cx: &mut Context<Self>) {
+        self.worker = Ok(worker);
+        self._poll = Self::poll_workers(cx);
+    }
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let poll = Self::poll_workers(cx);
         let mut this = Self {
             worker: CatalogWorker::spawn_default().map_err(|error| { tracing::error!(worker = "catalog", io_kind = ?error.kind(), "UI worker could not start"); error.to_string() }),
             app: AppWorker::spawn().map_err(|error| { tracing::error!(worker = "application", io_kind = ?error.kind(), "UI worker could not start"); error.to_string() }),
@@ -415,6 +433,7 @@ impl AppCoordinator {
             accepted_settings: None,
             tmdb_credential: None,
             credentials: Vec::new(),
+            credential_checks: Default::default(),
             usage: None,
             sessions: Vec::new(),
             embedded_sessions: Default::default(),
@@ -512,6 +531,7 @@ impl AppCoordinator {
             accepted_settings: Some(Settings::default()),
             tmdb_credential: None,
             credentials: Vec::new(),
+            credential_checks: Default::default(),
             usage: None,
             sessions: Vec::new(),
             embedded_sessions: Default::default(),
@@ -1036,6 +1056,9 @@ impl AppCoordinator {
             AppOutcome::Usage(_) | AppOutcome::SessionUpdates(_) | AppOutcome::Invalidated { .. }
         );
         let resolved = (!unsolicited).then(|| self.tracker.resolve(event.generation));
+        if !unsolicited {
+            self.apply_credential_outcome(&event, cx);
+        }
         self.embedded_replays.remove(&event.generation);
         // The preparation a start asked to keep, if any; claimed by its window below.
         let keep = self.take_keep_request(event.generation);
@@ -1320,9 +1343,6 @@ impl AppCoordinator {
                     self.reload_collection(cx);
                 }
                 self.refresh_detail_enrichment();
-            }
-            AppOutcome::MetadataCredential { status } => {
-                self.apply_credential_status(status.clone(), cx);
             }
             AppOutcome::Failed { message } => {
                 // Stream preparation/play failures show in the play panel and
@@ -1978,7 +1998,7 @@ impl AppCoordinator {
                         // generation, so late replies still remain stale.
                         self.tmdb_season.begin(true);
                         self.tmdb_season.cancel();
-                        self.load_local_details(local.title_id, cx);
+                        self.load_local_details(local.title_id, refresh, cx);
                         return;
                     }
                 }
@@ -3305,6 +3325,52 @@ mod detail_request_tests {
             c.load_similar(MediaKind::Movie, 91, 2, true, cx);
             assert_eq!(c.similar.value().map(|p| p.page), Some(2));
             assert!(c.similar.error().is_some());
+        });
+    }
+    /// A saved title without a provider route is re-read from storage on
+    /// refresh; its projection stays shown, and a failed read is reported.
+    #[test]
+    fn saved_only_title_refresh_keeps_its_projection_and_reports_failure() {
+        use crate::catalog::library::{LocalDetail, PersonalTitle};
+        use crate::controllers::coordinator::LocalBrowseTitle;
+        use kinema_core::{catalog_normalized::CanonicalTitle, library::TitleId};
+        let canonical = |id: i64| CanonicalTitle {
+            id,
+            kind: MediaKind::Movie,
+            identifiers: vec![],
+            fields: Default::default(),
+            provenance: vec![],
+            ratings: vec![],
+            updated_at: 0,
+        };
+        let detail = |id: i64| LocalDetail {
+            metadata: canonical(id),
+            personal: PersonalTitle {
+                title_id: TitleId::new(id).unwrap_or_else(|| panic!("id")),
+                kind: MediaKind::Movie,
+                added_at: None,
+                has_resume: false,
+                playback_progress: None,
+                movie_watch: None,
+                show_summary: None,
+            },
+            seasons: vec![],
+            episodes: vec![],
+        };
+        let mut cx = TestAppContext::single();
+        let c = cx.new(|cx| AppCoordinator::fixture(vec![], None, cx));
+        c.update(&mut cx, |c, cx| {
+            let saved = BrowseTitle::Local(LocalBrowseTitle::new(canonical(5)));
+            c.title_details(&saved, false, cx);
+            let g = c.local_details.begin(true);
+            c.local_details.fetched(g, detail(5), 1);
+            c.title_details(&saved, true, cx);
+            assert_eq!(c.local_details.value().map(|d| d.metadata.id), Some(5));
+            assert!(c.local_details.error().is_some());
+            // Another title never inherits the shown projection.
+            let other = BrowseTitle::Local(LocalBrowseTitle::new(canonical(6)));
+            c.title_details(&other, true, cx);
+            assert!(c.local_details.value().is_none());
         });
     }
 }

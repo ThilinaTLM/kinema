@@ -68,16 +68,31 @@ COMPOSITE_ROLES = {"page tab list", "list", "list box", "menu", "menu bar", "rad
 # so neighbouring hosts legitimately overlap by up to this much per side.
 RING_INSET = 4
 
-# Responsive profiles: logical window size and the minimum target size that
-# applies there. Touch and TV follow the 48 dp Android guideline.
+# Responsive profiles: logical window size, the minimum target size that
+# applies there, and the lab density (`--density`) `sweep --density auto`
+# uses there. Touch and TV follow the 48 dp Android guideline.
 PROFILES = {
-    "phone": {"size": (360, 780), "min_target": 48, "input": "touch"},
-    "phone-landscape": {"size": (780, 360), "min_target": 48, "input": "touch"},
-    "tablet": {"size": (800, 1280), "min_target": 48, "input": "touch"},
-    "tablet-landscape": {"size": (1280, 800), "min_target": 48, "input": "touch"},
-    "tv": {"size": (960, 540), "min_target": 48, "input": "dpad"},
-    "desktop": {"size": (1440, 900), "min_target": 24, "input": "pointer"},
+    "phone": {"size": (360, 780), "min_target": 48, "input": "touch", "density": "touch"},
+    "phone-landscape": {"size": (780, 360), "min_target": 48, "input": "touch", "density": "touch"},
+    "tablet": {"size": (800, 1280), "min_target": 48, "input": "touch", "density": "touch"},
+    "tablet-landscape": {"size": (1280, 800), "min_target": 48, "input": "touch", "density": "touch"},
+    "tv": {"size": (960, 540), "min_target": 48, "input": "dpad", "density": "tv"},
+    "desktop": {"size": (1440, 900), "min_target": 24, "input": "pointer", "density": "pointer"},
 }
+# Lab densities (`ui-probe --density`); pointer is the desktop default.
+DENSITIES = ("pointer", "touch", "tv")
+
+
+def sweep_density(profile: str, requested: str | None, current: str) -> str:
+    """Density to sweep `profile` at: the session's own unless `requested` is a
+    density name, or `auto` (the profile's density)."""
+    if requested is None:
+        return current
+    if requested == "auto":
+        return PROFILES[profile]["density"]
+    if requested not in DENSITIES:
+        raise DriverError(f"unknown density {requested!r}; use auto or one of {', '.join(DENSITIES)}")
+    return requested
 
 
 class DriverError(RuntimeError):
@@ -401,7 +416,9 @@ class Session:
     @classmethod
     def start(cls, scene: str = "components", size=(1280, 800), light=False, reduce_motion=False,
               scale: float = 1.0, name: str = "default", binary: Path = DEFAULT_BINARY,
-              extra_args=()) -> "Session":
+              extra_args=(), density: str = "pointer") -> "Session":
+        if density not in DENSITIES:
+            raise DriverError(f"unknown density {density!r}; use one of {', '.join(DENSITIES)}")
         if sys.platform != "linux":
             raise DriverError("the UI driver is Linux only (Xvfb + AT-SPI)")
         _require("Xvfb", "xdotool", "import", "dbus-daemon", "gdbus")
@@ -418,32 +435,52 @@ class Session:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         home = Path(tempfile.mkdtemp(prefix=f"kinema-uidriver-{name}-"))
         home.chmod(0o700)
-        env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TERM", "RUST_LOG", "RUST_BACKTRACE")}
+        env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TERM", "RUST_LOG", "RUST_BACKTRACE", "WGPU_VALIDATION",
+                                                          "KINEMA_LAB_FRAMES", "KINEMA_LAB_FRAME",
+                                                          "KINEMA_LAB_STREAMS")}
         env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / "config"), XDG_CACHE_HOME=str(home / "cache"),
                    XDG_DATA_HOME=str(home / "data"), XDG_RUNTIME_DIR=str(home), XDG_SESSION_TYPE="x11",
                    # Software Vulkan keeps Xvfb rendering independent of the host GPU when present.
                    **({"VK_DRIVER_FILES": os.environ["KINEMA_UI_PROBE_VULKAN_ICD"]}
                       if os.environ.get("KINEMA_UI_PROBE_VULKAN_ICD") else {}))
         pids: dict[str, int] = {}
+        args = [str(binary), "--lab", "--scene", scene, "--size", f"{size[0]}x{size[1]}"]
+        args += (["--light"] if light else []) + (["--reduce-motion"] if reduce_motion else [])
+        args += list(extra_args)
         info = {"home": str(home), "env": env, "pids": pids, "scene": scene, "scale": scale,
-                "binary": str(binary)}
+                "binary": str(binary), "args": args, "density": density}
         session = cls(name, info)
         try:
             session._spawn_stack(home, env, pids, scale)
-            args = [str(binary), "--lab", "--scene", scene, "--size", f"{size[0]}x{size[1]}"]
-            args += (["--light"] if light else []) + (["--reduce-motion"] if reduce_motion else [])
-            args += list(extra_args)
-            log = open(home / "app.log", "wb")
-            pids["app"] = subprocess.Popen(args, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL,
-                                           start_new_session=True).pid
-            info["window"] = info["main_window"] = _wait(lambda: session._find_window(), 20, "the lab window")
-            p.write_text(json.dumps(info, indent=2))
-            _wait(lambda: session._atspi_app() is not None, 15, "the accessibility tree")
-            session.settle(timeout=10)
+            session.launch(density)
         except BaseException:
             session.stop()
             raise
         return session
+
+    def launch(self, density: str) -> None:
+        """Start the lab in this session's display at `density`, replacing a
+        running lab (UI state resets; the window opens at the start size)."""
+        pids, home = self.info["pids"], Path(self.info["home"])
+        if "app" in pids:
+            _kill_group(pids.pop("app"))
+            _wait(lambda: self._find_window() is None, 10, "the previous lab window to close")
+        log = open(home / "app.log", "ab")
+        pids["app"] = subprocess.Popen([*self.info["args"], "--density", density], env=self.env, stdout=log,
+                                       stderr=log, stdin=subprocess.DEVNULL, start_new_session=True).pid
+        self.info["density"] = density
+        self.info["window"] = self.info["main_window"] = _wait(lambda: self._find_window(), 20, "the lab window")
+        self.path(self.name).write_text(json.dumps(self.info, indent=2))
+        # There is no window manager, so nothing focuses the window. GPUI caps
+        # an inactive window at 30 fps, which halves animation frame rates.
+        self.focus_window()
+        try:
+            _wait(lambda: self._atspi_app() is not None, 15, "the accessibility tree")
+        except DriverError as error:
+            log = home / "app.log"
+            tail = log.read_text(errors="replace")[-1500:] if log.exists() else ""
+            raise DriverError(f"{error}\n{tail}" if tail.strip() else str(error)) from None
+        self.settle(timeout=10)
 
     def _spawn_stack(self, home: Path, env: dict, pids: dict, scale: float) -> None:
         def spawn(key, args, **kw):
@@ -566,6 +603,7 @@ class Session:
             raise DriverError(f"{selector!r} matched {len(matches)} window(s). Windows: {listing}")
         self.info["window"] = matches[0][0]
         self._x("windowraise", matches[0][0], check=False)
+        self.focus_window()
         self._save()
         return matches[0]
 
@@ -578,6 +616,7 @@ class Session:
         if main not in ids:
             raise DriverError("no lab window is open any more; run `stop` then `start`")
         self.info["window"] = main
+        self.focus_window()
         self._save()
         return f"the active window closed; now on the main window {self.title()!r}"
 
@@ -972,6 +1011,48 @@ def filmstrip(video: Path, out: Path, fps: float = 4, columns: int = 4, width: i
     raise DriverError(f"ffmpeg could not make a filmstrip: {result.stderr.strip()[-600:]}")
 
 
+def distinct_times(diffs: list[tuple[float, float]], threshold: float = 12) -> list[float]:
+    """Timestamps of frames whose largest pixel change from the previous frame
+    exceeds `threshold` (0-255); x264 noise on a still frame stays below it."""
+    return [t for t, diff in diffs if diff > threshold]
+
+
+def motion_bursts(times: list[float], gap: float = 0.1) -> list[dict]:
+    """Group changed-frame timestamps into bursts split by more than `gap`
+    seconds of stillness; `rate` is distinct frames per second within a burst."""
+    bursts: list[list[float]] = []
+    for t in times:
+        if bursts and t - bursts[-1][-1] <= gap:
+            bursts[-1].append(t)
+        else:
+            bursts.append([t])
+    out = []
+    for b in bursts:
+        span = b[-1] - b[0]
+        out.append({"start": round(b[0], 3), "frames": len(b), "ms": round(span * 1000),
+                    "rate": round((len(b) - 1) / span, 1) if span > 0 else None})
+    return out
+
+
+def frame_rate(video: Path, crop: tuple[int, int, int, int] | None = None, threshold: float = 12) -> dict:
+    """Distinct frames per second in each burst of motion of a recording."""
+    _require("ffmpeg")
+    vf = (f"crop={crop[2]}:{crop[3]}:{crop[0]}:{crop[1]}," if crop else "") + \
+        "format=gray,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=-"
+    result = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(video), "-vf", vf,
+                             "-f", "null", "-"], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise DriverError(f"ffmpeg could not read {video}: {result.stderr.strip()[-600:]}")
+    diffs, t = [], None
+    for line in result.stdout.splitlines():
+        if m := re.search(r"pts_time:([0-9.]+)", line):
+            t = float(m.group(1))
+        elif (m := re.match(r"lavfi\.signalstats\.YMAX=([0-9.]+)", line)) and t is not None:
+            diffs.append((t, float(m.group(1))))
+    bursts = motion_bursts(distinct_times(diffs, threshold))
+    return {"frames": len(diffs) + 1, "bursts": bursts}
+
+
 def image_diff(before: Path, after: Path, out: Path | None = None, threshold: int = 0) -> dict:
     """Compare two screenshots: changed pixels, their bounding box, and
     optionally an image with the changed area marked in red."""
@@ -1014,16 +1095,22 @@ def _emit(args, value, text: str | None = None) -> None:
         print(text)
 
 
-def sweep(s: Session, profiles: list[str], out: Path, annotate: bool = True) -> dict:
+def sweep(s: Session, profiles: list[str], out: Path, annotate: bool = True, density: str | None = None) -> dict:
+    """`density`: None keeps the session's; `auto` or a name relaunches the lab
+    (resetting its UI state) whenever a profile needs another density."""
     out.mkdir(parents=True, exist_ok=True)
     scale = float(s.info.get("scale", 1.0))
     original = tuple(int(round(v / scale)) for v in s.geometry())
+    start_density = s.info.get("density", "pointer")
     s.park_pointer()
     report, sheet = {"scene": s.info.get("scene"), "scale": scale, "profiles": {}}, []
     try:
         for name in profiles:
             if name not in PROFILES:
                 raise DriverError(f"unknown profile {name!r}; known: {', '.join(PROFILES)}")
+            wanted = sweep_density(name, density, s.info.get("density", "pointer"))
+            if wanted != s.info.get("density", "pointer"):
+                s.launch(wanted)
             lw, lh = PROFILES[name]["size"]
             s.resize(lw, lh)
             s.park_pointer()
@@ -1035,11 +1122,13 @@ def sweep(s: Session, profiles: list[str], out: Path, annotate: bool = True) -> 
                 ann = out / f"{name}.annotated.png"
                 shutil.copy(shot, ann)
                 annotate_image(ann, snap, findings)
-            report["profiles"][name] = {"size": [lw, lh], "settle": settled, "findings": findings,
+            report["profiles"][name] = {"size": [lw, lh], "density": wanted, "settle": settled, "findings": findings,
                                         "tree": [n.to_json() for n in snap.nodes]}
-            sheet.append((f"{name} {lw}x{lh}", out / f"{name}{'.annotated' if annotate else ''}.png",
+            sheet.append((f"{name} {lw}x{lh}" + ("" if wanted == "pointer" else f" {wanted}"), out / f"{name}{'.annotated' if annotate else ''}.png",
                           len(findings)))
     finally:
+        if s.info.get("density", "pointer") != start_density:
+            s.launch(start_density)
         s.resize(*original)
     (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
     contact_sheet(sheet, out / "contact.png")
@@ -1058,6 +1147,7 @@ def main(argv=None) -> int:
     p.add_argument("--profile", choices=sorted(PROFILES), help="use a profile's size instead of --size")
     p.add_argument("--light", action="store_true")
     p.add_argument("--reduce-motion", action="store_true")
+    p.add_argument("--density", choices=DENSITIES, default="pointer", help="lab metrics (default pointer)")
     p.add_argument("--scale", type=float, default=1.0, help="UI scale via Xft.dpi (e.g. 2 for HiDPI)")
     p.add_argument("--binary", type=Path, default=DEFAULT_BINARY)
     sub.add_parser("stop", help="stop the session and delete its temporary home")
@@ -1107,6 +1197,8 @@ def main(argv=None) -> int:
     p.add_argument("out", nargs="?", type=Path)
     p.add_argument("--fps", type=float, default=4, help="frames sampled per second (max 48 kept)")
     p.add_argument("--crop", help="X,Y,W,H region in window pixels, enlarged in the strip")
+    p.add_argument("--rate", action="store_true",
+                   help="instead of a strip, print distinct frames/s in each burst of motion")
     p = sub.add_parser("diff", help="compare two PNGs (works without a session)")
     p.add_argument("before", type=Path)
     p.add_argument("after", type=Path)
@@ -1117,16 +1209,18 @@ def main(argv=None) -> int:
     p = sub.add_parser("sweep", help="resize through profiles: screenshots, audits, contact sheet")
     p.add_argument("--profiles", default=",".join(PROFILES))
     p.add_argument("--out", type=Path)
+    p.add_argument("--density", choices=("auto", *DENSITIES),
+                   help="relaunch the lab at this density, or each profile's with auto (default: the session's)")
 
     args = ap.parse_args(argv)
     try:
         if args.cmd == "start":
             size = PROFILES[args.profile]["size"] if args.profile else args.size or (1280, 800)
             s = Session.start(args.scene, size, args.light, args.reduce_motion, args.scale, args.session,
-                              args.binary)
+                              args.binary, density=args.density)
             w, h = s.geometry()
             _emit(args, {"session": args.session, "display": s.env["DISPLAY"], "window": s.window, "size": [w, h]},
-                  f"session {args.session}: scene {args.scene} {w}x{h} on private display {s.env['DISPLAY']}")
+                  f"session {args.session}: scene {args.scene} {w}x{h} ({args.density}) on private display {s.env['DISPLAY']}")
             return 0
         if args.cmd == "stop":
             path = Session.path(args.session)
@@ -1142,6 +1236,13 @@ def main(argv=None) -> int:
                 if not m:
                     raise DriverError("--crop is X,Y,W,H")
                 crop = tuple(int(v) for v in m.groups())
+            if args.rate:
+                result = frame_rate(args.video, crop)
+                _emit(args, result, "\n".join(
+                    [f"{result['frames']} frames, {len(result['bursts'])} burst(s) of motion"]
+                    + [f"  {b['start']:.2f}s: {b['frames']} distinct in {b['ms']} ms"
+                       + (f" = {b['rate']}/s" if b["rate"] else "") for b in result["bursts"]]))
+                return 0
             print(filmstrip(args.video, out, args.fps, crop=crop))
             return 0
         if args.cmd == "diff":
@@ -1167,8 +1268,9 @@ def main(argv=None) -> int:
             print(f"active window: {wid} {title!r}")
         elif args.cmd == "status":
             w, h = s.geometry()
-            _emit(args, {"scene": s.info["scene"], "size": [w, h], "display": s.env["DISPLAY"]},
-                  f"scene {s.info['scene']} {w}x{h} display {s.env['DISPLAY']}")
+            density = s.info.get("density", "pointer")
+            _emit(args, {"scene": s.info["scene"], "size": [w, h], "density": density, "display": s.env["DISPLAY"]},
+                  f"scene {s.info['scene']} {w}x{h} {density} display {s.env['DISPLAY']}")
         elif args.cmd == "tree":
             snap = s.snapshot(save_refs=True)
             others = [t for w, t in s.windows() if w != s.window]
@@ -1234,8 +1336,8 @@ def main(argv=None) -> int:
                 for f in findings) or "no findings")
         elif args.cmd == "sweep":
             out = args.out or STATE_DIR / "sweeps" / f"{s.info['scene']}-{time.strftime('%Y%m%d-%H%M%S')}"
-            report = sweep(s, [p.strip() for p in args.profiles.split(",") if p.strip()], out)
-            summary = "\n".join(f"{name:<17} {len(r['findings']):>3} finding(s)" + ("" if r["settle"] == "settled" else f" ({r['settle']})")
+            report = sweep(s, [p.strip() for p in args.profiles.split(",") if p.strip()], out, density=args.density)
+            summary = "\n".join(f"{name:<17} {r['density']:<8} {len(r['findings']):>3} finding(s)" + ("" if r["settle"] == "settled" else f" ({r['settle']})")
                                 for name, r in report["profiles"].items())
             _emit(args, {"out": str(out), **{k: len(v["findings"]) for k, v in report["profiles"].items()}},
                   f"{summary}\ncontact sheet: {out / 'contact.png'}\nreport: {out / 'report.json'}")

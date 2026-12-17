@@ -2,7 +2,9 @@
 //!
 //! GPUI applies every wheel event to the scroll offset at once, so a notched
 //! wheel (`ScrollDelta::Lines`) jumps several lines per click. [`SmoothWheel`]
-//! turns each notch into a short [`WHEEL`] glide instead. Attach its
+//! turns each notch into a short [`WHEEL`] spring glide instead; a notch
+//! that lands mid-glide retargets it and keeps its velocity, so a fast spin
+//! flows instead of surging from a standstill per notch. Attach its
 //! [`SmoothWheel::listener`] with `on_scroll_wheel` on the same element that
 //! tracks the handle, and paint its [`SmoothWheel::probe`] in the same frame.
 //! The probe records the offset before GPUI's own scroll handler applies the
@@ -27,6 +29,7 @@ use gpui::{
 };
 
 use super::{Tween, resolve, transition::Axis, transition::WHEEL};
+use crate::ui::theme::motion::Spring;
 use crate::ui::theme::{layout::controls::WHEEL_LINE, size};
 
 /// Pure glide state along one axis. Offsets are GPUI scroll offsets: `0` at
@@ -41,7 +44,7 @@ pub(crate) struct Glide {
 impl Default for Glide {
     fn default() -> Self {
         Self {
-            tween: Tween::at(0.),
+            tween: Tween::spatial(0.),
             last: None,
         }
     }
@@ -53,18 +56,32 @@ impl Glide {
     }
 
     /// Add one wheel step of `delta` from the displayed `current` offset.
-    /// Steps in the same direction stack onto the pending destination; a
-    /// reversal starts from where the content is now.
-    pub(crate) fn wheel(&mut self, now: f32, current: f32, delta: f32, max: f32, duration: f32) {
+    /// Steps in the same direction stack onto the pending destination and keep
+    /// the glide's velocity; a reversal starts from where the content is now.
+    /// `spring` is `None` under reduced motion (the step applies at once).
+    pub(crate) fn wheel(
+        &mut self,
+        now: f32,
+        current: f32,
+        delta: f32,
+        max: f32,
+        spring: Option<Spring>,
+    ) {
+        let continues = self.continues(current);
         let pending = self.tween.target() - current;
-        let base = if self.continues(current) && pending * delta > 0. {
+        let base = if continues && pending * delta > 0. {
             self.tween.target()
         } else {
             current
         };
         let target = (base + delta).clamp(-max.max(0.), 0.);
-        self.tween = Tween::at(current);
-        self.tween.retarget(now, target, 0., duration);
+        if !continues {
+            self.tween = Tween::spatial(current);
+        }
+        match spring {
+            Some(spring) => self.tween.retarget(now, target, 0., spring),
+            None => self.tween.snap(target),
+        }
         self.last = Some(current);
     }
 
@@ -163,7 +180,8 @@ impl SmoothWheel {
         let state = self.0.clone();
         let handle = handle.clone();
         let view = window.current_view();
-        let duration = resolve(WHEEL, cx).duration.as_secs_f32() * 1000.;
+        let wheel = resolve(WHEEL, cx);
+        let spring = (!wheel.is_instant()).then_some(wheel.spring);
         move |event, window, _| {
             let Some(before) = state.borrow_mut().before.take() else {
                 return;
@@ -186,7 +204,7 @@ impl SmoothWheel {
                     f32::from(current),
                     f32::from(delta),
                     f32::from(max),
-                    duration,
+                    spring,
                 );
                 // Zero duration (reduced motion) settles on this tick.
                 let value = s.glide.tick(now, f32::from(current));
@@ -252,76 +270,81 @@ fn frame(
 mod tests {
     use super::*;
 
-    const D: f32 = 180.;
+    const S: Option<Spring> = Some(Spring::SMOOTH);
+    const END: f32 = 2000.;
 
     #[test]
     fn a_notch_glides_from_the_current_offset_to_its_destination() {
         let mut g = Glide::default();
-        g.wheel(0., -100., -60., 1000., D);
+        g.wheel(0., -100., -60., 1000., S);
         assert!(g.active());
         assert_eq!(g.tick(0., -100.), Some(-100.));
         let mid = g.tick(60., -100.).unwrap();
         assert!(mid < -100. && mid > -160., "{mid}");
-        assert_eq!(g.tick(D, mid), Some(-160.));
+        assert_eq!(g.tick(END, mid), Some(-160.));
         assert!(!g.active());
-        assert_eq!(g.tick(D + 16., -160.), None);
+        assert_eq!(g.tick(END + 16., -160.), None);
     }
 
     #[test]
-    fn notches_in_one_direction_stack_onto_the_destination() {
+    fn notches_in_one_direction_stack_and_keep_momentum() {
         let mut g = Glide::default();
-        g.wheel(0., 0., -60., 1000., D);
+        g.wheel(0., 0., -60., 1000., S);
         let at = g.tick(30., 0.).unwrap();
-        g.wheel(30., at, -60., 1000., D);
-        assert_eq!(g.tick(30. + D, at), Some(-120.));
+        g.wheel(30., at, -60., 1000., S);
+        // The second notch continues at speed rather than restarting at rest.
+        let mut fresh = Glide::default();
+        fresh.wheel(30., at, -60., 1000., S);
+        let (mut a, mut b) = (g, fresh);
+        assert!(a.tick(46., at).unwrap() < b.tick(46., at).unwrap());
+        assert_eq!(g.tick(END, at), Some(-120.));
     }
 
     #[test]
     fn reversing_starts_from_the_current_offset() {
         let mut g = Glide::default();
-        g.wheel(0., 0., -60., 1000., D);
+        g.wheel(0., 0., -60., 1000., S);
         let at = g.tick(30., 0.).unwrap();
-        g.wheel(30., at, 60., 1000., D);
+        g.wheel(30., at, 60., 1000., S);
         // Clamped at the top: the pending -60 is discarded, not netted.
-        assert_eq!(g.tick(30. + D, at), Some(0.));
+        assert_eq!(g.tick(END, at), Some(0.));
         let mut g = Glide::default();
-        g.wheel(0., -500., -60., 1000., D);
+        g.wheel(0., -500., -60., 1000., S);
         let at = g.tick(30., -500.).unwrap();
-        g.wheel(30., at, 60., 1000., D);
-        assert!((g.tick(30. + D, at).unwrap() - (at + 60.)).abs() < 1e-3);
+        g.wheel(30., at, 60., 1000., S);
+        assert!((g.tick(END, at).unwrap() - (at + 60.)).abs() < 1e-3);
     }
 
     #[test]
     fn destinations_clamp_to_the_scroll_range() {
         let mut g = Glide::default();
-        g.wheel(0., -980., -60., 1000., D);
-        assert_eq!(g.tick(D, -980.), Some(-1000.));
+        g.wheel(0., -980., -60., 1000., S);
+        assert_eq!(g.tick(END, -980.), Some(-1000.));
         let mut g = Glide::default();
-        g.wheel(0., 0., 60., 1000., D);
-        assert_eq!(g.tick(D, 0.), Some(0.));
-        // Nothing to scroll.
+        g.wheel(0., 0., 60., 1000., S);
+        assert_eq!(g.tick(END, 0.), Some(0.));
         let mut g = Glide::default();
-        g.wheel(0., 0., -60., 0., D);
-        assert_eq!(g.tick(D, 0.), Some(0.));
+        g.wheel(0., 0., -60., 0., S);
+        assert_eq!(g.tick(END, 0.), Some(0.));
     }
 
     #[test]
     fn an_outside_scroll_makes_the_glide_yield() {
         let mut g = Glide::default();
-        g.wheel(0., 0., -60., 1000., D);
+        g.wheel(0., 0., -60., 1000., S);
         let at = g.tick(30., 0.).unwrap();
         // Keyboard, scrollbar or touchpad moved the content meanwhile.
         assert_eq!(g.tick(60., at - 200.), None);
         assert!(!g.active());
         // A stale pending destination does not leak into the next notch.
-        g.wheel(90., -300., -60., 1000., D);
-        assert_eq!(g.tick(90. + D, -300.), Some(-360.));
+        g.wheel(90., -300., -60., 1000., S);
+        assert_eq!(g.tick(90. + END, -300.), Some(-360.));
     }
 
     #[test]
-    fn zero_duration_settles_on_the_first_tick() {
+    fn reduced_motion_settles_on_the_first_tick() {
         let mut g = Glide::default();
-        g.wheel(0., -100., -60., 1000., 0.);
+        g.wheel(0., -100., -60., 1000., None);
         assert_eq!(g.tick(0., -100.), Some(-160.));
         assert!(!g.active());
     }

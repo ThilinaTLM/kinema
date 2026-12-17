@@ -7,28 +7,32 @@ use super::{
     detail::{Detail, OpenDetailTitle},
 };
 use crate::controllers::coordinator::{AppCoordinator, BrowseTitle, CoordinatorEvent};
-use crate::ui::theme::layout::browse::{SCRIM_RAMP, SEARCH_MIN_WIDTH, SEARCH_WIDTH};
+use crate::ui::theme::layout::browse::{SEARCH_MIN_WIDTH, SEARCH_WIDTH};
 use crate::ui::theme::{motion::timing, opacity};
 use crate::{
     ui::blocks::toolbar::{
-        NotificationBell, Toolbar, ToolbarChip, ToolbarGroup, TransferStatus, icon_cell,
+        LogoMark, NotificationBell, ScrollProbe, Toolbar, ToolbarChip, ToolbarGroup,
+        TransferStatus, icon_cell,
     },
+    ui::blocks::window_frame::{self, WindowControls, WindowFrame},
     ui::motion::{AnimateExt, transition::DISCLOSE},
+    ui::primitives::Tabs,
     ui::primitives::alert::AlertTone,
     ui::primitives::button::Button,
     ui::primitives::icon::IconName,
     ui::primitives::menu::Menu,
     ui::primitives::menu_item_icon,
+    ui::primitives::overlay::{Anchored, Placement},
     ui::primitives::popover::{Popover, PopoverAlign, PopoverHandle},
     ui::primitives::search_field::{SearchField, SearchFieldEvent},
     ui::primitives::segmented::Segmented,
     ui::primitives::text_input::TextInputEvent,
     ui::primitives::toast::{ToastHost, ToastSpec},
-    ui::theme::typography::{TextSize, TypeExt},
-    ui::theme::{self, size, space as s},
+    ui::theme::typography::{TextRole, TypeExt},
+    ui::theme::{self, space as s},
 };
 mod header;
-use header::{scope_face, scroll_scrim};
+use header::scope_face;
 mod routes;
 #[cfg(all(test, feature = "ui-probe-test"))]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
@@ -125,9 +129,7 @@ impl MainWindow {
         let transfers = cx.new(|cx| super::transfers::Transfers::new(coordinator.clone(), cx));
         let browse = cx.new(|cx| Browse::new(coordinator.clone(), cx));
         let search = cx.new(|cx| {
-            let mut s = SearchField::new(window, cx)
-                .shortcut_hint(SEARCH_HINT)
-                .toolbar_style();
+            let mut s = SearchField::new(window, cx).shortcut_hint(SEARCH_HINT);
             s.set_placeholder(Scope::Discover.search_placeholder(), cx);
             s
         });
@@ -254,18 +256,38 @@ impl MainWindow {
     }
 }
 
+impl MainWindow {
+    /// Close goes through the main-window close route (quit confirmation
+    /// while sessions are active), like the window manager's close.
+    fn window_controls(&self) -> WindowControls {
+        let coordinator = self.coordinator.downgrade();
+        WindowControls::new().on_close(move |window, cx| {
+            if let Some(coordinator) = coordinator.upgrade() {
+                crate::controllers::lifecycle::close_main(&coordinator, window, cx);
+            } else {
+                cx.quit();
+            }
+        })
+    }
+}
+
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *theme::palette(cx);
+        let m = theme::metrics(cx);
         let scope = self.browse.read(cx).scope();
         self.sync_toasts(cx);
         let in_detail = matches!(self.route, Route::Detail(_));
         let inset = if in_detail {
-            super::detail::page_inset(window.viewport_size().width)
+            super::detail::page_inset(
+                crate::ui::blocks::window_frame::content_size(window, cx).width,
+                m.page_inset.x,
+            )
         } else {
-            size::PAGE_INSET
+            m.page_inset.x
         };
-        let compact = window.viewport_size().width < theme::layout::browse::COMPACT_BELOW;
+        let compact = crate::ui::blocks::window_frame::content_size(window, cx).width
+            < theme::layout::thresholds::HEADER_COMPACT_BELOW;
         let toolbar = if in_detail {
             let on_streams =
                 matches!(&self.route, Route::Detail(d) if d.read(cx).on_streams_page());
@@ -276,37 +298,34 @@ impl Render for MainWindow {
             };
             Toolbar::new()
                 .inset(inset)
-                .leading({
-                    // Same glass chip face and 32 px height as the other header
-                    // controls; the visible label is the destination, the
-                    // accessible name and tooltip keep the plain Back wording.
-                    let p = *theme::palette(cx);
+                .leading(
+                    // A quiet title-bar icon like the global tools; the
+                    // tooltip names the destination, the accessible name
+                    // keeps the plain Back wording.
                     div()
-                        .id("detail-back")
-                        .debug_selector(|| "detail-back".into())
                         .flex_none()
-                        .rounded(theme::radius::LG)
-                        .role(Role::Button)
-                        .aria_label(SharedString::from(back_name))
-                        .focusable()
-                        .tab_stop(true)
-                        .focus_visible(move |s| s.border(size::FOCUS_RING).border_color(p.ring))
-                        .tooltip(crate::ui::primitives::tooltip::tooltip(back_name))
-                        .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
-                        .child(ToolbarChip::new(IconName::ArrowLeft, back_label).chevron(false))
-                })
+                        .debug_selector(|| "detail-back".into())
+                        .child(
+                            Button::icon_button("detail-back", IconName::ArrowLeft, back_label)
+                                .name(back_name)
+                                .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
+                        ),
+                )
                 .trailing(self.global_group(window, cx))
+                .window_controls(self.window_controls())
         } else {
             Toolbar::new()
                 .inset(inset)
                 .center_width(SEARCH_WIDTH, SEARCH_MIN_WIDTH)
-                .leading(self.scope_control(scope, compact, cx))
-                .leading(self.kind_control(scope, cx))
+                .when(!compact, |toolbar| toolbar.leading(LogoMark))
+                .leading(self.scope_control(scope, cx))
+                .leading(self.kind_control(scope, compact, cx))
                 .center(self.search.clone())
                 .trailing(self.filters_control(scope, compact, cx))
                 .trailing(self.global_group(window, cx))
+                .window_controls(self.window_controls())
         };
-        let scrolled: Rc<dyn Fn(&App) -> Pixels> = match &self.route {
+        let scrolled: ScrollProbe = match &self.route {
             Route::Browse => {
                 let browse = self.browse.clone();
                 Rc::new(move |cx| browse.read(cx).scrolled_under_header())
@@ -316,13 +335,15 @@ impl Render for MainWindow {
                 Rc::new(move |cx| detail.read(cx).scrolled_under_header())
             }
         };
+        let toolbar = toolbar.scrolled(scrolled);
         let body = match &self.route {
             Route::Browse => self.browse.clone().into_any_element(),
             Route::Detail(detail) => detail.clone().into_any_element(),
         };
         let confirmation = self.coordinator.read(cx).quit_requested
             && self.coordinator.read(cx).needs_quit_confirmation();
-        div()
+        let corners = window_frame::frame_corners(window, cx);
+        let root = div()
             .id("v3-main")
             .track_focus(&self.focus)
             .key_context("KinemaMain")
@@ -397,35 +418,25 @@ impl Render for MainWindow {
             .relative()
             .flex()
             .flex_col()
-            .bg(p.background)
-            .text_color(p.foreground)
-            .text(TextSize::Base)
-            .child(div().flex_1().min_h_0().child(body))
-            .child(scroll_scrim(scrolled, p.background))
+            .text_color(p.ink_1)
+            .text(TextRole::Body)
+            .child(window_frame::rounded_to_frame(
+                div().absolute().inset_0().bg(p.canvas),
+                corners,
+            ))
+            // The title bar, then the page below it: content never scrolls
+            // under the header.
             .child(toolbar)
+            .child(div().relative().flex_1().min_h_0().child(body))
             .child({
                 // One toast region per window: top-right, just below the header
                 // (never over it), aligned with the header's right edge.
                 let right = inset;
                 div()
                     .absolute()
-                    .top(size::PAGE_TOP + s::S8)
+                    .top(m.toolbar_height() + s::S8)
                     .right(right)
                     .child(self.toasts.clone())
-            })
-            .when_some(self.menu.clone(), |el, menu| {
-                el.child(
-                    deferred(
-                        anchored()
-                            .anchor(Anchor::TopRight)
-                            .position(point(
-                                window.viewport_size().width - inset,
-                                size::TOOLBAR_HEIGHT + s::S8,
-                            ))
-                            .child(menu),
-                    )
-                    .with_priority(10),
-                )
             })
             .when_some(self.welcome.clone(), |el, welcome| el.child(welcome))
             .when(confirmation, |el| {
@@ -435,6 +446,7 @@ impl Render for MainWindow {
                     self.coordinator.read(cx).active_sessions(),
                     crate::controllers::lifecycle::is_close_fallback(cx),
                 ))
-            })
+            });
+        WindowFrame::new().child(root)
     }
 }

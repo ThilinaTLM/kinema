@@ -5,11 +5,19 @@
 //! Up/Down scroll by a line, PageUp/PageDown by a page, Home/End jump to the
 //! ends. The overlay scrollbar is pointer-only and hidden from assistive
 //! technology; scrolling itself is not announced.
+//!
+//! Lamp: the scrollbar is a thin, low-opacity ink thumb (4 px, 6 px and
+//! brighter under the pointer) that appears while scrolling and fades out
+//! after `SCROLLBAR_IDLE`; it never takes layout space.
 use crate::ui::theme::layout::controls;
 use crate::ui::theme::opacity;
 use crate::{
-    ui::motion::{self, transition::CROSSFADE},
-    ui::theme::{palette, size, space},
+    ui::motion::{
+        self,
+        interaction::{focus_ring, focus_visible},
+        transition::CROSSFADE,
+    },
+    ui::theme::{metrics, palette, size, space},
 };
 use gpui::{prelude::*, *};
 use std::{cell::Cell, rc::Rc, time::Instant};
@@ -37,7 +45,7 @@ fn thumb_height(handle: &ScrollHandle) -> Pixels {
         return viewport;
     }
     (viewport * (viewport / content))
-        .max(space::S20)
+        .max(controls::SCROLLBAR_THUMB_MIN)
         .min(viewport)
 }
 #[derive(IntoElement)]
@@ -82,6 +90,14 @@ impl ScrollArea {
 impl RenderOnce for ScrollArea {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
+        let m = metrics(cx);
+        let focus = window
+            .use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| {
+                cx.focus_handle().tab_stop(true)
+            })
+            .read(cx)
+            .clone();
+        let ring = focus_visible(&focus, window);
         let keys = self.handle.clone();
         let paint_handle = self.handle.clone();
         let pointer = self.handle.clone();
@@ -144,9 +160,8 @@ impl RenderOnce for ScrollArea {
                     .overflow_y_scroll()
                     .track_scroll(&self.handle)
                     .on_scroll_wheel(wheel)
-                    .focusable()
+                    .track_focus(&focus)
                     .tab_stop(true)
-                    .focus_visible(move |s| s.border(size::FOCUS_RING).border_color(p.ring))
                     .on_key_down(move |event, window, cx| {
                         let mut offset = keys.offset();
                         let Some(y) = key_target(
@@ -171,8 +186,7 @@ impl RenderOnce for ScrollArea {
                     .right_0()
                     .top_0()
                     .bottom_0()
-                    .w(space::S6)
-                    .hover(|s| s.w(controls::SCROLLBAR_HOVER_WIDTH))
+                    .w(controls::SCROLLBAR_HOVER_WIDTH)
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                         let bounds = pointer.bounds();
@@ -206,7 +220,7 @@ impl RenderOnce for ScrollArea {
                                 }
                                 let fraction = viewport / (viewport + max);
                                 let height = (bounds.size.height * fraction)
-                                    .max(space::S20)
+                                    .max(controls::SCROLLBAR_THUMB_MIN)
                                     .min(bounds.size.height);
                                 let progress = (-paint_handle.offset().y / max).clamp(0.0, 1.0);
                                 let top = bounds.top() + (bounds.size.height - height) * progress;
@@ -216,8 +230,9 @@ impl RenderOnce for ScrollArea {
                                 if (last - offset).abs() > size::SUBPIXEL {
                                     activity.set((offset, Instant::now()));
                                 }
-                                let active = fade_drag.get().is_some()
+                                let pointed = fade_drag.get().is_some()
                                     || bounds.contains(&window.mouse_position());
+                                let active = pointed;
                                 let alpha = if reduced || active {
                                     1.0
                                 } else {
@@ -236,21 +251,28 @@ impl RenderOnce for ScrollArea {
                                         if t < 1.0 {
                                             window.request_animation_frame();
                                         }
-                                        fade.ease.apply(t)
+                                        fade.progress_at(t)
                                     };
-                                    1.0 - t * (1.0 - opacity::SCROLLBAR_IDLE)
+                                    1.0 - t
                                 };
+                                if alpha <= 0.0 {
+                                    return;
+                                }
                                 // Slim rounded thumb inset from the edge; widens on hover.
-                                let width = if active {
-                                    bounds.size.width.min(space::S6)
+                                let (width, ink) = if pointed {
+                                    (
+                                        controls::SCROLLBAR_THUMB_HOVER,
+                                        opacity::SCROLLBAR_INK_HOVER,
+                                    )
                                 } else {
-                                    bounds.size.width.min(space::S4)
+                                    (controls::SCROLLBAR_THUMB, opacity::SCROLLBAR_INK)
                                 };
+                                let width = bounds.size.width.min(width);
                                 let left = bounds.right() - width - space::S2;
                                 window.paint_quad(
                                     fill(
                                         Bounds::new(point(left, top), size(width, height)),
-                                        p.input.opacity(p.input.a * alpha),
+                                        p.ink_1.opacity(ink * alpha),
                                     )
                                     .corner_radii(width / 2.0),
                                 );
@@ -259,6 +281,7 @@ impl RenderOnce for ScrollArea {
                         .size_full(),
                     ),
             )
+            .when(ring, |el| el.child(focus_ring(&p, &m, Pixels::ZERO)))
     }
 }
 

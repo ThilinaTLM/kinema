@@ -4,22 +4,38 @@
 //! [`Popover::label`] (or by its content). Enter/Space/Down open the panel and
 //! move focus into it; Esc or an outside press closes it and returns focus to
 //! the trigger. The panel is a `Dialog` carrying the same name. It is
-//! nonmodal, so Tab may leave it. The trigger focus ring follows the host
-//! radius.
+//! nonmodal, so Tab may leave it. The trigger is a [`Pressable`]: its focus
+//! ring sits inside the trigger edge (`radius::POSTER`, the header chip radius),
+//! over the face, and never shifts layout. Faces draw their own hover fill.
+//!
+//! Presentation: anchored below the trigger, or a bottom sheet (with a Tab
+//! trap) where `overlay::presentation_for` asks for one; see
+//! [`Popover::presentation`].
 use crate::{
     ui::motion::{
         Presence,
-        transition::{POPUP_IN, POPUP_OUT},
+        transition::{POPUP_IN, POPUP_OUT, SHEET},
     },
-    ui::theme::{elevation, palette, radius, size, space},
+    ui::primitives::Pressable,
+    ui::primitives::overlay::{self, Anchored, Layer, Placement, Presentation},
+    ui::theme::{metrics, palette, radius, space},
 };
 use gpui::{prelude::*, *};
+
+/// Shadows window-level Escape bindings (such as Back) inside an open panel,
+/// so Escape reaches the panel's own key handler and only closes it. GPUI
+/// dispatches bindings before key listeners.
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("escape", NoAction, Some(KEY_CONTEXT))]);
+}
+const KEY_CONTEXT: &str = "KinemaPopover";
 
 struct PopoverState {
     presence: Entity<Presence>,
     focus: FocusHandle,
     trigger: FocusHandle,
     on_open: Option<OnOpen>,
+    presentation: Presentation,
     _presence: Subscription,
 }
 type OnOpen = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
@@ -82,8 +98,10 @@ pub enum PopoverAlign {
 type TriggerBuilder = Box<dyn FnOnce(bool) -> AnyElement>;
 type ContentBuilder = Box<dyn FnOnce(PopoverHandle, &mut Window, &mut App) -> AnyElement>;
 
-/// The trigger toggles a floating panel below its bounds. Content may contain
-/// arbitrary interactive children; this is intentionally not a modal focus trap.
+/// The trigger toggles a floating panel below its bounds (or a bottom sheet,
+/// see [`Popover::presentation`]). Content may contain arbitrary interactive
+/// children. Anchored, it is intentionally not a modal focus trap; as a bottom
+/// sheet it traps Tab.
 #[derive(IntoElement)]
 pub struct Popover {
     id: ElementId,
@@ -91,6 +109,7 @@ pub struct Popover {
     content: Option<ContentBuilder>,
     align: PopoverAlign,
     label: Option<SharedString>,
+    presentation: Option<Presentation>,
     on_handle: Option<Box<dyn FnOnce(PopoverHandle)>>,
     on_open: Option<OnOpen>,
 }
@@ -102,6 +121,7 @@ impl Popover {
             content: None,
             align: PopoverAlign::Start,
             label: None,
+            presentation: None,
             on_handle: None,
             on_open: None,
         }
@@ -146,6 +166,12 @@ impl Popover {
         self.align = align;
         self
     }
+    /// Force a presentation. By default it follows the window class and
+    /// density (`overlay::presentation`), which is always anchored on desktop.
+    pub fn presentation(mut self, presentation: Presentation) -> Self {
+        self.presentation = Some(presentation);
+        self
+    }
     /// Accessible name of the trigger when its content is icon-only.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
@@ -162,14 +188,31 @@ impl RenderOnce for Popover {
                 focus: cx.focus_handle(),
                 trigger: cx.focus_handle().tab_stop(true),
                 on_open: None,
+                presentation: Presentation::Anchored,
             }
         });
+        let presentation = self
+            .presentation
+            .unwrap_or_else(|| overlay::presentation(window, cx));
         let on_open = self.on_open.take();
-        state.update(cx, |state, _| state.on_open = on_open);
+        state.update(cx, |state, cx| {
+            state.on_open = on_open;
+            if state.presentation != presentation {
+                state.presentation = presentation;
+                let (enter, exit) = match presentation {
+                    Presentation::Anchored => (POPUP_IN, POPUP_OUT),
+                    Presentation::BottomSheet => (SHEET, SHEET),
+                };
+                state
+                    .presence
+                    .update(cx, |presence, _| presence.set_transitions(enter, exit));
+            }
+        });
         if let Some(callback) = self.on_handle {
             callback(PopoverHandle(state.clone()));
         }
         let p = *palette(cx);
+        let m = metrics(cx);
         let click_state = state.clone();
         let key_state = state.clone();
         let presence = state.read(cx).presence.clone();
@@ -177,15 +220,11 @@ impl RenderOnce for Popover {
         let trigger = self.trigger.map(|build| build(open));
         let panel_label = self.label.clone();
         let mut root = div().id(self.id).relative().flex().flex_col().child(
-            div()
-                .id("popover-trigger")
-                .track_focus(&state.read(cx).trigger)
-                .tab_stop(true)
-                .role(Role::Button)
-                .aria_expanded(open)
-                .when_some(self.label, |el, label| el.aria_label(label))
-                .rounded(radius::LG)
-                .focus_visible(move |s| s.border(size::FOCUS_RING).border_color(p.ring))
+            Pressable::new("popover-trigger", Role::Button)
+                .focus_handle(state.read(cx).trigger.clone())
+                .expanded(open)
+                .when_some(self.label, |el, label| el.name(label))
+                .rounded(radius::POSTER)
                 .on_click(move |_, window, cx| {
                     click_state.update(cx, |this, cx| {
                         if this.is_open(cx) {
@@ -208,20 +247,19 @@ impl RenderOnce for Popover {
         if presence.read(cx).is_visible() {
             let outside_state = state.clone();
             let key_state = state.clone();
-            let panel = div()
+            let max = overlay::max_size(window.viewport_size());
+            let anchored = presentation == Presentation::Anchored;
+            let panel = overlay::surface(presentation, window, cx)
                 .id("popover-panel")
+                .key_context(KEY_CONTEXT)
                 .role(Role::Dialog)
                 .when_some(panel_label, |el, label| el.aria_label(label))
                 .track_focus(&state.read(cx).focus)
                 .occlude()
-                .max_w(window.viewport_size().width - space::S16)
-                .bg(p.popover)
-                .rounded(radius::XL)
-                .border_1()
-                .border_color(p.border)
-                .shadow(elevation::lg(&p))
-                .text_color(p.foreground)
-                .max_h((window.viewport_size().height - space::S16).max(size::ROW))
+                .when(anchored, |el| {
+                    el.max_w(max.width).max_h(max.height.max(m.row))
+                })
+                .text_color(p.ink_1)
                 .overflow_y_scroll()
                 .p(space::S12)
                 .on_mouse_down_out(move |_, window, cx| {
@@ -238,21 +276,15 @@ impl RenderOnce for Popover {
                         .map(|build| build(PopoverHandle(state.clone()), window, cx)),
                 );
             let panel = presence.read(cx).animate(panel, "popover", cx);
-            let (edge, corner) = match self.align {
-                PopoverAlign::Start => (div().absolute().top_full().left_0(), Anchor::TopLeft),
-                PopoverAlign::End => (div().absolute().top_full().right_0(), Anchor::TopRight),
-            };
             root = root.child(
-                edge.child(
-                    deferred(
-                        anchored()
-                            .anchor(corner)
-                            .offset(point(Pixels::ZERO, space::S6))
-                            .snap_to_window_with_margin(space::S8)
-                            .child(panel),
-                    )
-                    .priority(5),
-                ),
+                Anchored::parent("popover-overlay")
+                    .placement(match self.align {
+                        PopoverAlign::Start => Placement::BOTTOM_START,
+                        PopoverAlign::End => Placement::BOTTOM_END,
+                    })
+                    .layer(Layer::Popover)
+                    .presentation(presentation)
+                    .child(panel),
             );
         }
         root
@@ -272,6 +304,67 @@ mod interaction_tests {
                 .trigger(div().child("Open"))
                 .content(div().child("Panel"))
         }
+    }
+    gpui::actions!(popover_test, [HostBack]);
+    /// A page that binds Escape to Back around the popover, like the main window.
+    struct Host {
+        backs: usize,
+    }
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            use gpui::{InteractiveElement, Styled};
+            div()
+                .key_context("PopoverTestHost")
+                .size_full()
+                .on_action(cx.listener(|this, _: &HostBack, _, _| this.backs += 1))
+                .child(
+                    Popover::new("test-popover")
+                        .trigger(div().child("Open"))
+                        .content(div().child("Panel")),
+                )
+        }
+    }
+    #[gpui::test]
+    fn escape_closes_the_panel_without_reaching_a_page_back_binding(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::ui::theme::init(cx);
+            crate::ui::theme::set_reduce_motion(true, cx);
+            super::bind_keys(cx);
+            cx.bind_keys([gpui::KeyBinding::new(
+                "escape",
+                HostBack,
+                Some("PopoverTestHost"),
+            )]);
+        });
+        let window = cx.add_window(|_, _| Host { backs: 0 });
+        let Ok(trigger) = cx.update_window(window.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.focused(cx)
+        }) else {
+            panic!("could not draw host");
+        };
+        let Some(trigger) = trigger else {
+            panic!("trigger did not receive focus");
+        };
+        cx.simulate_keystrokes(window.into(), "space");
+        let drawn = cx.update_window(window.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+        });
+        assert!(drawn.is_ok(), "could not draw panel: {drawn:?}");
+        cx.simulate_keystrokes(window.into(), "escape");
+        let closed = cx.update_window(window.into(), |_, window, _| trigger.is_focused(window));
+        assert_eq!(closed.ok(), Some(true), "Escape closes the panel");
+        let backs = window
+            .read_with(cx, |host, _| host.backs)
+            .unwrap_or_else(|e| panic!("host: {e}"));
+        assert_eq!(backs, 0, "the page's Back binding does not fire");
+        // With the panel closed, Escape reaches the page again.
+        cx.simulate_keystrokes(window.into(), "escape");
+        let backs = window
+            .read_with(cx, |host, _| host.backs)
+            .unwrap_or_else(|e| panic!("host: {e}"));
+        assert_eq!(backs, 1);
     }
     #[gpui::test]
     fn escape_returns_to_trigger(cx: &mut TestAppContext) {

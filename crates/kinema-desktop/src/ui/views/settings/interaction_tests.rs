@@ -3,76 +3,6 @@ use super::*;
 use ::core::prelude::v1::test;
 
 #[gpui::test]
-fn secret_is_cleared_on_submission_and_backpressure(cx: &mut TestAppContext) {
-    cx.update(theme::init);
-    let handle = cx.add_window(|window, cx| {
-        let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
-        SettingsWindow::fixture(coordinator, Section::Accounts, window, cx)
-    });
-    handle
-        .update(cx, |view, _, cx| {
-            view.editing = Some(Account::Tmdb);
-            view.secret
-                .update(cx, |input, cx| input.set_text("fixture-only-value", cx));
-            view.submit_secret(cx);
-            assert_eq!(view.secret.read(cx).text(), "");
-            assert!(view.editing.is_none());
-            assert_eq!(view.status.get(&Account::Tmdb), Some(&AccountStatus::Saved));
-            // The workerless coordinator rejects this command, yet text must
-            // already be gone. A retry requires re-entering the token.
-            view.fixture = false;
-            view.editing = Some(Account::RealDebrid);
-            view.secret
-                .update(cx, |input, cx| input.set_text("fixture-only-value", cx));
-            view.submit_secret(cx);
-            assert_eq!(view.secret.read(cx).text(), "");
-            assert!(view.errors.contains_key(Account::RealDebrid.label()));
-        })
-        .unwrap();
-}
-
-#[gpui::test]
-fn stale_credential_results_are_ignored(cx: &mut TestAppContext) {
-    cx.update(theme::init);
-    let handle = cx.add_window(|window, cx| {
-        let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
-        SettingsWindow::fixture(coordinator, Section::Accounts, window, cx)
-    });
-    handle
-        .update(cx, |view, _, cx| {
-            for generation in [10, 11] {
-                view.pending.insert(
-                    generation,
-                    Pending::Credential(Account::Tmdb, CredentialOperation::Test),
-                );
-            }
-            view.latest_account.insert(Account::Tmdb, 11);
-            view.outcome(
-                &crate::app::AppEvent {
-                    generation: 10,
-                    outcome: AppOutcome::Failed {
-                        message: crate::tmdb::TmdbError::RejectedCredential.to_string(),
-                    },
-                },
-                cx,
-            );
-            assert_eq!(view.status.get(&Account::Tmdb), Some(&AccountStatus::Saved));
-            view.outcome(
-                &crate::app::AppEvent {
-                    generation: 11,
-                    outcome: AppOutcome::TmdbCredentialChecked,
-                },
-                cx,
-            );
-            assert_eq!(
-                view.status.get(&Account::Tmdb),
-                Some(&AccountStatus::Verified)
-            );
-        })
-        .unwrap();
-}
-
-#[gpui::test]
 fn failed_save_reconciles_preview_without_a_settings_view(cx: &mut TestAppContext) {
     cx.update(theme::init);
     let coordinator = cx.new(|cx| {
@@ -108,7 +38,7 @@ fn settings_window_is_reused_and_closing_does_not_quit_main(cx: &mut TestAppCont
     let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
     cx.update(|cx| {
         install(&coordinator, cx);
-        open(coordinator.clone(), Section::Accounts, cx);
+        open(coordinator.clone(), Section::Services, cx);
         let first = cx.global::<SettingsWindows>().window.unwrap();
         open(coordinator.clone(), Section::About, cx);
         assert_eq!(first, cx.global::<SettingsWindows>().window.unwrap());
@@ -135,235 +65,372 @@ fn settings_window_is_reused_and_closing_does_not_quit_main(cx: &mut TestAppCont
     });
 }
 
-fn os_event(generation: u64, outcome: AppOutcome) -> crate::app::AppEvent {
-    crate::app::AppEvent {
-        generation,
-        outcome,
-    }
+fn fixture_window(section: Section, cx: &mut TestAppContext) -> WindowHandle<SettingsWindow> {
+    cx.update(theme::init);
+    let handle = cx.add_window(move |window, cx| {
+        let coordinator = cx.new(|cx| {
+            let mut state = AppCoordinator::fixture(Vec::new(), None, cx);
+            state.settings = Some(Settings::default());
+            state
+        });
+        SettingsWindow::fixture(coordinator, section, window, cx)
+    });
+    cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+    handle
 }
-fn os_failed(error: impl ToString) -> AppOutcome {
-    AppOutcome::Failed {
-        message: error.to_string(),
+
+#[gpui::test]
+fn sections_open_and_phone_back_returns_to_the_list(cx: &mut TestAppContext) {
+    let handle = fixture_window(Section::Services, cx);
+    handle
+        .update(cx, |view, window, cx| {
+            assert_eq!(view.section, Section::Services);
+            view.back_to_sections(window, cx);
+            assert!(!view.page_open);
+            view.select_section(Section::Storage, cx);
+            assert_eq!(view.section, Section::Storage);
+            assert!(view.page_open);
+            // Only warn and error mark the sidebar.
+            view.set_services_attention(Some(Tone::Ok), cx);
+            assert_eq!(view.services_attention(), None);
+            view.set_services_attention(Some(Tone::Error), cx);
+            assert_eq!(view.services_attention(), Some(Tone::Error));
+            view.set_services_attention(None, cx);
+            assert_eq!(view.services_attention(), None);
+        })
+        .unwrap();
+    // Every section renders.
+    for section in Section::ALL {
+        handle
+            .update(cx, |view, _, cx| view.select_section(section, cx))
+            .unwrap();
+        cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
     }
 }
 
 #[gpui::test]
-fn opensubtitles_test_results_set_each_rows_status(cx: &mut TestAppContext) {
-    use crate::app::{OpenSubtitlesAllowance, OpenSubtitlesPart};
-    use crate::credentials::CredentialError;
-    use crate::providers::opensubtitles::OpenSubtitlesError as E;
-    cx.update(theme::init);
-    let handle = cx.add_window(|window, cx| {
-        let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
-        SettingsWindow::fixture(coordinator, Section::Accounts, window, cx)
-    });
+fn limit_presets_apply_and_custom_keeps_the_field(cx: &mut TestAppContext) {
+    const GB: u64 = 1024 * 1024 * 1024;
+    let handle = fixture_window(Section::Storage, cx);
     handle
         .update(cx, |view, _, cx| {
-            let key = Account::OpenSubtitlesKey;
-            let login = Account::OpenSubtitlesLogin;
-            let mut generation = 100;
-            let mut run = |view: &mut SettingsWindow,
-                           account,
-                           operation,
-                           outcome: AppOutcome,
-                           cx: &mut Context<SettingsWindow>| {
-                generation += 1;
-                view.pending
-                    .insert(generation, Pending::Credential(account, operation));
-                view.latest_account.insert(account, generation);
-                view.outcome(&os_event(generation, outcome), cx);
-                assert!(!view.latest_account.contains_key(&account));
-            };
-            let checked = |part, allowance| AppOutcome::OpenSubtitlesChecked { part, allowance };
-            view.status.insert(key, AccountStatus::Saved);
-            view.status.insert(login, AccountStatus::Saved);
-
-            run(
-                view,
-                key,
-                CredentialOperation::Test,
-                checked(OpenSubtitlesPart::ApiKey, None),
-                cx,
-            );
-            assert_eq!(view.status[&key], AccountStatus::Verified);
-            assert!(view.os_note.is_none());
-
-            let allowance = OpenSubtitlesAllowance {
-                remaining: Some(17),
-                allowed: Some(20),
-            };
-            run(
-                view,
-                login,
-                CredentialOperation::Test,
-                checked(OpenSubtitlesPart::Login, Some(allowance)),
-                cx,
-            );
-            assert_eq!(view.status[&login], AccountStatus::Verified);
+            assert!(!view.custom_limit, "the default is a preset");
+            view.choose_limit(Some(50), cx);
+            assert_eq!(view.settings.media_limit_bytes, 50 * GB);
+            assert_eq!(view.limit.read(cx).text(), "50");
+            view.choose_limit(None, cx);
+            assert!(view.custom_limit);
             assert_eq!(
-                view.os_note.as_deref(),
-                Some("Signed in. 17 of 20 downloads left today.")
+                view.settings.media_limit_bytes,
+                50 * GB,
+                "Custom alone changes nothing"
             );
-
-            // Each failure keeps its own meaning.
-            run(
-                view,
-                key,
-                CredentialOperation::Test,
-                os_failed(E::ApiKeyRejected),
-                cx,
-            );
-            assert_eq!(view.status[&key], AccountStatus::Rejected);
-            run(
-                view,
-                login,
-                CredentialOperation::Test,
-                os_failed(E::LoginRejected),
-                cx,
-            );
-            assert_eq!(view.status[&login], AccountStatus::Rejected);
-            assert!(view.os_note.is_none());
-            run(
-                view,
-                key,
-                CredentialOperation::Test,
-                os_failed(E::ServiceFailure),
-                cx,
-            );
-            assert_eq!(view.status[&key], AccountStatus::ServiceFailure);
-            run(
-                view,
-                key,
-                CredentialOperation::Test,
-                os_failed(E::Network),
-                cx,
-            );
-            assert_eq!(view.status[&key], AccountStatus::ServiceFailure);
-            run(
-                view,
-                key,
-                CredentialOperation::Test,
-                os_failed(CredentialError::Missing),
-                cx,
-            );
-            assert_eq!(view.status[&key], AccountStatus::Missing);
-            run(
-                view,
-                key,
-                CredentialOperation::Test,
-                os_failed(CredentialError::Unavailable),
-                cx,
-            );
-            assert_eq!(view.status[&key], AccountStatus::Unavailable);
-            assert!(view.errors.contains_key(key.label()));
-
-            // A bad key found while testing the login marks the key, not the login.
-            view.status.insert(key, AccountStatus::Saved);
-            run(
-                view,
-                login,
-                CredentialOperation::Test,
-                os_failed(E::ApiKeyRejected),
-                cx,
-            );
-            assert_eq!(view.status[&key], AccountStatus::Rejected);
-            assert_eq!(view.status[&login], AccountStatus::Saved);
+            view.limit.update(cx, |input, cx| input.set_text("35", cx));
+            view.apply_limit(cx);
+            assert_eq!(view.settings.media_limit_bytes, 35 * GB);
+            view.limit.update(cx, |input, cx| input.set_text("0", cx));
+            view.apply_limit(cx);
+            assert!(view.errors.contains_key("Cache limit"));
+            assert_eq!(view.settings.media_limit_bytes, 35 * GB);
+            view.choose_limit(Some(10), cx);
+            assert!(!view.custom_limit);
+            assert!(!view.errors.contains_key("Cache limit"));
+            assert_eq!(view.settings.media_limit_bytes, 10 * GB);
         })
         .unwrap();
 }
 
 #[gpui::test]
-fn opensubtitles_save_remove_and_load_results_follow_stored_parts(cx: &mut TestAppContext) {
-    use crate::credentials::{CredentialError, OpenSubtitlesStatus};
-    cx.update(theme::init);
-    let handle = cx.add_window(|window, cx| {
-        let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
-        SettingsWindow::fixture(coordinator, Section::Accounts, window, cx)
-    });
+fn a_picked_player_is_stored_only_when_usable(cx: &mut TestAppContext) {
+    let handle = fixture_window(Section::Playback, cx);
     handle
         .update(cx, |view, _, cx| {
-            let key = Account::OpenSubtitlesKey;
-            let login = Account::OpenSubtitlesLogin;
-            let stored = |api_key, login| AppOutcome::OpenSubtitles {
-                status: OpenSubtitlesStatus { api_key, login },
-            };
-            for (account, operation, outcome, expected) in [
-                (
-                    login,
-                    CredentialOperation::Save,
-                    stored(true, true),
-                    AccountStatus::Saved,
-                ),
-                (
-                    key,
-                    CredentialOperation::Remove,
-                    stored(false, true),
-                    AccountStatus::Missing,
-                ),
-                (
-                    login,
-                    CredentialOperation::Remove,
-                    stored(false, false),
-                    AccountStatus::Missing,
-                ),
-                (
-                    key,
-                    CredentialOperation::Save,
-                    os_failed(CredentialError::AccessDenied),
-                    AccountStatus::Unavailable,
-                ),
-            ] {
-                view.pending
-                    .insert(7, Pending::Credential(account, operation));
-                view.latest_account.insert(account, 7);
-                view.outcome(&os_event(7, outcome), cx);
-                assert_eq!(view.status[&account], expected);
-            }
-            // Load sets both rows, but never overwrites a row with an operation in flight.
-            view.latest_account.insert(login, 9);
-            view.pending.insert(8, Pending::OpenSubtitlesLoad);
-            view.outcome(&os_event(8, stored(true, true)), cx);
-            assert_eq!(view.status[&key], AccountStatus::Saved);
-            assert_eq!(view.status[&login], AccountStatus::Missing);
-            view.latest_account.clear();
-            view.pending.insert(10, Pending::OpenSubtitlesLoad);
-            view.outcome(&os_event(10, os_failed(CredentialError::Unavailable)), cx);
-            for account in Account::OPENSUBTITLES {
-                assert_eq!(view.status[&account], AccountStatus::Unavailable);
-            }
+            view.use_picked_player(std::path::Path::new("relative/mpv"), cx);
+            assert_eq!(view.settings.player, PlayerChoice::Embedded);
+            assert!(view.errors.contains_key("Player"));
+            let program = std::env::temp_dir().join("mplayer.exe");
+            view.use_picked_player(&program, cx);
+            assert_eq!(view.settings.player, PlayerChoice::Custom(program));
+            assert!(!view.errors.contains_key("Player"));
         })
         .unwrap();
 }
 
 #[gpui::test]
-fn opensubtitles_login_entry_needs_both_fields_and_clears_them(cx: &mut TestAppContext) {
-    cx.update(theme::init);
-    let handle = cx.add_window(|window, cx| {
-        let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
-        SettingsWindow::fixture(coordinator, Section::Accounts, window, cx)
-    });
+fn subtitle_moves_apply_and_the_list_redraws(cx: &mut TestAppContext) {
+    let handle = fixture_window(Section::Playback, cx);
     handle
         .update(cx, |view, _, cx| {
-            let login = Account::OpenSubtitlesLogin;
-            view.editing = Some(login);
-            view.secret_user
-                .update(cx, |input, cx| input.set_text("someone", cx));
-            view.submit_secret(cx);
-            assert!(view.errors.contains_key(login.label()), "password missing");
-            assert_eq!(view.secret_user.read(cx).text(), "");
-            assert_eq!(view.status[&login], AccountStatus::Missing);
+            view.change("Subtitles", SettingChange::SubtitleAdd("es"), cx);
+            view.change("Subtitles", SettingChange::SubtitleAdd("pt"), cx);
+            view.change("Subtitles", SettingChange::SubtitleMove("pt", 0), cx);
+            assert_eq!(view.settings.subtitle_languages.codes(), ["pt", "en", "es"]);
+        })
+        .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+}
 
-            view.errors.clear();
-            view.editing = Some(login);
-            view.secret_user
-                .update(cx, |input, cx| input.set_text("someone", cx));
+// ── Services ─────────────────────────────────────────────────────────────────
+use crate::app::{AppEvent, CredentialFailure, CredentialTarget};
+use services::{Presence, ServiceState};
+
+const RD: CredentialTarget = CredentialTarget::Debrid(DebridKind::RealDebrid);
+
+fn services_window(
+    state: FixtureServices,
+    cx: &mut TestAppContext,
+) -> WindowHandle<SettingsWindow> {
+    let handle = fixture_window(Section::Services, cx);
+    handle
+        .update(cx, |view, _, cx| view.fixture_services(state, cx))
+        .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+    handle
+}
+/// Opens Real-Debrid's panel with a pasted value and a save "in flight".
+fn pending_connect(view: &mut SettingsWindow, generation: u64, cx: &mut Context<SettingsWindow>) {
+    view.open_connect(Service::RealDebrid, None, cx);
+    view.secret
+        .update(cx, |input, cx| input.set_text("fixture-token", cx));
+    view.pending.insert(
+        generation,
+        Pending::Connect {
+            service: Service::RealDebrid,
+            target: RD,
+        },
+    );
+    if let Some(panel) = &mut view.connect {
+        panel.pending = Some((generation, RD));
+    }
+}
+fn debrid_presence(view: &SettingsWindow, cx: &App) -> Presence {
+    let state = view.coordinator.read(cx);
+    Presence::of(
+        state
+            .credentials
+            .iter()
+            .find(|(kind, _)| *kind == DebridKind::RealDebrid)
+            .map(|(_, s)| s),
+    )
+}
+
+#[gpui::test]
+fn a_rejected_or_unreachable_paste_keeps_the_field_and_saves_nothing(cx: &mut TestAppContext) {
+    let handle = services_window(FixtureServices::Fresh, cx);
+    for (generation, failure, line) in [
+        (
+            7,
+            CredentialFailure::Rejected(RD),
+            "Real-Debrid didn't accept this API token.",
+        ),
+        (
+            8,
+            CredentialFailure::Unreachable,
+            "Couldn't reach Real-Debrid.",
+        ),
+    ] {
+        handle
+            .update(cx, |view, _, cx| {
+                pending_connect(view, generation, cx);
+                view.outcome(
+                    &AppEvent {
+                        generation,
+                        outcome: AppOutcome::CredentialFailed {
+                            target: RD,
+                            failure,
+                        },
+                    },
+                    cx,
+                );
+                let panel = view.connect.clone().expect("the panel stays open");
+                assert_eq!(panel.error.as_deref(), Some(line));
+                assert_eq!(panel.pending, None);
+                assert_eq!(view.secret.read(cx).text(), "fixture-token");
+                assert_eq!(debrid_presence(view, cx), Presence::Missing);
+                assert_eq!(
+                    view.service_state(Service::RealDebrid, cx),
+                    ServiceState::Missing
+                );
+            })
+            .unwrap();
+        cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+    }
+    // A result for a panel that was cancelled meanwhile changes nothing.
+    handle
+        .update(cx, |view, _, cx| {
+            pending_connect(view, 9, cx);
+            view.close_connect(cx);
+            assert_eq!(view.secret.read(cx).text(), "", "cancel drops the paste");
+            view.outcome(
+                &AppEvent {
+                    generation: 9,
+                    outcome: AppOutcome::CredentialFailed {
+                        target: RD,
+                        failure: CredentialFailure::Rejected(RD),
+                    },
+                },
+                cx,
+            );
+            assert!(view.connect.is_none());
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn connect_and_save_without_checking_clear_the_field_and_set_the_status(cx: &mut TestAppContext) {
+    let handle = services_window(FixtureServices::Fresh, cx);
+    handle
+        .update(cx, |view, _, cx| {
+            assert_eq!(view.services_attention(), Some(Tone::Warn));
+            view.open_connect(Service::RealDebrid, None, cx);
+            view.submit_connect(true, cx);
+            // Nothing pasted: an error line, nothing sent.
+            assert_eq!(
+                view.connect.as_ref().and_then(|p| p.error.as_deref()),
+                Some("Paste the API token first.")
+            );
             view.secret
-                .update(cx, |input, cx| input.set_text("fixture-password", cx));
-            view.submit_secret(cx);
-            assert!(view.errors.is_empty());
+                .update(cx, |input, cx| input.set_text("fixture-token", cx));
+            view.submit_connect(true, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    handle
+        .update(cx, |view, _, cx| {
+            assert!(view.connect.is_none(), "success closes the panel");
             assert_eq!(view.secret.read(cx).text(), "");
-            assert_eq!(view.secret_user.read(cx).text(), "");
-            assert_eq!(view.status[&login], AccountStatus::Saved);
+            assert_eq!(debrid_presence(view, cx), Presence::Present);
+            assert_eq!(
+                view.service_state(Service::RealDebrid, cx),
+                ServiceState::Connected(Some("tlm".into()))
+            );
+            assert_eq!(view.services_attention(), None, "a debrid is connected");
+            view.open_connect(Service::Tmdb, None, cx);
+            view.secret
+                .update(cx, |input, cx| input.set_text("fixture-token", cx));
+            view.submit_connect(false, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    handle
+        .update(cx, |view, _, cx| {
+            assert!(view.connect.is_none());
+            assert_eq!(view.secret.read(cx).text(), "");
+            let state = view.service_state(Service::Tmdb, cx);
+            assert_eq!(state, ServiceState::NotChecked);
+            assert_eq!(state.status(Service::Tmdb).text.as_ref(), "Not checked");
+        })
+        .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+}
+
+#[gpui::test]
+fn opensubtitles_connects_the_key_then_the_login(cx: &mut TestAppContext) {
+    let handle = services_window(FixtureServices::Fresh, cx);
+    handle
+        .update(cx, |view, _, cx| {
+            view.open_connect(Service::OpenSubtitles, None, cx);
+            view.secret
+                .update(cx, |input, cx| input.set_text("fixture-key", cx));
+            view.username
+                .update(cx, |input, cx| input.set_text("tlm", cx));
+            view.submit_connect(true, cx);
+            assert_eq!(
+                view.connect.as_ref().and_then(|p| p.error.as_deref()),
+                Some("Enter both a username and a password.")
+            );
+            view.password
+                .update(cx, |input, cx| input.set_text("fixture-password", cx));
+            view.submit_connect(true, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    handle
+        .update(cx, |view, _, cx| {
+            assert!(view.connect.is_none());
+            assert_eq!(view.opensubtitles.key, Presence::Present);
+            assert_eq!(view.opensubtitles.login, Presence::Present);
+            for input in [&view.secret, &view.username, &view.password] {
+                assert_eq!(input.read(cx).text(), "");
+            }
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn a_busy_worker_is_said_and_the_paste_is_kept(cx: &mut TestAppContext) {
+    let handle = services_window(FixtureServices::Fresh, cx);
+    handle
+        .update(cx, |view, _, cx| {
+            // The workerless coordinator refuses every command.
+            view.fixture = false;
+            view.open_connect(Service::Tmdb, None, cx);
+            view.secret
+                .update(cx, |input, cx| input.set_text("fixture-token", cx));
+            view.submit_connect(true, cx);
+            assert_eq!(
+                view.connect.as_ref().and_then(|p| p.error.as_deref()),
+                Some("Kinema is busy. Try again.")
+            );
+            assert_eq!(view.secret.read(cx).text(), "fixture-token");
+            // Changing rows drops it.
+            view.open_connect(Service::AllDebrid, None, cx);
+            assert_eq!(view.secret.read(cx).text(), "");
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn use_for_streams_disconnect_and_banners(cx: &mut TestAppContext) {
+    let handle = services_window(FixtureServices::Ready, cx);
+    handle
+        .update(cx, |view, _, cx| {
+            assert_eq!(view.services_attention(), None);
+            assert_eq!(view.settings.debrid, DebridKind::RealDebrid);
+            view.use_for_streams(Service::AllDebrid, cx);
+            assert_eq!(view.settings.debrid, DebridKind::AllDebrid);
+            view.use_for_streams(Service::Tmdb, cx);
+            assert_eq!(view.settings.debrid, DebridKind::AllDebrid);
+        })
+        .unwrap();
+    handle
+        .update(cx, |view, _, cx| view.disconnect(Service::RealDebrid, cx))
+        .unwrap();
+    cx.run_until_parked();
+    handle
+        .update(cx, |view, _, cx| {
+            assert_eq!(debrid_presence(view, cx), Presence::Missing);
+            assert_eq!(view.services_attention(), Some(Tone::Warn));
+            view.fixture_services(FixtureServices::Rejected, cx);
+            assert_eq!(view.services_attention(), Some(Tone::Error));
+            assert_eq!(
+                view.service_state(Service::RealDebrid, cx),
+                ServiceState::Rejected(RD)
+            );
+            view.fixture_services(FixtureServices::Keyring, cx);
+            assert_eq!(view.services_attention(), Some(Tone::Error));
+        })
+        .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+}
+
+#[gpui::test]
+fn search_with_changes_the_primary_provider(cx: &mut TestAppContext) {
+    let handle = services_window(FixtureServices::Ready, cx);
+    handle
+        .update(cx, |view, _, cx| {
+            view.change("Search with", SettingChange::Primary(ProviderId::Tmdb), cx);
+            assert_eq!(
+                services::search_with(&view.settings.metadata_priority, true),
+                ProviderId::Tmdb
+            );
         })
         .unwrap();
 }
@@ -524,40 +591,40 @@ fn welcome_step_change_drops_a_half_typed_secret(cx: &mut TestAppContext) {
     let (handle, _, _) = welcome_host(WelcomeStep::Metadata, cx);
     let welcome = welcome_of(handle, cx);
     welcome.update(cx, |view, cx| {
-        view.editing = Some(Account::Tmdb);
+        view.open_connect(Service::Tmdb, None, cx);
         view.secret
             .update(cx, |input, cx| input.set_text("fixture-only-value", cx));
         view.welcome_go(WelcomeStep::Debrid, cx);
-        assert!(view.editing.is_none());
+        assert!(view.connect.is_none());
         assert_eq!(view.secret.read(cx).text(), "");
-        assert_eq!(
-            view.status.get(&Account::Tmdb),
-            Some(&AccountStatus::Missing)
-        );
+        assert_eq!(view.service_state(Service::Tmdb, cx), ServiceState::Missing);
     });
 }
 
 #[gpui::test]
-fn keyring_unavailable_shows_the_settings_guidance_on_welcome_rows(cx: &mut TestAppContext) {
+fn welcome_rows_are_the_services_rows(cx: &mut TestAppContext) {
     let (handle, _, _) = welcome_host(WelcomeStep::Debrid, cx);
     let welcome = welcome_of(handle, cx);
-    welcome.update(cx, |view, _| {
-        view.fixture_keyring_unavailable();
-        let guidance = view
-            .unavailable_guidance(Account::RealDebrid, AccountStatus::Unavailable)
-            .unwrap();
-        assert!(guidance.starts_with("Secure credential storage is unavailable"));
-        assert!(guidance.contains("OS keyring"));
-        // A field error already explains it; the row does not repeat it.
-        view.errors
-            .insert(Account::RealDebrid.label(), "fixture error".into());
-        assert!(
-            view.unavailable_guidance(Account::RealDebrid, AccountStatus::Unavailable)
-                .is_none()
+    welcome.update(cx, |view, cx| {
+        // Same connect flow as Settings › Services.
+        view.open_connect(Service::AllDebrid, None, cx);
+        view.secret
+            .update(cx, |input, cx| input.set_text("fixture-token", cx));
+        view.submit_connect(false, cx);
+    });
+    cx.run_until_parked();
+    welcome.update(cx, |view, cx| {
+        assert!(view.connect.is_none());
+        assert_eq!(
+            view.service_state(Service::AllDebrid, cx),
+            ServiceState::NotChecked
         );
-        assert!(
-            view.unavailable_guidance(Account::Tmdb, AccountStatus::Missing)
-                .is_none()
+        view.fixture_services(FixtureServices::Keyring, cx);
+        assert_eq!(
+            view.service_state(Service::RealDebrid, cx),
+            ServiceState::Unavailable
         );
     });
+    cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
 }

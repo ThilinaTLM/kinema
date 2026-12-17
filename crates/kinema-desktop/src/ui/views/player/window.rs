@@ -277,6 +277,10 @@ impl PlayerWindow {
             fixture_image: None,
             #[cfg(feature = "ui-probe")]
             fixture_subtitles: false,
+            #[cfg(feature = "ui-probe")]
+            fixture_controls: false,
+            buffering_since: None,
+            buffering_reveal: None,
             #[cfg(feature = "gpu-surface")]
             gpu_frame: None,
             last_activity: Instant::now(),
@@ -664,6 +668,29 @@ impl PlayerWindow {
         cx.notify();
     }
 
+    /// Track a cache stall over video; schedule one redraw for the spinner.
+    /// Returns whether the stall started or ended.
+    fn observe_buffering(&mut self, cx: &mut Context<Self>) -> bool {
+        let stalled = self.state.paused_for_cache && !self.failed();
+        match (stalled, self.buffering_since) {
+            (true, None) => {
+                self.buffering_since = Some(Instant::now());
+                self.buffering_reveal = Some(cx.spawn(async move |view, cx| {
+                    cx.background_executor()
+                        .timer(timing::BUFFERING_SPINNER_DELAY)
+                        .await;
+                    let _ = view.update(cx, |_, cx| cx.notify());
+                }));
+                true
+            }
+            (false, Some(_)) => {
+                self.buffering_since = None;
+                self.buffering_reveal = None;
+                true
+            }
+            _ => false,
+        }
+    }
     pub(super) fn sample(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let sample_started = self.diagnostics.as_ref().map(|_| Instant::now());
         let mut state_changed = false;
@@ -739,6 +766,7 @@ impl PlayerWindow {
                 "Embedded GPU playback unavailable"
             );
         }
+        state_changed |= self.observe_buffering(cx);
         self.sample_progress(cx);
         self.observe_swap(cx);
         self.observe_carry(cx);
@@ -1032,7 +1060,7 @@ impl PlayerWindow {
             self.chrome_visible(window),
             // Controls, bottom inset and the fade above them, so subtitles are not dimmed.
             f32::from(dock + DOCK_BOTTOM_INSET + DOCK_FADE + s::S8),
-            f32::from(window.viewport_size().height),
+            f32::from(crate::ui::blocks::window_frame::content_size(window, cx).height),
         );
         if self.subtitle_position != Some(desired) {
             // Recorded even on failure so an unsupported backend is not retried
@@ -1134,6 +1162,10 @@ impl PlayerWindow {
     fn has_backend(&self) -> bool {
         #[cfg(all(test, feature = "ui-probe-test"))]
         if self.fixture_backend.is_some() {
+            return true;
+        }
+        #[cfg(feature = "ui-probe")]
+        if self.fixture_controls {
             return true;
         }
         self.player.is_some()
@@ -1255,7 +1287,8 @@ impl Render for PlayerWindow {
         };
         let entity = cx.weak_entity();
         let has_video = self.has_video();
-        div().id("kinema-player").key_context("KinemaPlayer").relative().size_full().overflow_hidden().bg(p.background).text_color(p.foreground).font_family(typography::UI_FAMILY)
+        let corners = crate::ui::blocks::window_frame::frame_corners(window, cx);
+        crate::ui::blocks::window_frame::WindowFrame::new().child(crate::ui::blocks::window_frame::rounded_to_frame(div(), corners).id("kinema-player").key_context("KinemaPlayer").relative().size_full().overflow_hidden().bg(p.canvas).text_color(p.ink_1).font_family(typography::UI_FAMILY)
             .on_action(cx.listener(|view, _: &TogglePlayback, window, cx| view.shortcut(Sid::TogglePlayback, window, cx)))
             .on_action(cx.listener(|view, _: &SeekBack, window, cx| view.shortcut(Sid::SeekBack, window, cx)))
             .on_action(cx.listener(|view, _: &SeekForward, window, cx| view.shortcut(Sid::SeekForward, window, cx)))
@@ -1321,15 +1354,19 @@ impl Render for PlayerWindow {
                 .when(self.mode == PlayerChoice::Embedded && !failed, |element| element.child(self.embedded_video())))
             .when(failed || !has_video, |element| element.child(
                 div().absolute().inset_0().flex().flex_col().items_center().justify_center().gap(s::S12).when(failed, |panel| panel.bg(p.scrim))
-                    .child(div().text(TextSize::Xl).weight(Weight::Semibold).child(if failed { "Playback unavailable" } else if self.state.ended { "Playback finished" } else if self.state.paused_for_cache { "Buffering…" } else if self.state.loading || self.player.is_none() { "Opening media…" } else { "Audio playback" }))
-                    .child(div().max_w(size::SHEET_WIDTH).px(s::S24).text(TextSize::Base).text_color(p.muted_foreground).child(if let Some(message) = handoff_message { message } else if failed && self.mode == PlayerChoice::Embedded { embedded_help() } else if failed { "Playback stopped. Choose external MPV or VLC in Settings → Playback, then try again. If libmpv is missing, install its runtime first." } else if self.state.loading || self.player.is_none() { "Preparing the embedded player. You can close this window at any time." } else { "Use the controls below. Press K to play or pause." }))
+                    .child(div().text(TextRole::Headline).weight(Weight::Semibold).child(if failed { "Playback unavailable" } else if self.state.ended { "Playback finished" } else if self.state.paused_for_cache { "Buffering…" } else if self.state.loading || self.player.is_none() { "Opening media…" } else { "Audio playback" }))
+                    .child(div().max_w(size::SHEET_WIDTH).px(s::S24).text(TextRole::Body).text_color(p.ink_2).child(if let Some(message) = handoff_message { message } else if failed && self.mode == PlayerChoice::Embedded { embedded_help() } else if failed { "Playback stopped. Choose external MPV or VLC in Settings → Playback, then try again. If libmpv is missing, install its runtime first." } else if self.state.loading || self.player.is_none() { "Preparing the embedded player. You can close this window at any time." } else { "Use the controls below. Press K to play or pause." }))
                     .when(failed && self.mode == PlayerChoice::Embedded, |panel| panel.child(
-                        div().max_w(size::SHEET_WIDTH).px(s::S24).text(TextSize::Base).text_color(p.muted_foreground)
+                        div().max_w(size::SHEET_WIDTH).px(s::S24).text(TextRole::Body).text_color(p.ink_2)
                             .child(failure_label(failure_reason(&self.state, self.failure_reason)))
                     ))
                     .children(handoff_actions)
                     // Backend errors may contain media URLs; never display/log
                     // their raw contents (signed stream URLs can be credentials).
+            ))
+            .when(has_video && !failed && buffering_spinner_shown(self.buffering_since, Instant::now()), |element| element.child(
+                div().absolute().inset_0().flex().items_center().justify_center()
+                    .child(crate::ui::primitives::Spinner::new("player-buffering").size(player::BUFFERING_SPINNER).color(p.ink_1).label("Buffering"))
             ))
             .child(canvas(move |bounds, window, cx| {
                 let scale = window.scale_factor();
@@ -1347,8 +1384,8 @@ impl Render for PlayerWindow {
                 let first_play = self.progress.as_ref().is_some_and(|p| p.usable_checkpoint().is_none());
                 let mismatch = self.progress.as_ref().is_some_and(|p| p.phase == ProgressPhase::Mismatch);
                 element.child(div().absolute().inset_0().occlude().bg(p.scrim).flex().flex_col().items_center().justify_center().gap(s::S16)
-                    .child(div().text(TextSize::Xl).weight(Weight::Semibold).child(if unavailable && first_play { "Playback could not start" } else if unavailable { "Saved position cannot be resumed" } else if mismatch { "This source has a different duration" } else { "Resume this replay?" }))
-                    .child(div().text(TextSize::Base).child(if unavailable && first_play { "Playback readiness could not be confirmed. Retry, or try playing without saving progress." } else if unavailable { "Playback readiness or resume could not be confirmed. Your saved progress is unchanged." } else if mismatch { "Resume at the saved time, or start over. Your saved progress is unchanged until playback is ready." } else { "Resume your saved position, or play from the beginning." }))
+                    .child(div().text(TextRole::Headline).weight(Weight::Semibold).child(if unavailable && first_play { "Playback could not start" } else if unavailable { "Saved position cannot be resumed" } else if mismatch { "This source has a different duration" } else { "Resume this replay?" }))
+                    .child(div().text(TextRole::Body).child(if unavailable && first_play { "Playback readiness could not be confirmed. Retry, or try playing without saving progress." } else if unavailable { "Playback readiness or resume could not be confirmed. Your saved progress is unchanged." } else if mismatch { "Resume at the saved time, or start over. Your saved progress is unchanged until playback is ready." } else { "Resume your saved position, or play from the beginning." }))
                     .when(!unavailable, |panel| panel.child(Button::new("progress-resume", if mismatch { "Resume anyway" } else { "Resume" }).on_click(cx.listener(|view, _, _, cx| view.choose_progress(true, cx)))))
                     .when(unavailable, |panel| panel
                         .child(Button::new("progress-retry-startup", "Retry").on_click(cx.listener(|view, _, _, cx| view.retry_startup(cx))))
@@ -1357,14 +1394,14 @@ impl Render for PlayerWindow {
             })
             .when(self.progress.as_ref().is_some_and(|p| p.notice && matches!(p.phase, ProgressPhase::Ready | ProgressPhase::Reset)), |element| {
                 element.child(div().absolute().inset_0().occlude().bg(p.scrim).flex().flex_col().items_center().justify_center().gap(s::S16)
-                    .child(div().text(TextSize::Xl).weight(Weight::Semibold).child("Progress could not be saved"))
-                    .child(div().text(TextSize::Base).child("Your saved progress is unchanged. Retry saving, or play without saving progress."))
+                    .child(div().text(TextRole::Headline).weight(Weight::Semibold).child("Progress could not be saved"))
+                    .child(div().text(TextRole::Body).child("Your saved progress is unchanged. Retry saving, or play without saving progress."))
                     .child(Button::new("progress-retry-saving", "Retry saving").on_click(cx.listener(|view, _, _, cx| view.retry_progress_ready(cx))))
                     .child(Button::new("progress-untracked", "Play without saving").on_click(cx.listener(|view, _, _, cx| view.play_without_saving(cx)))))
             })
             .children(self.up_next_card(visible, cx))
             .when(self.help_focus.is_some(), |el| el.child(self.shortcut_help(window, cx)))
-            .children(self.drop_hint())
+            .children(self.drop_hint(cx))
             .children(self.search_sheet(window, cx))
             // Opt-in diagnostics only: no handlers, id or focus, so it never takes input.
             .when_some(self.cadence_text.clone(), |el, text| {
@@ -1377,12 +1414,12 @@ impl Render for PlayerWindow {
                         .px(s::S8)
                         .py(s::S4)
                         .truncate()
-                        .rounded(radius::MD)
+                        .rounded(radius::CONTROL)
                         .bg(p.scrim.opacity(opacity::PLAYER_SCRIM))
-                        .text(TextSize::Sm).mono()
-                        .text_color(p.muted_foreground)
+                        .text(TextRole::BodySm).mono()
+                        .text_color(p.ink_2)
                         .child(text),
                 )
-            })
+            }))
     }
 }

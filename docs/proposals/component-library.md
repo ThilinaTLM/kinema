@@ -96,7 +96,7 @@ These are all in `vendor/gpui-pre`, and most are unused:
 | **`Size` enum on sizable components** (`XSmall`…`Large`) | gpui-kit `Sizable` | A `ControlSize` enum resolved through `Metrics`. We don't copy its `Size(Pixels)` escape hatch or its shorthand ladder, which break our token rules |
 | **`selected` separate from `open`** on triggers | gpui-kit `Selectable` | Header chips and the scope chip: the current scope versus an open menu |
 | **Logical overlay placement** (top, bottom, start, end) | gpui-kit `Sheet` | A popover becomes a bottom sheet on compact widths with one placement change |
-| **A window-level root** that hosts overlays and restores focus on close | gpui-kit `Root` | We already have `Presence`; an `OverlayHost` per window centralizes it |
+| **A window-level root** that hosts overlays and restores focus on close | gpui-kit `Root` | Not adopted: `Presence` and each overlay's own focus return already cover it (step 6) |
 | **Page classes from the window, pane classes from the container** | Compose `WindowSizeClass`, Flutter `MediaQuery` vs `LayoutBuilder` | `SizeClass` for page structure; `container_query` for nested panes |
 | **Check height too** (landscape phones are compact in height, < 480) | Android size classes | `SizeClass` gets a height axis; the player and the header use it |
 | **48 dp minimum interactive size, reserved in layout** | Compose `minimumInteractiveComponentSize` | `Metrics::min_target`; the hit area may exceed the visual |
@@ -138,7 +138,8 @@ These steps run in dependency order. Each one is small, keeps desktop
 pixel-identical (checked with `diff` of lab screenshots), and ships on its
 own.
 
-1. **`Metrics` and `Density` in `ui/theme`.**
+1. **`Metrics` and `Density` in `ui/theme`.** Shipped; the rules are in
+   [design system › Metrics and density](../architecture/design-system.md#metrics-and-density-thememetrics).
    - A global next to `Theme`, read with `theme::metrics(cx)`.
    - It holds `control(ControlSize)`, `row`, `row_tall`, `chip`,
      `icon_target`, `min_target`, `page_inset`, `toolbar_height` and
@@ -154,33 +155,33 @@ own.
      versus the dock, and the Settings content. Before relying on it, add one
      `ui-probe-test` case confirming that focus, tab stops, hit-testing and
      the accessibility tree work for children built in prepaint.
-3. **`Pressable` base primitive.** It owns:
-   - id, role and accessible name
-   - `tab_index`/`tab_stop`
-   - click with the `ClickEvent` (pointer, keyboard or touch)
-   - long press, which routes to the context menu or tooltip
-   - disabled and busy blocking
-   - the hover and pressed state through `motion::interaction::StateStyle`
-   - **one focus ring** (`focus_ring`, inset, no layout shift)
-
-   Button, ListRow, ChoiceCard, Card, Segmented items, OverlayButton and the
-   header chips become thin wrappers. Remove the raw `.hover(..)` colors and
-   the border-swap rings. A long-press menu and touch hit areas are then a
-   change in one place.
-4. **API consistency.**
-   - A `ControlSize` enum instead of `toolbar(bool)`, `compact(bool)` and raw
-     `Pixels`.
-   - A `Toggle` tri-state.
-   - One callback shape: `on_<event>(&Event, &mut Window, &mut App)`.
-   - `Styled` and `ParentElement` on container primitives (ListRow, Sheet,
-     Popover content, Section).
+3. **`Pressable` base primitive.** Shipped; the rules are in
+   [design system › Component conventions](../architecture/design-system.md#component-conventions).
+   Button, ListRow, ChoiceCard/Chip/Tile, Card, Checkbox/Switch/Radio,
+   Segmented and Tabs items, the Select and Popover triggers and the toast
+   close button are thin wrappers. Focus is the Lamp `halo` (a shadow on
+   opaque hosts, `interaction::focus_halo` rings on transparent ones), never
+   an inset ring or a border swap. Context menus also open on a touch long
+   press through the same listener.
+4. **API consistency.** Mostly shipped:
+   - `ControlSize` replaces `toolbar()` on `Segmented`, `Tabs` and
+     `TextInput::set_size`; `ButtonSize` maps onto it. `SearchField` and
+     `Select` still take `toolbar_style()` for the header glass (left: one
+     `Material`/size pair).
+   - `ToggleState` is the tri-state.
+   - Container primitives with `Styled` + `ParentElement`: `Card`, `Field`,
+     `Section`, `Skeleton` (styled only). ListRow, Sheet and Popover content
+     are still slot-based (left).
+   - `MenuItem::action(..)` with modifiers replaces struct literals.
 5. **Layout primitives.**
    - Thin builders over `div` that read spacing from tokens: `Stack`
      (vertical or horizontal), `Cluster` (wrapping row) and `Split` (side
      panel that collapses by container width).
    - A `ResponsiveGrid` whose column math is one pure, tested function,
      replacing `columns`, `GridFit` and the episode grid formula.
-6. **`OverlayHost` and `Anchored` placement.**
+6. **`OverlayHost` and `Anchored` placement.** Shipped as
+   `overlay::Anchored` and `Presentation`, without an `OverlayHost`; the rules
+   are in [design system › Overlays](../architecture/design-system.md#overlays-uiprimitivesoverlay).
    - One primitive for the five anchored overlays, with logical placement and
      viewport clamping.
    - On compact widths, menus and popovers can present as bottom sheets.
@@ -191,15 +192,17 @@ own.
    - Notification rows → `ListRow`.
    - The Settings form row → a `FormRow` block that stacks the label above
      the control on narrow containers.
-8. **Make the token scan stricter.** Flag `border_N()` and raw `.hover(` in
-   `ui/{primitives,blocks,views}`. Add `aria_numeric_value` to sliders.
+8. **Make the token scan stricter.** Shipped for `border_N()` and raw
+   `.hover(|..|)` (everywhere scanned) and any `.border*(` in primitives
+   (Lamp: tone and rim, never borders). Left: `aria_numeric_value` on the
+   player sliders (views).
 
 ```mermaid
 flowchart LR
   M["1 · Metrics + Density"] --> P["3 · Pressable"]
   S["2 · SizeClass + container_query"] --> L["5 · Layout primitives"]
   P --> A["4 · API consistency"]
-  P --> O["6 · OverlayHost"]
+  P --> O["6 · Anchored overlays"]
   A --> V["7 · Views onto primitives"]
   L --> V
   O --> V
@@ -238,7 +241,7 @@ The per-view layouts that use these components are in the
 
 - [design-system.md](../architecture/design-system.md):
   - `Metrics`, `Density` and `SizeClass` under Tokens.
-  - `Pressable`, the layout primitives and `OverlayHost` under Components.
+  - `Pressable`, the layout primitives and `Anchored` overlays under Components.
   - The callback and `ControlSize` conventions.
   - New hard rule: interactive primitives go through `Pressable`.
   - New hard rule: no raw `.hover(..)` or `border_N()`.
@@ -249,9 +252,16 @@ The per-view layouts that use these components are in the
 
 ## Open questions
 
-- **`container_query` and focus.** Does building children in prepaint keep
-  tab stops, hit-testing and accessibility nodes intact? This needs a test
-  before step 2 relies on it.
+- **`container_query` and focus (answered).** Building children in prepaint
+  keeps them intact. `primitives::adaptive`'s `ui-probe-test` cases show that
+  `focus_next`/`focus_prev` reach the content, clicks hit it, the size
+  arrives in the same frame, and `use_keyed_state` keeps one entity across
+  frames and across a class change. GPUI pushes accessibility nodes during
+  prepaint, so the content's nodes nest under their ancestors. The test
+  platform has no accessibility adapter, so the `adaptive` lab scene confirms
+  the tree with the QA driver. One caveat: the content is built after the
+  render pass, so work that must follow it (applying pending focus) moves into
+  the closure. Step 2 builds the Streams page this way.
 - **One density per app.** Is that enough? It is, if density follows the
   device. It isn't, if a desktop ever wants a TV-density player window.
 - **Component metadata.** Should lab scenes carry it (status, scope), like

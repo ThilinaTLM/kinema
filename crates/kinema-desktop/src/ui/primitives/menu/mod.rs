@@ -1,5 +1,11 @@
 //! Rounded native menus with context-menu and select adapters.
 //!
+//! Lamp: the panel is `surface_3` (radius 12, 5 px padding) with
+//! `rim_strong` and `lift_3`; rows are 30 px (pointer) with a 15 px `ink_2`
+//! glyph, 7 px corners and a `surface_5` highlight. Separators are inset 6 %
+//! ink lines; a [`MenuItem::Header`] is an overline; shortcuts are
+//! [`Kbd`](crate::ui::primitives::Kbd) chips; danger rows use `err` ink.
+//!
 //! `Menu` (this file) is the popup list; `context` attaches it to a right-click
 //! or keyboard trigger; `select` is the typed compact select; `item` has the
 //! plain-action constructors.
@@ -14,18 +20,24 @@
 //! that held it before opening. The highlight is a fill; checked state also
 //! shows a check glyph, so selection is not colour-only.
 //!
+//! Presentation: hosts place the menu with `overlay::Anchored`, passing
+//! [`Menu::presentation`]. As a bottom sheet the panel fills the sheet and an
+//! open submenu replaces its parent list (Left returns).
+//!
 //! A window-keyed registry owns only a weak reference: opening a context menu
 //! dismisses the previous one without keeping an unmounted trigger alive.
 use crate::ui::theme::layout::controls;
 use crate::{
     ui::motion::{
         Axis, Closed, Presence, SmoothWheel,
-        transition::{POPUP_IN, POPUP_OUT},
+        transition::{POPUP_IN, POPUP_OUT, SHEET},
     },
     ui::primitives::icon::{Icon, IconName},
+    ui::primitives::kbd::Kbd,
+    ui::primitives::overlay::{self, Presentation},
     ui::primitives::tooltip::tooltip,
-    ui::theme::typography::{TextSize, TypeExt},
-    ui::theme::{elevation, palette, radius, size, space},
+    ui::theme::typography::{TextRole, TypeExt, Weight, caps},
+    ui::theme::{ControlSize, metrics, opacity, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 use std::{rc::Rc, time::Instant};
@@ -33,6 +45,7 @@ use std::{rc::Rc, time::Instant};
 pub type MenuHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// Action callbacks use the same application commands as toolbar buttons.
+/// Build actions with [`MenuItem::action`] and its modifiers.
 #[derive(Clone)]
 pub enum MenuItem {
     Action {
@@ -41,8 +54,13 @@ pub enum MenuItem {
         icon: Option<IconName>,
         disabled_reason: Option<SharedString>,
         checked: bool,
+        /// Destructive: `err` ink and glyph.
+        danger: bool,
         handler: MenuHandler,
     },
+    /// A non-interactive overline naming the group below (e.g. the title a
+    /// context menu acts on).
+    Header(SharedString),
     Separator,
     Submenu {
         label: SharedString,
@@ -50,10 +68,68 @@ pub enum MenuItem {
     },
 }
 impl MenuItem {
+    /// A plain action; refine it with the modifiers below.
+    pub fn action(
+        label: impl Into<SharedString>,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self::Action {
+            label: label.into(),
+            shortcut: None,
+            icon: None,
+            disabled_reason: None,
+            checked: false,
+            danger: false,
+            handler: Rc::new(handler),
+        }
+    }
+    fn map_action(
+        mut self,
+        f: impl FnOnce(
+            &mut Option<SharedString>,
+            &mut Option<IconName>,
+            &mut Option<SharedString>,
+            &mut bool,
+            &mut bool,
+        ),
+    ) -> Self {
+        if let Self::Action {
+            shortcut,
+            icon,
+            disabled_reason,
+            checked,
+            danger,
+            ..
+        } = &mut self
+        {
+            f(shortcut, icon, disabled_reason, checked, danger);
+        }
+        self
+    }
+    /// Keyboard hint drawn as a key chip at the row's end.
+    pub fn shortcut(self, keys: impl Into<SharedString>) -> Self {
+        let keys = keys.into();
+        self.map_action(|shortcut, _, _, _, _| *shortcut = Some(keys))
+    }
+    pub fn icon(self, glyph: IconName) -> Self {
+        self.map_action(|_, icon, _, _, _| *icon = Some(glyph))
+    }
+    pub fn checked(self, on: bool) -> Self {
+        self.map_action(|_, _, _, checked, _| *checked = on)
+    }
+    /// Destructive command: `err` ink and glyph.
+    pub fn danger(self, on: bool) -> Self {
+        self.map_action(|_, _, _, _, danger| *danger = on)
+    }
+    /// Unavailable, with the reason as tooltip and description; `None`
+    /// keeps the action enabled.
+    pub fn disabled_because(self, reason: Option<SharedString>) -> Self {
+        self.map_action(|_, _, disabled, _, _| *disabled = reason)
+    }
     fn label(&self) -> Option<&str> {
         match self {
             Self::Action { label, .. } | Self::Submenu { label, .. } => Some(label),
-            Self::Separator => None,
+            Self::Separator | Self::Header(_) => None,
         }
     }
     fn disabled_text(&self) -> Option<SharedString> {
@@ -154,10 +230,12 @@ pub struct Menu {
     label: SharedString,
     last_type: Option<Instant>,
     presence: Entity<Presence>,
+    presentation: Presentation,
     scroll: ScrollHandle,
     child_scroll: ScrollHandle,
     wheel: SmoothWheel,
     child_wheel: SmoothWheel,
+    pinned: bool,
     _window_subscriptions: Vec<Subscription>,
 }
 impl EventEmitter<DismissEvent> for Menu {}
@@ -172,6 +250,13 @@ impl Menu {
         self.label = label.into();
         self
     }
+    /// Stay open: outside presses, Esc, window changes and chosen actions
+    /// never dismiss it. For specimen galleries that show an open menu in
+    /// flow; the host decides where focus goes after creating it.
+    pub fn pinned(mut self) -> Self {
+        self.pinned = true;
+        self
+    }
     /// Opened by pointer: nothing is highlighted until the pointer or an arrow
     /// key picks a row. Keyboard opening (the default) highlights the first
     /// enabled (or checked) row.
@@ -181,9 +266,21 @@ impl Menu {
         }
         self
     }
-    /// Capture focus and open a menu. Nested submenu entries beyond one level
-    /// are omitted; callers should keep the shared model at one submenu level.
+    /// Capture focus and open a menu, presented for the window
+    /// (`overlay::presentation`: anchored on desktop). Nested submenu entries
+    /// beyond one level are omitted; callers should keep the shared model at
+    /// one submenu level.
     pub fn new(items: Vec<MenuItem>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let presentation = overlay::presentation(window, cx);
+        Self::presented(items, presentation, window, cx)
+    }
+    /// [`Menu::new`] with a forced presentation.
+    pub fn presented(
+        items: Vec<MenuItem>,
+        presentation: Presentation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let items = items
             .into_iter()
             .map(|item| match item {
@@ -211,7 +308,10 @@ impl Menu {
         }) {
             nav.selected = Some(index);
         }
-        let presence = cx.new(|_| Presence::opened(POPUP_IN, POPUP_OUT));
+        let presence = cx.new(|_| match presentation {
+            Presentation::Anchored => Presence::opened(POPUP_IN, POPUP_OUT),
+            Presentation::BottomSheet => Presence::opened(SHEET, SHEET),
+        });
         let initial_size = window.viewport_size();
         let mut was_active = window.is_window_active();
         Self {
@@ -224,10 +324,12 @@ impl Menu {
             label: "Menu".into(),
             last_type: None,
             presence: presence.clone(),
+            presentation,
             scroll: ScrollHandle::new(),
             child_scroll: ScrollHandle::new(),
             wheel: SmoothWheel::new(),
             child_wheel: SmoothWheel::new(),
+            pinned: false,
             _window_subscriptions: vec![
                 cx.observe(&presence, |_, _, cx| cx.notify()),
                 cx.subscribe(&presence, |_, _, _: &Closed, cx| cx.emit(DismissEvent)),
@@ -246,6 +348,10 @@ impl Menu {
             ],
         }
     }
+    /// How hosts present this menu (pass it to `overlay::Anchored`).
+    pub fn presentation(&self) -> Presentation {
+        self.presentation
+    }
     fn active_items(&self) -> &[MenuItem] {
         if let Some(i) = self.submenu
             && let MenuItem::Submenu { items, .. } = &self.items[i]
@@ -259,7 +365,7 @@ impl Menu {
         self.presence.read(cx).is_open()
     }
     pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.is_open(cx) {
+        if self.pinned || !self.is_open(cx) {
             return;
         }
         if let Some(previous) = &self.previous {
@@ -361,6 +467,7 @@ impl Menu {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let p = *palette(cx);
+        let m = metrics(cx);
         let (scroll, wheel) = if child {
             (&self.child_scroll, &self.child_wheel)
         } else {
@@ -368,11 +475,15 @@ impl Menu {
         };
         let probe = wheel.probe(scroll);
         let wheel = wheel.listener(scroll, Axis::Y, window, cx);
-        let mut panel = div()
+        let max = overlay::max_size(window.viewport_size());
+        let mut panel = overlay::surface(self.presentation, window, cx)
             .id(if child { "submenu-panel" } else { "menu-panel" })
-            .min_w(controls::MENU_MIN_WIDTH)
-            .max_w(window.viewport_size().width - space::S16)
-            .max_h((window.viewport_size().height - space::S16).max(size::ROW))
+            .when(self.presentation == Presentation::Anchored, |panel| {
+                panel
+                    .min_w(controls::MENU_MIN_WIDTH)
+                    .max_w(max.width)
+                    .max_h(max.height.max(m.row))
+            })
             .overflow_y_scroll()
             .track_scroll(scroll)
             .on_scroll_wheel(wheel)
@@ -380,30 +491,57 @@ impl Menu {
             .occlude()
             .role(Role::Menu)
             .aria_label(self.label.clone())
-            .bg(p.popover)
-            .rounded(radius::XL)
-            .border_1()
-            .border_color(p.border)
-            .shadow(elevation::lg(&p))
-            .p(space::S4)
-            .text(TextSize::Base)
-            .text_color(p.foreground);
+            .p(controls::MENU_PAD)
+            .text(TextRole::Body)
+            .weight(Weight::Medium)
+            .text_color(p.ink_1);
         for (i, item) in items.iter().enumerate() {
-            if matches!(item, MenuItem::Separator) {
-                panel = panel.child(
-                    div()
-                        .h(size::HAIRLINE)
-                        .mx(space::S8)
-                        .my(space::S4)
-                        .bg(p.border),
-                );
-                continue;
+            match item {
+                MenuItem::Separator => {
+                    panel = panel.child(
+                        div()
+                            .h(size::HAIRLINE)
+                            .mx(controls::MENU_ROW_PAD_X)
+                            .my(controls::MENU_SEPARATOR_Y)
+                            .bg(p.ink_1.opacity(opacity::MENU_SEPARATOR)),
+                    );
+                    continue;
+                }
+                MenuItem::Header(label) => {
+                    panel = panel.child(
+                        div()
+                            .px(controls::MENU_ROW_PAD_X)
+                            .pt(controls::MENU_HEADER_TOP)
+                            .pb(controls::MENU_HEADER_BOTTOM)
+                            .text(TextRole::Overline)
+                            .text_color(p.ink_3)
+                            .truncate()
+                            .child(caps(label)),
+                    );
+                    continue;
+                }
+                _ => {}
             }
             let enabled = item.enabled();
             let selected = if child || self.submenu.is_none() {
                 self.nav.selected == Some(i)
             } else {
                 self.parent_selection == Some(i)
+            };
+            let danger = matches!(item, MenuItem::Action { danger: true, .. });
+            let ink = if !enabled {
+                p.ink_4
+            } else if danger {
+                p.err
+            } else {
+                p.ink_1
+            };
+            let glyph_ink = if !enabled {
+                p.ink_4
+            } else if danger {
+                p.err
+            } else {
+                p.ink_2
             };
             let (role, checked, expanded) = match item {
                 MenuItem::Action { checked: true, .. } => (Role::MenuItemCheckBox, true, None),
@@ -422,17 +560,13 @@ impl Menu {
                 .when_some(item.disabled_text(), |el, reason| {
                     el.aria_description(reason)
                 })
-                .h(size::ROW)
+                .h(m.menu_row)
                 .flex()
                 .items_center()
-                .gap(space::S8)
-                .px(space::S8)
-                .rounded(radius::MD)
-                .text_color(if enabled {
-                    p.foreground
-                } else {
-                    p.subtle_foreground
-                })
+                .gap(controls::MENU_ROW_GAP)
+                .px(controls::MENU_ROW_PAD_X)
+                .rounded(radius::MENU_ROW)
+                .text_color(ink)
                 .when(enabled, |row| {
                     row.on_mouse_move(cx.listener(move |this, _, _, cx| {
                         if !child && this.submenu.is_some_and(|open| open != i) {
@@ -469,28 +603,29 @@ impl Menu {
                     ..
                 } => {
                     row = row
-                        .child(div().w(size::ICON).when(*checked || icon.is_some(), |d| {
-                            d.child(
-                                Icon::new(if *checked {
-                                    IconName::Check
-                                } else {
-                                    icon.unwrap_or(IconName::Check)
-                                })
-                                .color(if enabled {
-                                    p.muted_foreground
-                                } else {
-                                    p.subtle_foreground
-                                }),
-                            )
-                        }))
-                        .child(div().flex_1().child(label.clone()));
+                        .child(div().w(controls::MENU_GLYPH).flex_none().when(
+                            *checked || icon.is_some(),
+                            |d| {
+                                d.child(
+                                    Icon::new(if *checked {
+                                        IconName::Check
+                                    } else {
+                                        icon.unwrap_or(IconName::Check)
+                                    })
+                                    .size(controls::MENU_GLYPH)
+                                    .color(
+                                        if *checked && enabled {
+                                            p.accent_text
+                                        } else {
+                                            glyph_ink
+                                        },
+                                    ),
+                                )
+                            },
+                        ))
+                        .child(div().flex_1().min_w_0().truncate().child(label.clone()));
                     if let Some(shortcut) = shortcut {
-                        row = row.child(
-                            div()
-                                .text(TextSize::Sm)
-                                .text_color(p.subtle_foreground)
-                                .child(shortcut.clone()),
-                        );
+                        row = row.child(Kbd::new(shortcut.clone()));
                     }
                     if let Some(reason) = disabled_reason {
                         row = row
@@ -500,13 +635,17 @@ impl Menu {
                 }
                 MenuItem::Submenu { label, .. } => {
                     row = row
-                        .child(div().w(size::ICON))
-                        .child(div().flex_1().child(label.clone()))
-                        .child(Icon::new(IconName::ChevronRight));
+                        .child(div().w(controls::MENU_GLYPH).flex_none())
+                        .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+                        .child(
+                            Icon::new(IconName::ChevronRight)
+                                .size(controls::MENU_GLYPH)
+                                .color(glyph_ink),
+                        );
                 }
-                MenuItem::Separator => unreachable!(),
+                MenuItem::Separator | MenuItem::Header(_) => unreachable!(),
             }
-            let row = row.bg(if selected { p.accent } else { p.popover });
+            let row = row.when(selected, |row| row.bg(p.surface_5));
             panel = panel.child(row);
         }
         panel
@@ -514,19 +653,26 @@ impl Menu {
 }
 impl Render for Menu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let sheet = self.presentation == Presentation::BottomSheet;
+        let submenu = self.submenu.and_then(|index| match &self.items[index] {
+            MenuItem::Submenu { items, .. } => Some(items),
+            _ => None,
+        });
         let mut panel = div()
             .id("menu")
             .key_context("KinemaMenu")
             .track_focus(&self.focus)
             .flex()
             .items_start()
+            .when(sheet, |panel| panel.w_full())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(Self::key))
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.dismiss(window, cx)))
-            .child(self.panel(&self.items, false, window, cx));
-        if let Some(index) = self.submenu
-            && let MenuItem::Submenu { items, .. } = &self.items[index]
-        {
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.dismiss(window, cx)));
+        // A sheet has room for one list: an open submenu replaces its parent.
+        if !(sheet && submenu.is_some()) {
+            panel = panel.child(self.panel(&self.items, false, window, cx));
+        }
+        if let Some(items) = submenu {
             panel = panel.child(self.panel(items, true, window, cx));
         }
         self.presence.read(cx).animate(panel, "menu", cx)
@@ -545,14 +691,8 @@ pub use select::{Select, SelectEvent};
 mod tests {
     use super::*;
     fn action(label: &str, disabled: bool) -> MenuItem {
-        MenuItem::Action {
-            label: label.to_owned().into(),
-            shortcut: None,
-            icon: None,
-            disabled_reason: disabled.then(|| "Unavailable".into()),
-            checked: false,
-            handler: Rc::new(|_, _| {}),
-        }
+        MenuItem::action(label.to_owned(), |_, _| {})
+            .disabled_because(disabled.then(|| "Unavailable".into()))
     }
     #[::core::prelude::v1::test]
     fn hover_sets_single_index_and_arrows_continue() {
@@ -774,6 +914,10 @@ mod interaction_tests {
             menu.dismiss(window, cx);
         });
         assert!(updated.is_ok(), "window update failed: {updated:?}");
+        // Reduced motion still plays a short crossfade before the dismissal.
+        cx.executor().advance_clock(
+            crate::ui::theme::motion::reduced::MAX_FADE + std::time::Duration::from_millis(1),
+        );
         cx.run_until_parked();
         assert_eq!(dismissed.get(), 1);
         drop(subscription);

@@ -1,11 +1,15 @@
 //! Compact, non-interactive labels: technical metadata (quality, HDR, codec),
 //! status and the rating chip.
 //!
+//! Lamp: badges are text first and never outlined. Labels are set in the
+//! wide display face as capitals ([`TextRole::Overline`]) on a `surface_3`
+//! chip; status tones are a 10 % wash of their colour with a filled glyph
+//! ([`Badge::status`]). The rating chip is the UI face with the star glyph.
+//!
 //! One `Badge` with tones `Neutral | Primary | Success | Warning | Destructive |
-//! OnArt`. `strong(true)` raises a neutral badge to the hover fill with
-//! foreground ink (the former `Info` tone). Over artwork a badge keeps its
-//! tone's dark-palette ink on the dark `chip_on_art` backing. Absent ratings
-//! produce no element.
+//! OnArt`. `strong(true)` raises a neutral badge to `surface_4` with
+//! foreground ink. Over artwork a badge keeps its tone's dark-palette ink on
+//! the dark `art_chip` backing. Absent ratings produce no element.
 //!
 //! Accessibility: badges are static text, not focusable and not interactive.
 //! Their text is the accessible content; tone is never the only carrier of
@@ -14,9 +18,9 @@ use gpui::{prelude::*, *};
 
 use crate::{
     ui::primitives::Icon,
-    ui::primitives::IconName,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{Palette, opacity, palette, radius, size, space},
+    ui::primitives::{IconName, IconStyle},
+    ui::theme::typography::{TextRole, TypeExt, Weight, caps},
+    ui::theme::{Palette, layout::controls::BADGE_GLYPH, metrics, opacity, palette, radius, space},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,18 +45,29 @@ pub fn format_rating(score: Option<f32>) -> Option<String> {
 /// `(fill, ink)` over artwork: the tone's dark-palette ink on the dark chip.
 fn over_art_colors(tone: BadgeTone, strong: bool) -> (Hsla, Hsla) {
     let dark = Palette::dark();
-    (dark.chip_on_art, colors(tone, strong, &dark).1)
+    (dark.art_chip, colors(tone, strong, &dark).1)
 }
 
 /// `(fill, ink)` for a tone. Fills are translucent so they sit on any surface.
 fn colors(tone: BadgeTone, strong: bool, p: &Palette) -> (Hsla, Hsla) {
     match tone {
-        BadgeTone::Neutral | BadgeTone::OnArt if strong => (p.accent, p.foreground),
-        BadgeTone::Neutral | BadgeTone::OnArt => (p.secondary, p.muted_foreground),
-        BadgeTone::Primary => (p.selection, p.primary_text),
-        BadgeTone::Success => (p.success.opacity(opacity::BADGE_WASH), p.success),
-        BadgeTone::Warning => (p.warning.opacity(opacity::BADGE_WASH), p.warning),
-        BadgeTone::Destructive => (p.destructive.opacity(opacity::BADGE_WASH), p.destructive),
+        BadgeTone::Neutral | BadgeTone::OnArt if strong => (p.surface_4, p.ink_1),
+        BadgeTone::Neutral | BadgeTone::OnArt => (p.surface_3, p.ink_2),
+        BadgeTone::Primary => (p.accent_wash, p.accent_text),
+        BadgeTone::Success => (p.ok.opacity(opacity::STATUS_WASH), p.ok),
+        BadgeTone::Warning => (p.warn.opacity(opacity::STATUS_WASH), p.warn),
+        BadgeTone::Destructive => (p.err.opacity(opacity::STATUS_WASH), p.err),
+    }
+}
+
+/// The filled glyph a status tone carries, so colour is never the only cue.
+pub fn status_icon(tone: BadgeTone) -> Option<IconName> {
+    match tone {
+        BadgeTone::Success => Some(IconName::CircleCheck),
+        BadgeTone::Warning => Some(IconName::Warning),
+        BadgeTone::Destructive => Some(IconName::Error),
+        BadgeTone::Primary => Some(IconName::Zap),
+        BadgeTone::Neutral | BadgeTone::OnArt => None,
     }
 }
 
@@ -68,7 +83,6 @@ pub struct Badge {
     label: SharedString,
     tone: BadgeTone,
     icon: Option<IconName>,
-    uppercase: bool,
     over_art: bool,
     strong: bool,
     content: Content,
@@ -80,7 +94,6 @@ impl Badge {
             label: label.into(),
             tone: BadgeTone::Neutral,
             icon: None,
-            uppercase: false,
             over_art: false,
             strong: false,
             content: Content::Text,
@@ -96,9 +109,15 @@ impl Badge {
     pub fn series() -> Self {
         Self::new("SERIES")
     }
-    /// Upper-cased quality label such as `1080P`.
+    /// A quality label such as `1080P`.
     pub fn quality(text: impl Into<SharedString>) -> Self {
-        Self::new(text).uppercase(true)
+        Self::new(text)
+    }
+    /// A status: the tone's wash, its filled glyph and the label.
+    pub fn status(label: impl Into<SharedString>, tone: BadgeTone) -> Self {
+        let mut badge = Self::new(label).tone(tone);
+        badge.icon = status_icon(tone);
+        badge
     }
     pub fn tone(mut self, tone: BadgeTone) -> Self {
         self.tone = tone;
@@ -120,11 +139,6 @@ impl Badge {
         self.over_art = over_art;
         self
     }
-    /// Shouty labels such as `HDR10` or `4K`.
-    pub fn uppercase(mut self, uppercase: bool) -> Self {
-        self.uppercase = uppercase;
-        self
-    }
 }
 
 impl RenderOnce for Badge {
@@ -137,35 +151,35 @@ impl RenderOnce for Badge {
             colors(self.tone, self.strong, &p)
         };
         let (label, rating): (SharedString, bool) = match self.content {
-            Content::Text if self.uppercase => (self.label.to_uppercase().into(), false),
-            Content::Text => (self.label, false),
+            Content::Text => (caps(&self.label), false),
             Content::Rating(None) => return Empty.into_any_element(),
             Content::Rating(Some(score)) => {
-                ink = if self.over_art {
-                    art.foreground
-                } else {
-                    p.foreground
-                };
+                ink = if self.over_art { art.ink_1 } else { p.ink_1 };
                 (score.into(), true)
             }
         };
         div()
-            .h(size::CHIP)
+            .h(metrics(cx).chip)
             .flex_none()
             .flex()
             .items_center()
             .gap(space::S4)
             .px(space::S6)
-            .rounded(radius::SM)
+            .rounded(radius::CHIP)
             .bg(fill)
             .text_color(ink)
-            .text(TextSize::Xs)
-            .weight(Weight::Semibold)
-            .when(rating, |el| el.tabular())
+            .map(|el| {
+                if rating {
+                    el.text(TextRole::Label).weight(Weight::Semibold).tabular()
+                } else {
+                    el.text(TextRole::Overline)
+                }
+            })
             .when(rating, |el| {
                 el.child(
-                    Icon::new(IconName::StarFilled)
-                        .size(space::S12)
+                    Icon::new(IconName::Star)
+                        .style(IconStyle::Fill)
+                        .size(BADGE_GLYPH)
                         .color(if self.over_art {
                             p.rating_on_art
                         } else {
@@ -174,7 +188,12 @@ impl RenderOnce for Badge {
                 )
             })
             .when_some(self.icon, |el, icon| {
-                el.child(Icon::new(icon).size(space::S12).color(ink))
+                el.child(
+                    Icon::new(icon)
+                        .style(IconStyle::Fill)
+                        .size(BADGE_GLYPH)
+                        .color(ink),
+                )
             })
             .child(label)
             .into_any_element()
@@ -215,7 +234,7 @@ mod tests {
     #[test]
     fn every_tone_is_legible_on_surfaces_in_both_themes() {
         for p in [Palette::dark(), Palette::light()] {
-            for surface in [p.background, p.surface, p.card] {
+            for surface in [p.canvas, p.surface_1, p.surface_2] {
                 for tone in TONES {
                     for strong in [false, true] {
                         let (fill, ink) = colors(tone, strong, &p);
@@ -229,7 +248,7 @@ mod tests {
 
     #[test]
     fn over_art_badges_are_legible_on_dark_art_in_any_theme() {
-        let canvas = Palette::dark().background;
+        let canvas = Palette::dark().canvas;
         for tone in TONES {
             for strong in [false, true] {
                 let (fill, ink) = over_art_colors(tone, strong);

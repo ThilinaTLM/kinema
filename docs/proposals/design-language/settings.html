@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kinema · Settings redesign (v2)</title>
+<style>
+@font-face { font-family: "Mona Sans"; src: url("assets/fonts/MonaSans.woff2") format("woff2"); font-weight: 200 900; font-stretch: 75% 125%; }
+@font-face { font-family: "Archivo"; src: url("assets/fonts/Archivo.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; }
+@font-face { font-family: "JetBrains Mono"; src: url("assets/fonts/JetBrainsMono.woff2") format("woff2"); font-weight: 100 800; }
+:root {
+  --canvas:#07080A; --surface-1:#0E0F12; --surface-2:#14151A; --surface-3:#1B1C22; --surface-4:#24262D; --surface-5:#2E3038;
+  --well:rgba(0,0,0,.38);
+  --ink-1:#F3F3F5; --ink-2:#A9ACB4; --ink-3:#70737C; --ink-4:#4A4D55;
+  --accent:#FF7A45; --accent-text:#FF9B72; --accent-ink:#1C0D06; --accent-wash:rgba(255,122,69,.12);
+  --ok:#3ED08A; --ok-wash:rgba(62,208,138,.12); --warn:#F4A62A; --warn-wash:rgba(244,166,42,.12); --bad:#FF6B6B; --bad-wash:rgba(255,92,92,.12);
+  --rim: inset 0 1px 0 rgba(255,255,255,.055); --rim-strong: inset 0 1px 0 rgba(255,255,255,.10);
+  --lift-3: 0 10px 40px rgba(0,0,0,.6);
+  --ui:"Mona Sans",system-ui,sans-serif; --display:"Archivo","Mona Sans",sans-serif; --mono:"JetBrains Mono",ui-monospace,monospace;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:#000; color:var(--ink-1); font:500 14px/20px var(--ui); }
+button { font:inherit; color:inherit; }
+a { color:var(--accent-text); text-decoration:none; } a:hover { text-decoration:underline; }
+
+/* ---------- Review chrome ---------- */
+.note { max-width:1180px; margin:0 auto; padding:18px 24px 4px; color:var(--ink-2); font-size:13px; }
+.note h1 { font:800 22px/28px var(--display); font-stretch:85%; color:var(--ink-1); margin:0 0 6px; }
+.note p { margin:4px 0; max-width:920px; }
+.ctl { max-width:1180px; margin:0 auto; padding:8px 24px 14px; display:flex; flex-wrap:wrap; gap:16px; align-items:center; color:var(--ink-3); font-size:13px; }
+.ctl .seg button { height:26px; line-height:26px; font-size:12.5px; }
+
+/* ---------- Window ---------- */
+.stage { display:flex; justify-content:center; padding:0 24px 28px; }
+.win { width:920px; height:640px; background:var(--canvas); border-radius:12px; overflow:hidden; display:grid; grid-template-rows:44px 1fr; box-shadow:var(--lift-3); }
+.win.phone { width:390px; height:760px; }
+.win.tall { height:auto; } .win.tall .page { overflow:visible; }
+.title-bar { display:flex; align-items:center; padding:0 10px 0 20px; gap:10px; }
+.title-bar b { font:650 14px/1 var(--ui); }
+.title-bar .back { display:none; }
+.wc { margin-left:auto; display:flex; gap:4px; color:var(--ink-3); }
+.wc span { width:30px; height:28px; display:grid; place-items:center; border-radius:6px; font-size:12px; }
+.frame { display:grid; grid-template-columns:200px minmax(0,1fr); min-height:0; }
+
+.side { background:var(--surface-1); padding:8px 10px; display:flex; flex-direction:column; gap:2px; }
+.nav { all:unset; cursor:pointer; display:flex; align-items:center; gap:11px; height:38px; padding:0 10px; border-radius:8px; color:var(--ink-2); font:600 14px/1 var(--ui); }
+.nav:hover { background:var(--surface-2); color:var(--ink-1); }
+.nav.on { background:var(--surface-3); color:var(--ink-1); box-shadow:var(--rim); }
+.nav svg { width:18px; height:18px; flex:none; opacity:.8; }
+.nav .dot { margin-left:auto; width:7px; height:7px; border-radius:50%; background:var(--warn); }
+.nav .dot.bad { background:var(--bad); }
+
+.page { overflow:auto; padding:24px 32px 40px; scrollbar-width:thin; scrollbar-color:var(--surface-5) transparent; }
+.page > section { display:none; } .page > section.on { display:block; }
+.h1 { font:800 26px/30px var(--display); font-stretch:85%; margin:0 0 18px; }
+.group { margin:28px 0 10px; font:700 11px/14px var(--ui); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3); }
+.h1 + .group { margin-top:0; }
+
+/* ---------- Controls ---------- */
+.btn { all:unset; cursor:pointer; display:inline-flex; align-items:center; gap:7px; height:32px; padding:0 14px; border-radius:8px; background:var(--surface-4); box-shadow:var(--rim-strong); font:600 13px/1 var(--ui); color:var(--ink-1); white-space:nowrap; }
+.btn:hover { background:var(--surface-5); }
+.btn.pri { background:var(--accent); color:var(--accent-ink); box-shadow:none; }
+.btn.ghost { background:transparent; box-shadow:none; color:var(--ink-2); }
+.btn.ghost:hover { background:var(--surface-3); color:var(--ink-1); }
+.icon-btn { all:unset; cursor:pointer; width:32px; height:32px; display:grid; place-items:center; border-radius:8px; color:var(--ink-3); font-size:15px; }
+.icon-btn:hover { background:var(--surface-4); color:var(--ink-1); }
+.seg { display:inline-flex; padding:3px; gap:2px; background:var(--well); border-radius:9px; box-shadow:inset 0 1px 2px rgba(0,0,0,.4); }
+.seg button { all:unset; cursor:pointer; height:28px; padding:0 13px; border-radius:6px; font:600 13px/28px var(--ui); color:var(--ink-2); }
+.seg button.on { background:var(--surface-4); color:var(--ink-1); box-shadow:var(--rim-strong); }
+.seg button[disabled] { color:var(--ink-4); cursor:default; }
+.switch { width:36px; height:20px; border-radius:10px; background:var(--surface-5); position:relative; flex:none; cursor:pointer; }
+.switch::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; transition:left .15s; }
+.switch.on { background:var(--accent); } .switch.on::after { left:18px; }
+.field { display:flex; align-items:center; gap:6px; height:36px; padding:0 4px 0 12px; border-radius:9px; background:var(--well); box-shadow:inset 0 1px 2px rgba(0,0,0,.45); flex:1; min-width:0; }
+.field.err { box-shadow:inset 0 0 0 1.5px rgba(255,92,92,.6); }
+.field input { all:unset; flex:1; min-width:0; font:500 13px/1 var(--mono); color:var(--ink-1); }
+.field input::placeholder { font-family:var(--ui); color:var(--ink-4); }
+
+/* Status: a dot and a word, no pill */
+.st { display:inline-flex; align-items:center; gap:7px; font:600 13px/1 var(--ui); white-space:nowrap; color:var(--ink-3); }
+.st::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+.st.ok { color:var(--ok); } .st.bad { color:var(--bad); } .st.warn { color:var(--warn); }
+.st.busy::before { width:10px; height:10px; background:none; border:2px solid var(--ink-4); border-top-color:var(--accent); animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+
+/* Tooltips: explanations live here, not on the page */
+[data-tip] { position:relative; }
+.tip { position:absolute; z-index:20; left:0; top:calc(100% + 6px); width:max-content; max-width:280px; padding:8px 10px; border-radius:8px; background:var(--surface-5); box-shadow:var(--lift-3); color:var(--ink-1); font:500 12.5px/17px var(--ui); letter-spacing:0; text-transform:none; white-space:normal; pointer-events:none; opacity:0; transform:translateY(-2px); transition:opacity .12s, transform .12s; }
+[data-tip]:hover > .tip, [data-tip].show-tip > .tip { opacity:1; transform:none; transition-delay:.35s; }
+[data-tip].show-tip > .tip { transition-delay:0s; }
+.info { display:inline-grid; place-items:center; width:16px; height:16px; border-radius:50%; color:var(--ink-4); font:700 10px/1 var(--ui); box-shadow:inset 0 0 0 1.3px currentColor; margin-left:6px; vertical-align:1px; cursor:help; }
+.info:hover { color:var(--ink-2); }
+
+/* ---------- List rows ---------- */
+.list { border-radius:12px; background:var(--surface-1); box-shadow:var(--rim); }
+.row { display:flex; align-items:center; gap:14px; padding:0 12px 0 16px; min-height:56px; }
+.list > * + * { box-shadow:inset 0 1px 0 rgba(255,255,255,.045); }
+.row .name { font:600 14px/20px var(--ui); white-space:nowrap; }
+.row .sub { color:var(--ink-3); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.row .sp { flex:1; }
+.row .lead { display:flex; align-items:baseline; gap:10px; min-width:0; flex:1; }
+
+/* Services */
+.svc .connect { display:none; padding:0 12px 14px 16px; }
+.svc.open .connect { display:block; }
+.svc.open { background:var(--surface-2); border-radius:12px; }
+.cline { display:flex; gap:8px; align-items:center; }
+.msg { margin-top:8px; font-size:13px; color:var(--ink-3); }
+.msg.bad { color:var(--bad); }
+.radio { width:18px; height:18px; border-radius:50%; box-shadow:inset 0 0 0 2px var(--ink-4); flex:none; cursor:pointer; }
+.radio.on { box-shadow:inset 0 0 0 2px var(--accent), inset 0 0 0 5px var(--surface-1); background:var(--accent); }
+.radio.dis { opacity:.3; cursor:default; }
+.act { display:flex; justify-content:flex-end; }
+.g { display:grid; grid-template-columns:32px 170px minmax(0,1fr) auto; align-items:center; column-gap:14px; padding:0 12px 0 14px; min-height:60px; }
+.g .mark-slot { width:32px; height:32px; display:grid; place-items:center; }
+.g .mark-slot img { max-width:32px; max-height:32px; }
+.g .mark-slot svg { width:20px; height:20px; color:var(--ink-3); }
+.g .who { display:flex; align-items:baseline; gap:10px; min-width:0; }
+.g .who .name { flex:none; }
+.g .who .sub { flex:0 1 auto; color:var(--ink-3); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.in-use { white-space:nowrap; flex:none; }
+.g .ctrl { grid-column:3 / 5; justify-self:end; }
+.g .st-col { min-width:0; display:flex; }
+.g .st { color:var(--ink-2); font-weight:500; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.g .st::before { flex:none; }
+.g .st.ok::before { background:var(--ok); } .g .st.bad { color:var(--bad); } .g .st.warn::before { background:var(--warn); }
+.g .st.off::before { background:var(--ink-4); }
+.g .act:empty { display:none; }
+.svc .connect { padding-left:60px !important; }
+.win.phone .g { grid-template-columns:32px auto minmax(0,1fr) auto; column-gap:12px; }
+.win.phone .g .st { font-size:0; gap:0; justify-self:start; }
+.win.phone .g .who .sub { display:none; }
+.win.phone .svc .connect { padding-left:14px !important; }
+.in-use { font:700 10px/18px var(--ui); letter-spacing:.06em; text-transform:uppercase; color:var(--accent-text); background:var(--accent-wash); padding:0 6px; border-radius:5px; align-self:center; }
+.banner { display:flex; align-items:center; gap:12px; padding:10px 12px 10px 16px; border-radius:12px; margin-bottom:22px; }
+.banner.warn { background:var(--warn-wash); } .banner.bad { background:var(--bad-wash); }
+.banner b { font:600 14px/20px var(--ui); flex:1; }
+.menu-wrap { position:relative; }
+.menu { position:absolute; right:0; top:36px; z-index:15; min-width:200px; padding:5px; border-radius:10px; background:var(--surface-4); box-shadow:var(--rim-strong), var(--lift-3); display:none; }
+.menu.open { display:block; }
+.menu button { all:unset; cursor:pointer; display:flex; align-items:center; width:100%; box-sizing:border-box; height:34px; padding:0 10px; border-radius:7px; font:550 13px/1 var(--ui); }
+.menu button:hover { background:var(--surface-5); }
+.menu button.danger { color:var(--bad); }
+.menu hr { border:0; height:1px; background:rgba(255,255,255,.06); margin:4px 2px; }
+
+/* Choice cards (players, themes) */
+.tiles { display:grid; gap:8px; }
+.tiles.c4 { grid-template-columns:repeat(4,1fr); } .tiles.c3 { grid-template-columns:repeat(3,1fr); }
+.tile { all:unset; cursor:pointer; box-sizing:border-box; display:flex; flex-direction:column; gap:10px; padding:14px; border-radius:12px; background:var(--surface-1); box-shadow:var(--rim); }
+.tile:hover { background:var(--surface-2); }
+.tile.on { background:var(--surface-3); box-shadow:var(--rim-strong), inset 0 0 0 1.5px rgba(255,122,69,.6); }
+.tile .tt { display:flex; align-items:center; gap:8px; font:600 14px/20px var(--ui); }
+.tile .tt .radio { margin-left:auto; }
+.tile.dim { opacity:.5; cursor:default; }
+
+/* Languages */
+.lang .grip { color:var(--ink-4); cursor:grab; letter-spacing:-2px; }
+.lang .rank { width:22px; color:var(--ink-3); font:600 13px/1 var(--ui); font-variant-numeric:tabular-nums; }
+
+/* Storage */
+.meter { height:10px; border-radius:5px; background:var(--surface-3); overflow:hidden; display:flex; }
+.meter .a { background:var(--accent); } .meter .r { background:rgba(255,122,69,.38); }
+.bignum { font:800 30px/34px var(--display); font-stretch:80%; }
+.bignum small { font:600 14px/1 var(--ui); color:var(--ink-3); margin-left:6px; }
+.chips { display:flex; gap:6px; flex-wrap:wrap; }
+.chips button { all:unset; cursor:pointer; height:30px; padding:0 12px; border-radius:8px; background:var(--surface-3); font:600 13px/30px var(--ui); color:var(--ink-2); }
+.chips button.on { background:var(--accent-wash); color:var(--accent-text); box-shadow:inset 0 0 0 1.5px rgba(255,122,69,.45); }
+.path { font:500 12.5px/1 var(--mono); color:var(--ink-3); }
+
+/* Appearance */
+.prev { height:76px; border-radius:8px; overflow:hidden; display:grid; grid-template-columns:24px 1fr; position:relative; }
+.prev .ps { background:#0E0F12; } .prev .pm { padding:8px; display:grid; grid-template-columns:repeat(4,1fr); gap:5px; background:#07080A; }
+.prev .pm i { border-radius:3px; background:#24262D; } .prev .pm i:first-child { background:var(--accent); opacity:.85; }
+.prev.light .ps { background:#E9E9EC; } .prev.light .pm { background:#F7F7F8; } .prev.light .pm i { background:#D6D7DC; }
+.prev.sys::after { content:""; position:absolute; inset:0; background:linear-gradient(105deg, transparent 50%, #EDEDF0 50%); }
+.postergrid { display:flex; gap:8px; align-items:flex-end; height:118px; padding:12px; border-radius:10px; background:var(--surface-2); overflow:hidden; margin-top:10px; }
+.postergrid i { flex:none; border-radius:5px; aspect-ratio:2/3; background:linear-gradient(160deg,#4a4766,#141a22 80%); }
+
+/* Shortcuts */
+.kgrid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.kcard { border-radius:12px; background:var(--surface-1); box-shadow:var(--rim); padding:10px 14px 12px; }
+.kcard h3 { margin:2px 0 6px; font:700 11px/14px var(--ui); letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3); }
+.kr { display:flex; justify-content:space-between; align-items:center; height:32px; color:var(--ink-2); }
+.kbd { display:inline-flex; gap:4px; }
+.kbd kbd { min-width:22px; height:22px; padding:0 6px; border-radius:5px; background:var(--surface-4); box-shadow:inset 0 -1px 0 rgba(0,0,0,.5), var(--rim-strong); font:650 11px/22px var(--ui); color:var(--ink-1); text-align:center; }
+.kbd em { font-style:normal; color:var(--ink-4); font-size:11px; align-self:center; }
+
+.about-hero { display:flex; gap:16px; align-items:center; padding:18px; border-radius:14px; background:radial-gradient(120% 140% at 0% 0%, rgba(255,122,69,.16), transparent 55%), var(--surface-1); box-shadow:var(--rim); margin-bottom:12px; }
+.mark { width:52px; height:52px; border-radius:14px; background:var(--accent); display:grid; place-items:center; color:var(--accent-ink); font:900 24px/1 var(--display); font-stretch:75%; }
+
+/* Notes */
+.notes-list { max-width:1180px; margin:0 auto; padding:0 24px 40px; columns:2; column-gap:28px; color:var(--ink-2); font-size:13px; line-height:19px; }
+body.no-notes .notes-list { display:none; }
+.notes-list h3 { column-span:all; color:var(--ink-1); font:700 15px/20px var(--ui); margin:6px 0 10px; }
+.notes-list p { break-inside:avoid; margin:0 0 12px; }
+.notes-list b { color:var(--ink-1); }
+
+/* Phone */
+.win.phone .frame { grid-template-columns:1fr; }
+.win.phone .side { display:none; padding:8px 12px; }
+.win.phone.list .side { display:flex; }
+.win.phone.list .page { display:none; }
+.win.phone .side .nav { height:48px; font-size:15px; }
+.win.phone .title-bar .back { display:grid; }
+.win.phone.list .title-bar .back { display:none; }
+.win.phone .page { padding:16px 16px 40px; }
+.win.phone .tiles.c4 { grid-template-columns:1fr 1fr; }
+.win.phone .tiles.c3, .win.phone .kgrid { grid-template-columns:1fr; }
+.win.phone .row .sub { display:none; }
+.win.phone .act { min-width:0; }
+.win.phone .row.wrap { flex-wrap:wrap; padding-top:12px; padding-bottom:12px; }
+</style>
+</head>
+<body>
+
+<div class="note">
+  <h1>Settings v2: quieter</h1>
+  <p>Each row is just a name, a status and one action. Explanations moved into tooltips: hover a name or ⓘ to read them.  Click around, or use the controls below to switch states and sizes.</p>
+</div>
+<div class="ctl">
+  <span>State</span>
+  <div class="seg" id="st-seg">
+    <button data-st="fresh">Fresh install</button>
+    <button data-st="ready" class="on">All set</button>
+    <button data-st="problem">Token rejected</button>
+    <button data-st="keyring">Keyring unavailable</button>
+  </div>
+  <span>Size</span>
+  <div class="seg" id="sz-seg"><button data-sz="desk" class="on">Desktop</button><button data-sz="phone">Phone</button></div>
+</div>
+
+<div class="stage">
+<div class="win" id="win">
+  <div class="title-bar">
+    <span class="icon-btn back" id="back">‹</span>
+    <b id="wtitle">Settings</b>
+    <div class="wc"><span>—</span><span>▢</span><span>✕</span></div>
+  </div>
+  <div class="frame">
+    <nav class="side">
+      <button class="nav on" data-p="services"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 7h6M9 17h6M7 9v6M17 9v6"/><circle cx="7" cy="7" r="2.2"/><circle cx="17" cy="7" r="2.2"/><circle cx="7" cy="17" r="2.2"/><circle cx="17" cy="17" r="2.2"/></svg>Services<span class="dot" id="nav-dot" style="display:none"></span></button>
+      <button class="nav" data-p="playback"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg>Playback</button>
+      <button class="nav" data-p="storage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>Storage</button>
+      <button class="nav" data-p="appearance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17A8.5 8.5 0 0 0 12 3.5z" fill="currentColor"/></svg>Appearance</button>
+      <button class="nav" data-p="keys"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h1M9.5 10h1M13 10h1M16.5 10h1M7 14h10"/></svg>Shortcuts</button>
+      <button class="nav" data-p="about"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.4"/></svg>About</button>
+    </nav>
+
+    <main class="page" id="page">
+
+<!-- SERVICES -->
+<section data-p="services" class="on">
+  <h1 class="h1">Services</h1>
+  <div id="banner"></div>
+
+  <div class="group">Titles</div>
+  <div class="list">
+    <div class="g"><span class="mark-slot"><img src="assets/logos/cinemeta.svg" alt=""></span><span class="who"><span class="name" data-tip>Cinemeta<span class="tip">Built-in catalog of movies and series. No account needed.</span></span></span><span class="st-col"><span class="st ok">Ready</span></span><span class="act"></span></div>
+    <div class="svc" data-svc="tmdb"></div>
+    <div class="g">
+      <span class="mark-slot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></span>
+      <span class="who"><span class="name">Search with</span><span class="info" data-tip>i<span class="tip">Search and browse use this service. The other one fills in anything it's missing.</span></span></span>
+      <div class="seg ctrl" id="primary-seg"><button class="on">Cinemeta</button><button id="primary-tmdb" data-tip>TMDB<span class="tip">Connect TMDB first.</span></button></div>
+    </div>
+  </div>
+
+  <div class="group">Streams</div>
+  <div class="list">
+    <div class="g">
+      <span class="mark-slot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8.5 4.5L12 12 3.5 7.5z"/><path d="M3.5 12L12 16.5 20.5 12M3.5 16.5L12 21l8.5-4.5"/></svg></span>
+      <span class="who"><span class="name">Source</span><span class="info" data-tip>i<span class="tip">Public indexes that list releases. Neither needs an account. Try Peerflix if Torrentio is missing a title.</span></span></span>
+      <div class="seg ctrl" id="source-seg"><button class="on">Torrentio</button><button>Peerflix</button></div>
+    </div>
+    <div class="svc" data-svc="rd"></div>
+    <div class="svc" data-svc="ad"></div>
+  </div>
+
+  <div class="group">Subtitles</div>
+  <div class="list"><div class="svc" data-svc="os"></div></div>
+</section>
+
+<!-- PLAYBACK -->
+<section data-p="playback">
+  <h1 class="h1">Playback</h1>
+  <div class="group">Player</div>
+  <div class="tiles c4" id="players">
+    <button class="tile on" data-tip><div class="tt">Kinema <span class="radio on"></span></div><span class="st ok">Ready</span><span class="tip">Plays inside Kinema, with Resume, subtitle search and Up next.</span></button>
+    <button class="tile" data-tip><div class="tt">mpv <span class="radio"></span></div><span class="st ok">Found</span><span class="tip">Opens in its own window with your mpv settings.<br><span class="path">/usr/bin/mpv</span></span></button>
+    <button class="tile dim" data-tip><div class="tt">VLC <span class="radio dis"></span></div><span class="st">Not found</span><span class="tip">Install VLC, or pick its program with Other.</span></button>
+    <button class="tile" data-tip id="other-tile"><div class="tt">Other <span class="radio"></span></div><span class="st" style="color:var(--ink-3)">Choose…</span><span class="tip">Pick any player program. Kinema opens the stream with it.</span></button>
+  </div>
+
+  <div class="group">Subtitle languages</div>
+  <div class="list">
+    <div class="row lang"><span class="grip">⋮⋮</span><span class="rank">1</span><span class="name" style="flex:1">English</span><button class="icon-btn" title="Remove">✕</button></div>
+    <div class="row lang"><span class="grip">⋮⋮</span><span class="rank">2</span><span class="name" style="flex:1">Spanish</span><button class="icon-btn" title="Remove">✕</button></div>
+    <div class="row lang"><span class="grip">⋮⋮</span><span class="rank">3</span><span class="name" style="flex:1">Portuguese (Brazil)</span><button class="icon-btn" title="Remove">✕</button></div>
+    <div class="row"><button class="btn ghost" style="margin-left:-8px">＋ Add language</button><span class="sp"></span><span class="info" data-tip style="margin-right:8px">i<span class="tip" style="left:auto;right:0">The first available language is picked automatically. Drag to change the order.</span></span></div>
+  </div>
+</section>
+
+<!-- STORAGE -->
+<section data-p="storage">
+  <h1 class="h1">Storage</h1>
+  <div class="list" style="padding:16px">
+    <div style="display:flex;align-items:baseline;gap:4px"><span class="bignum">14.0<small>of 20 GB</small></span><span class="sp" style="flex:1"></span><button class="btn" data-tip>Clean up 6.0 GB<span class="tip" style="left:auto;right:0">Removes finished downloads. Your own files and anything playing are kept.</span></button></div>
+    <div class="meter" style="margin-top:14px"><span class="a" style="width:30%"></span><span class="r" style="width:40%"></span></div>
+    <div style="display:flex;gap:18px;margin-top:10px;color:var(--ink-3);font-size:13px"><span><b style="color:var(--accent)">●</b> Finished 6.0 GB</span><span><b style="color:rgba(255,122,69,.5)">●</b> In use 8.0 GB</span></div>
+  </div>
+  <div class="list" style="margin-top:10px">
+    <div class="row wrap"><span class="lead"><span class="name">Limit</span><span class="info" data-tip>i<span class="tip">When downloads reach the limit, the oldest finished ones are removed first.</span></span></span>
+      <div class="chips" id="limit-chips"><button>10 GB</button><button class="on">20 GB</button><button>50 GB</button><button>100 GB</button><button>Custom</button></div></div>
+    <div class="row"><span class="lead"><span class="name">Folder</span><span class="sub path">~/.cache/kinema/media</span></span><button class="btn">Open</button></div>
+  </div>
+  <div class="group">Library</div>
+  <div class="list"><div class="row"><span class="lead"><span class="name">Export library</span><span class="info" data-tip>i<span class="tip">Saves your Library, watched history and resume points as a JSON file. Keys and file locations are never included.</span></span></span><button class="btn">Export…</button></div></div>
+</section>
+
+<!-- APPEARANCE -->
+<section data-p="appearance">
+  <h1 class="h1">Appearance</h1>
+  <div class="group">Theme</div>
+  <div class="tiles c3" id="themes">
+    <button class="tile on"><div class="prev"><span class="ps"></span><span class="pm"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div><div class="tt">Dark <span class="radio on"></span></div></button>
+    <button class="tile"><div class="prev light"><span class="ps"></span><span class="pm"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div><div class="tt">Light <span class="radio"></span></div></button>
+    <button class="tile"><div class="prev sys"><span class="ps"></span><span class="pm"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div><div class="tt">System <span class="radio"></span></div></button>
+  </div>
+  <div class="group">Posters</div>
+  <div class="seg" id="poster-seg"><button data-w="62">Small</button><button data-w="84" class="on">Medium</button><button data-w="108">Large</button></div>
+  <div class="postergrid" id="pg"></div>
+  <div class="list" style="margin-top:28px"><div class="row"><span class="lead"><span class="name">Reduce animations</span><span class="info" data-tip>i<span class="tip">When off, Kinema follows your system's motion setting (currently full motion).</span></span></span><span class="switch"></span></div></div>
+</section>
+
+<!-- SHORTCUTS -->
+<section data-p="keys">
+  <h1 class="h1">Shortcuts <span class="info" data-tip style="vertical-align:4px">i<span class="tip">These work in the Kinema player. mpv and VLC use their own.</span></span></h1>
+  <div class="kgrid">
+    <div class="kcard"><h3>Play &amp; seek</h3>
+      <div class="kr">Play / pause<span class="kbd"><kbd>Space</kbd><em>or</em><kbd>K</kbd></span></div>
+      <div class="kr">Seek 10 s<span class="kbd"><kbd>←</kbd><kbd>→</kbd></span></div>
+      <div class="kr">Seek 60 s<span class="kbd"><kbd>⇧</kbd><kbd>←</kbd><kbd>→</kbd></span></div>
+      <div class="kr">Seek 1 s<span class="kbd"><kbd>Ctrl</kbd><kbd>←</kbd><kbd>→</kbd></span></div></div>
+    <div class="kcard"><h3>Sound</h3>
+      <div class="kr">Volume 5%<span class="kbd"><kbd>↑</kbd><kbd>↓</kbd></span></div>
+      <div class="kr">Mute<span class="kbd"><kbd>M</kbd></span></div></div>
+    <div class="kcard"><h3>Window</h3>
+      <div class="kr">Full screen<span class="kbd"><kbd>F</kbd></span></div>
+      <div class="kr">Leave full screen<span class="kbd"><kbd>Esc</kbd></span></div></div>
+    <div class="kcard"><h3>Subtitles</h3>
+      <div class="kr">Next subtitle<span class="kbd"><kbd>S</kbd></span></div></div>
+  </div>
+</section>
+
+<!-- ABOUT -->
+<section data-p="about">
+  <div class="about-hero"><div class="mark">K</div><div><div style="font:800 22px/26px var(--display);font-stretch:85%">Kinema</div><div style="color:var(--ink-3)">0.9.0 · Linux</div></div><span style="flex:1"></span><button class="btn ghost">Copy</button></div>
+  <div class="list">
+    <div class="row"><span class="lead"><span class="name">Setup guide</span></span><button class="btn">Run again</button></div>
+    <div class="row"><span class="lead"><span class="name">Licenses</span></span><button class="btn ghost">View</button></div>
+  </div>
+  <div style="display:flex;gap:10px;align-items:center;margin-top:18px;color:var(--ink-3);font-size:12.5px"><span style="padding:3px 7px;border-radius:5px;background:#0d253f;color:#90cea1;font:800 11px/1 var(--ui)">TMDB</span>Uses the TMDB API but is not endorsed or certified by TMDB.</div>
+</section>
+
+    </main>
+  </div>
+</div>
+</div>
+
+<div class="notes-list">
+  <h3>What changed from v1</h3>
+  <p><b>About half the words.</b> Page introductions, group captions, the "Everything is ready" card and every second line of description are gone. A row is a name, a status and at most one button. Status is a coloured dot and one word, not a filled pill.</p>
+  <p><b>Explanations live in tooltips.</b> Hovering a service name, an ⓘ or a player tile shows what it does. In the app these use the existing <code>Tooltip</code> block, and the same text becomes the accessible description, so screen readers still get it.</p>
+  <p><b>A banner appears only when something needs you:</b> no debrid service connected, a token rejected, or the keyring unavailable. It shows one sentence and one button. The sidebar dot matches it.</p>
+  <p><b>Connect is one line:</b> paste field, Get key ↗, <b>Connect</b> (which checks the key, then saves it) and <b>Save without checking</b>. A rejected key shows one red line under the field and isn't stored.</p>
+  <p><b>Account details.</b> A connected debrid row shows the account name and premium end date, which Real-Debrid and AllDebrid return when a key is checked. If a service doesn't send them, the row shows only the status. OpenSubtitles shows the sign-in name and downloads left today.</p>
+  <p><b>Simpler controls.</b> Stream source and "Search with" are segmented controls inside the lists, and the radio picks which debrid service is in use. Players are four small cards: Kinema, mpv, VLC and Other, where Other opens a file picker. Storage is a meter, a limit and the folder.</p>
+  <p><b>Real logos.</b> TMDB uses its official square logo, and OpenSubtitles the mark from its official SVG (opensubtitles/vlsub-opensubtitles-com), shown white on dark. Cinemeta uses Stremio's mark (Simple Icons path in Stremio's purple-to-blue). Real-Debrid and AllDebrid are traced to SVG from their official app icons. Files are in <code>assets/logos/</code>.</p>
+  <p><b>Aligned columns.</b> Every Services row uses the same grid: logo, a fixed-width name, then the status, which starts at the same x in every row. Only the action sits at the right edge, so no row leaves an empty slot there. A connected account shows as its status ("tlm · Premium to Mar 2027"), so there's no separate "Connected" word. Only the dot is coloured, except for problems. "Use for streams" is in the ⋯ menu.</p>
+  <p><b>The type is quieter.</b> Body text is 14 px with one weight for names and one for secondary text. Uppercase group labels are the only small text left.</p>
+</div>
+
+<script>
+const $ = (s, r=document) => r.querySelector(s), $$ = (s, r=document) => [...r.querySelectorAll(s)];
+const win = $('#win');
+const S = {
+  tmdb: { logo:'tmdb-square', name:'TMDB', tip:'Adds artwork, cast and episode details. Needs a free API read token from themoviedb.org.', field:'API read token', get:'Get token', acct:'' },
+  rd:   { logo:'rd', name:'Real-Debrid', tip:'Plays cached releases instantly. Needs an API token from real-debrid.com.', field:'API token', get:'Get token', acct:'tlm · Premium to Mar 2027', debrid:true },
+  ad:   { logo:'ad', name:'AllDebrid', tip:'An alternative to Real-Debrid. Needs an API key from alldebrid.com.', field:'API key', get:'Get key', acct:'tlm · Premium to Jan 2027', debrid:true },
+  os:   { logo:'os', name:'OpenSubtitles', tip:'Search subtitles online from the player. Needs your own API key. Signing in raises the daily download limit.', field:'API key', get:'Get key', acct:'tlm · 18 downloads left today' },
+};
+const STATES = {
+  fresh:   { tmdb:'off', rd:'off', ad:'off', os:'off', use:null },
+  ready:   { tmdb:'ok',  rd:'ok',  ad:'off', os:'ok',  use:'rd' },
+  problem: { tmdb:'ok',  rd:'bad', ad:'off', os:'ok',  use:'rd' },
+  keyring: { tmdb:'lock', rd:'lock', ad:'lock', os:'lock', use:'rd' },
+};
+let cur='ready', st={...STATES.ready}, openSvc=null, menuSvc=null, errSvc=null;
+
+function statusOf(k) {
+  if (st[k]==='ok' && S[k].acct) return `<span class="st ok">${S[k].acct}</span>`;
+  return { ok:'<span class="st ok">Connected</span>', unchecked:'<span class="st warn">Not checked</span>', busy:'<span class="st busy">Checking</span>', bad:'<span class="st bad">Token rejected</span>', lock:'<span class="st off">Unavailable</span>', off:'<span class="st off">Not connected</span>' }[st[k]];
+}
+function card(k) {
+  const d = S[k], s = st[k], open = openSvc === k, conn = s==='ok'||s==='unchecked';
+  const sub = '';
+  const inUse = d.debrid && st.use===k && s!=='off' ? '<span class="in-use">In use</span>' : '';
+  const useItem = d.debrid && st.use!==k ? `<button data-use="${k}">Use for streams</button>` : '';
+  let act = '';
+  if (!open && s==='off') act = `<button class="btn" data-connect="${k}">Connect</button>`;
+  else if (!open && s==='bad') act = `<button class="btn pri" data-connect="${k}">Fix</button>`;
+  else if (!open && s!=='lock') act = `<div class="menu-wrap"><button class="icon-btn" data-menu="${k}" title="More">⋯</button><div class="menu ${menuSvc===k?'open':''}">${useItem}
+      <button data-check="${k}">Check again</button><button data-connect="${k}">Replace ${d.field}</button>${k==='os'?'<button>Sign out</button>':''}<button>${d.get} ↗</button><hr><button class="danger" data-disc="${k}">Disconnect</button></div></div>`;
+  const err = errSvc === k;
+  const connect = `<div class="connect"><div class="cline">
+      <div class="field ${err?'err':''}"><input id="key-${k}" type="password" placeholder="Paste ${d.field}" value="${err?'xxxxxxxxxxxxxxxx':''}"></div>
+      <a href="#" style="white-space:nowrap;font-size:13px;margin:0 4px">${d.get} ↗</a></div>
+      ${err?`<div class="msg bad">${d.name} didn't accept this ${d.field}.</div>`:''}
+      ${k==='os'?`<div class="cline" style="margin-top:8px"><div class="field"><input placeholder="Username (optional)" style="font-family:var(--ui)"></div><div class="field"><input type="password" placeholder="Password"></div></div>`:''}
+      <div class="cline" style="margin-top:10px"><button class="btn pri" data-save="${k}">Connect</button><button class="btn ghost" data-saveonly="${k}" data-tip>Save without checking<span class="tip">Stores it as is. Kinema checks it the next time it's used.</span></button><span style="flex:1"></span><button class="btn ghost" data-cancel="${k}">Cancel</button></div>
+    </div>`;
+  return `<div class="g"><span class="mark-slot"><img src="assets/logos/${d.logo}.svg" alt=""></span><span class="who"><span class="name" data-tip>${d.name}<span class="tip">${d.tip}</span></span>${inUse}${sub}</span><span class="st-col">${statusOf(k)}</span><span class="act">${act}</span></div>${connect}`;
+}
+function banner() {
+  const el = $('#banner'); let h = '';
+  const debrid = ['rd','ad'].some(k => st[k]==='ok'||st[k]==='unchecked');
+  if (cur==='keyring') h = `<div class="banner bad"><b>Can't reach your system keyring</b><span class="info" data-tip style="margin:0 4px 0 0">i<span class="tip" style="left:auto;right:0">Kinema keeps keys only in the system keyring. Unlock or start it, then restart Kinema.</span></span><button class="btn">Check again</button></div>`;
+  else if (['rd','ad','tmdb','os'].some(k => st[k]==='bad')) { const k = ['rd','ad','tmdb','os'].find(k => st[k]==='bad'); h = `<div class="banner bad"><b>${S[k].name} rejected its token</b><button class="btn pri" data-connect="${k}">Fix</button></div>`; }
+  else if (!debrid) h = `<div class="banner warn"><b>Connect a debrid service to play streams</b><button class="btn pri" data-connect="rd">Connect Real-Debrid</button></div>`;
+  el.innerHTML = h;
+  const dot = $('#nav-dot'); dot.style.display = h ? '' : 'none'; dot.className = 'dot' + (h.includes('banner bad') ? ' bad' : '');
+}
+function render() {
+  $$('[data-svc]').forEach(el => { const k = el.dataset.svc; el.className = 'svc' + (openSvc===k?' open':''); el.innerHTML = card(k); });
+  const tm = st.tmdb==='ok'||st.tmdb==='unchecked';
+  $('#primary-tmdb').disabled = !tm; $('#primary-tmdb').toggleAttribute('data-tip', !tm);
+  banner();
+}
+function go(p) {
+  $$('.nav').forEach(n => n.classList.toggle('on', n.dataset.p===p));
+  $$('#page > section').forEach(s => s.classList.toggle('on', s.dataset.p===p));
+  win.classList.remove('list');
+  $('#wtitle').textContent = win.classList.contains('phone') ? $(`.nav[data-p="${p}"]`).textContent.trim() : 'Settings';
+  $('#page').scrollTop = 0;
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('button,[data-use],.switch,.tile');
+  if (!t) { if (menuSvc) { menuSvc=null; render(); } return; }
+  const D = t.dataset;
+  if (t.matches('.nav')) return go(D.p);
+  if (D.menu) { menuSvc = menuSvc===D.menu ? null : D.menu; return render(); }
+  if (D.connect) { openSvc=D.connect; menuSvc=null; errSvc=null; go('services'); render(); setTimeout(() => $('#key-'+openSvc)?.focus()); return; }
+  if (D.cancel) { openSvc=null; errSvc=null; return render(); }
+  if (D.save) { const k=D.save; if ($('#key-'+k).value.trim().length<6) { errSvc=k; return render(); }
+    openSvc=null; errSvc=null; st[k]='busy'; render(); setTimeout(() => { st[k]='ok'; if (S[k].debrid && !st.use) st.use=k; render(); }, 1000); return; }
+  if (D.saveonly) { const k=D.saveonly; openSvc=null; errSvc=null; st[k]='unchecked'; if (S[k].debrid && !st.use) st.use=k; return render(); }
+  if (D.check) { const k=D.check; menuSvc=null; st[k]='busy'; render(); setTimeout(() => { st[k]='ok'; render(); }, 900); return; }
+  if (D.disc) { const k=D.disc; menuSvc=null; st[k]='off'; if (st.use===k) st.use=['rd','ad'].find(x => st[x]==='ok')||null; return render(); }
+  if (D.use) { menuSvc=null; st.use=D.use; return render(); }
+  if (t.closest('#players,#themes') && t.matches('.tile') && !t.classList.contains('dim')) { $$('.tile', t.parentElement).forEach(x => { x.classList.toggle('on', x===t); $('.radio', x)?.classList.toggle('on', x===t); }); return; }
+  for (const id of ['#primary-seg','#source-seg','#poster-seg']) if (t.closest(id) && !t.disabled) { $$(id+' button').forEach(b => b.classList.toggle('on', b===t)); if (id==='#poster-seg') posters(); return; }
+  if (t.closest('#limit-chips')) { $$('#limit-chips button').forEach(b => b.classList.toggle('on', b===t)); return; }
+  if (t.matches('.switch')) t.classList.toggle('on');
+});
+$('#back').onclick = () => { win.classList.add('list'); $('#wtitle').textContent='Settings'; };
+$$('#st-seg button').forEach(b => b.onclick = () => { $$('#st-seg button').forEach(x => x.classList.toggle('on', x===b)); cur=b.dataset.st; st={...STATES[cur]}; openSvc=null; errSvc=null; go('services'); render(); });
+$$('#sz-seg button').forEach(b => b.onclick = () => { $$('#sz-seg button').forEach(x => x.classList.toggle('on', x===b)); const ph=b.dataset.sz==='phone'; win.classList.toggle('phone', ph); win.classList.toggle('list', ph); $('#wtitle').textContent='Settings'; posters(); });
+function posters() { const w=+$('#poster-seg .on').dataset.w, pg=$('#pg'); pg.innerHTML=''; for (let i=0;i<14;i++) { const p=document.createElement('i'); p.style.width=w+'px'; pg.appendChild(p); } }
+render(); posters();
+const q = new URLSearchParams(location.search);
+if (q.get('st')) $(`#st-seg button[data-st="${q.get('st')}"]`).click();
+if (q.get('sz')) $(`#sz-seg button[data-sz="${q.get('sz')}"]`).click();
+if (q.get('p')) go(q.get('p'));
+if (q.get('open')) { openSvc=q.get('open'); if (q.get('err')) errSvc=openSvc; render(); }
+if (q.get('menu')) { menuSvc=q.get('menu'); render(); }
+if (q.get('tip')) $$('[data-tip]')[+q.get('tip')]?.classList.add('show-tip');
+if (q.get('tall')) win.classList.add('tall');
+if (q.get('notes')==='0') document.body.classList.add('no-notes');
+</script>
+</body>
+</html>

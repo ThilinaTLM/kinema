@@ -1,45 +1,71 @@
-//! Stream list, the wide-window inspector and the narrow-window play dock.
+//! Stream cards, the wide-window inspector and the narrow-window play dock.
 //!
-//! Selecting never plays. Play (inspector/dock button, Enter, double-click or
-//! the row menu) starts an inline [`PlaySession`](crate::controllers::play_session)
-//! whose progress replaces the footer of the inspector or dock; there is no
-//! modal.
-use super::streams_page::{AccountPresence, service_name};
+//! Selecting never plays. Play (the card's play disc, the inspector or dock
+//! button, Enter, double-click or the card menu) starts an inline
+//! [`PlaySession`](crate::controllers::play_session) whose progress replaces
+//! the footer of the inspector or dock; there is no modal.
+//!
+//! Keyboard: the list is one tab stop (the selected card); Up/Down, Home/End
+//! and PageUp/PageDown move the selection and scroll it into view, Enter plays.
+use super::streams_page::{AccountPresence, StreamList, plural, service_name};
 use super::*;
 use crate::controllers::play_session::{button_slot, player_label};
-use crate::metadata_bridge::SourceSet;
-use crate::ui::theme::layout::detail as layout_detail;
+use crate::ui::blocks::stream_card::{CardAccount, CardChip, StreamCard, health_ink};
 use crate::ui::theme::layout::detail::{
-    QUALITY_TILE_HEIGHT, QUALITY_TILE_WIDTH, STREAMS_DOCK_CLEARANCE, STREAMS_DOCK_SESSION_WIDTH,
+    STREAMS_BANNER_WIDTH, STREAMS_DOCK_CLEARANCE, STREAMS_DOCK_SESSION_WIDTH,
 };
-use crate::ui::theme::typography::{TextSize, TypeExt, Weight};
-use crate::{
-    ui::blocks::HEALTHY_SEEDERS, ui::blocks::StreamRow, ui::blocks::ViewState,
-    ui::blocks::quality_tile::QualityTile, ui::blocks::stat_tile::StatTile,
-    ui::primitives::segmented::Segmented, ui::primitives::tag_list::TagList,
-};
-use kinema_core::sources::{DebridKind, InfoHash, parse_release_tags};
+use crate::ui::theme::layout::streams::{CARD_GAP, CARDS_PAGE, PLATE_HEIGHT};
+use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
+use crate::{ui::blocks::quality_tile::QualityTile, ui::primitives::segmented::Segmented};
+use kinema_core::release::{ReleaseFacts, Tier};
+use kinema_core::sources::{DebridKind, InfoHash};
+use kinema_core::stream_choice::{Health, bitrate_mbps};
 
-pub(super) fn stream_skeleton() -> AnyElement {
+/// Placeholder cards (one loading animation for the region).
+pub(super) fn stream_skeleton(compact: bool) -> AnyElement {
     div()
         .w_full()
         .flex()
         .flex_col()
-        .gap(s::S8)
-        .children((0..geometry::STREAM_SKELETON_ROWS).map(|_| {
+        .gap(CARD_GAP)
+        .children((0..geometry::STREAM_SKELETON_ROWS).map(move |n| {
             div()
                 .w_full()
-                .h(size::ROW_TALL)
                 .px(s::S12)
+                .py(s::S8)
                 .flex()
                 .items_center()
                 .gap(s::S16)
                 .child(
-                    Skeleton::line()
-                        .w(QUALITY_TILE_WIDTH)
-                        .h(QUALITY_TILE_HEIGHT),
+                    div()
+                        .w(crate::ui::theme::layout::streams::PLATE_WIDTH)
+                        .h(PLATE_HEIGHT)
+                        .flex_none()
+                        .child(Skeleton::block().size_full()),
                 )
-                .child(div().flex_1().child(Skeleton::line().w(relative(0.7))))
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .gap(s::S8)
+                        .child(Skeleton::line().w(relative(0.3 + 0.05 * (n % 3) as f32)))
+                        .when(!compact, |el| {
+                            el.child(Skeleton::line().w(relative(0.6 + 0.05 * (n % 2) as f32)))
+                        }),
+                )
+                .when(!compact, |el| {
+                    el.child(
+                        div()
+                            .w(crate::ui::theme::layout::streams::SIZE_WIDTH)
+                            .child(Skeleton::line()),
+                    )
+                    .child(
+                        div()
+                            .w(crate::ui::theme::layout::streams::HEALTH_WIDTH)
+                            .child(Skeleton::line()),
+                    )
+                })
         }))
         .into_any_element()
 }
@@ -68,87 +94,51 @@ pub(super) fn preferred_service(
         .or_else(|| accounts.first())
         .map_or(fallback, |(kind, _)| *kind)
 }
+/// The selection after a navigation key: `None` for other keys.
+pub(super) fn navigate(visible: &[usize], current: Option<usize>, key: &str) -> Option<usize> {
+    if visible.is_empty() {
+        return None;
+    }
+    let at = current
+        .and_then(|i| visible.iter().position(|v| *v == i))
+        .unwrap_or(0);
+    let last = visible.len() - 1;
+    let page = 8;
+    let next = match key {
+        "up" => at.saturating_sub(1),
+        "down" => (at + 1).min(last),
+        "home" => 0,
+        "end" => last,
+        "pageup" => at.saturating_sub(page),
+        "pagedown" => (at + page).min(last),
+        _ => return None,
+    };
+    Some(visible[next])
+}
 fn size_label(size: Option<u64>) -> Option<String> {
-    size.map(|n| format!("{:.1} GiB", n as f64 / 1_073_741_824.))
+    size.map(format_bytes)
 }
-fn short_service(kind: DebridKind) -> &'static str {
-    match kind {
-        DebridKind::RealDebrid => "RD",
-        DebridKind::AllDebrid => "AD",
+/// "≈ 20 Mb/s", "Season pack", or nothing (unknown runtime or size).
+fn size_note(facts: &ReleaseFacts, size: Option<u64>, runtime: Option<u32>) -> Option<String> {
+    if facts.pack {
+        return Some("Season pack".to_owned());
+    }
+    bitrate_mbps(size, runtime, false).map(|mbps| format!("\u{2248} {mbps:.0} Mb/s"))
+}
+/// Card title: the source, with the codec as quieter detail; the cleaned name
+/// when the release states neither.
+pub(super) fn card_title(facts: &ReleaseFacts) -> (String, Option<&'static str>) {
+    match (facts.source_label(), facts.codec_label()) {
+        (Some(source), codec) => (source.to_owned(), codec),
+        (None, Some(codec)) => (codec.to_owned(), None),
+        (None, None) => (facts.name.clone(), None),
     }
 }
-fn quality_tile(candidate: &SourceCandidate) -> QualityTile {
-    let badges = stream_badges(candidate);
-    QualityTile::new(badges.resolution)
-        .dynamic_range(badges.dynamic_range)
-        .emphasized(badges.resolution == Some("4K"))
-}
-/// Codec, audio and languages as quiet tags; the tracker (or provider) is the origin.
-fn tag_list(candidate: &SourceCandidate, provider: &'static str) -> TagList {
-    let tags = parse_release_tags(&candidate.name);
-    let mut list: Vec<String> = Vec::new();
-    list.extend(tags.codec.map(str::to_owned));
-    list.extend(tags.audio);
-    if !tags.languages.is_empty() {
-        list.push(tags.languages.join(" · "));
-    }
-    TagList::new(list).origin(tags.tracker.unwrap_or_else(|| provider.to_owned()))
+fn languages_label(facts: &ReleaseFacts) -> Option<String> {
+    (!facts.languages.is_empty()).then(|| facts.languages.join(" \u{b7} "))
 }
 
 impl Detail {
-    pub(super) fn quality_options(&self, sources: &SourceSet) -> Vec<(Quality, SharedString)> {
-        let mut filters = vec![(Quality::All, Quality::All.label().into())];
-        for q in [Quality::Uhd, Quality::Hd, Quality::Sd, Quality::Other] {
-            if sources.candidates.iter().any(|c| source_quality(c) == q) {
-                filters.push((q, q.label().into()));
-            }
-        }
-        filters
-    }
-    pub(super) fn stream_list(
-        &mut self,
-        sources: &SourceSet,
-        provider: &'static str,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let p = *theme::palette(cx);
-        let mut list = div().w_full().flex().flex_col().gap(s::S2);
-        while self.stream_focus.len() < sources.candidates.len() {
-            self.stream_focus.push(cx.focus_handle().tab_stop(true));
-        }
-        let indices = self.stream_indices(sources, cx);
-        if indices.is_empty() {
-            list = list.child(
-                StateView::new("streams-filter-empty", ViewState::Empty).empty(
-                    IconName::Search,
-                    "No matching streams",
-                    Some("Try another quality or clear the filters.".into()),
-                ),
-            );
-        }
-        let generation = self.coordinator.read(cx).sources.generation();
-        for i in indices {
-            let mark = self
-                .ranking
-                .as_ref()
-                .and_then(|ranking| ranking.mark(generation, sources, i));
-            list = list.child(self.stream_row(i, &sources.candidates[i], provider, mark, cx));
-        }
-        if sources.omitted > 0 {
-            list = list.child(
-                div()
-                    .px(s::S12)
-                    .pt(s::S8)
-                    .text(TextSize::Sm)
-                    .text_color(p.subtle_foreground)
-                    .child(format!(
-                        "{} more streams hidden by the provider’s limit",
-                        sources.omitted
-                    )),
-            );
-        }
-        list.into_any_element()
-    }
     /// Explicit user pick (click, Enter, Play): survives re-sorting while visible.
     fn select_stream_row(&mut self, i: usize, cx: &mut Context<Self>) {
         self.stream_page.explicit_selection = true;
@@ -172,7 +162,7 @@ impl Detail {
             None => self.selected = None,
         }
     }
-    fn candidate_hash(&self, i: usize, cx: &App) -> Option<InfoHash> {
+    pub(super) fn candidate_hash(&self, i: usize, cx: &App) -> Option<InfoHash> {
         self.coordinator
             .read(cx)
             .sources
@@ -215,6 +205,37 @@ impl Detail {
         self.stream_page.play_service = Some(kind);
         self.stream_page.service_chosen = true;
         cx.notify();
+    }
+    /// Arrow, Home/End and Page keys on a card: select the next visible card,
+    /// focus it and scroll it into view.
+    fn navigate_streams(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(sources) = self.coordinator.read(cx).sources.value().cloned() else {
+            return false;
+        };
+        let visible = self.stream_indices(&sources, cx);
+        let Some(next) = navigate(&visible, self.selected, key) else {
+            return false;
+        };
+        if let Some(position) = visible.iter().position(|v| *v == next)
+            && position >= self.stream_page.shown
+        {
+            // Moving past the last drawn card reveals another page.
+            self.stream_page.limit = position + CARDS_PAGE;
+        }
+        self.select_stream_row(next, cx);
+        if let Some(focus) = self.stream_focus.get(next) {
+            focus.focus(window, cx);
+        }
+        let weak = cx.entity().downgrade();
+        // Item positions are known after the next layout.
+        window.defer(cx, move |_, cx| {
+            let _ = weak.update(cx, |this, _| {
+                if let Some(item) = this.stream_page.card_items.get(&next) {
+                    this.streams_scroll.scroll_to_item(*item);
+                }
+            });
+        });
+        true
     }
     /// `from_beginning`: `Some` is an explicit button choice; `None` follows the
     /// default (resume a shown checkpoint unless Play from beginning is pending).
@@ -259,59 +280,157 @@ impl Detail {
             .as_ref()
             .is_some_and(|(index, session)| *index == i && session.read(cx).busy())
     }
-    /// Per-service presence marks for one row: present services are named,
-    /// unresolved checks stay neutral, and absence shows nothing.
-    fn account_marks(&self, hash: &InfoHash) -> Vec<Badge> {
-        self.stream_page
+    /// What the card says about account presence: the first service holding
+    /// the release, "Checking" while a check runs, otherwise nothing.
+    fn card_account(&self, hash: &InfoHash) -> CardAccount {
+        if let Some((kind, _)) = self
+            .stream_page
             .accounts
             .iter()
-            .filter_map(|(kind, state)| match state {
-                AccountPresence::Known(hashes) if hashes.contains(hash) => Some(
-                    Badge::new(service_name(*kind))
-                        .tone(BadgeTone::Success)
-                        .icon(IconName::Zap),
-                ),
-                AccountPresence::Known(_) => None,
-                AccountPresence::Checking => {
-                    Some(Badge::new(format!("{} · Checking", short_service(*kind))))
-                }
-                AccountPresence::Unknown => {
-                    Some(Badge::new(format!("{} · Unknown", short_service(*kind))))
-                }
-            })
-            .collect()
+            .find(|(_, state)| state.contains(hash))
+        {
+            return CardAccount::In(format!("In {}", service_name(*kind)).into());
+        }
+        if self
+            .stream_page
+            .accounts
+            .iter()
+            .any(|(_, state)| matches!(state, AccountPresence::Checking))
+        {
+            return CardAccount::Checking;
+        }
+        CardAccount::None
     }
-    fn stream_row(
+    /// The card's accessible name: every fact it shows, in reading order.
+    fn card_name(
+        &self,
+        facts: &ReleaseFacts,
+        candidate: &SourceCandidate,
+        account: &CardAccount,
+        mark: Option<&str>,
+        suggested: bool,
+    ) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        let quality: Vec<&str> = facts
+            .resolution_label()
+            .into_iter()
+            .chain(facts.range_names())
+            .collect();
+        if !quality.is_empty() {
+            parts.push(quality.join(" "));
+        }
+        let (title, detail) = card_title(facts);
+        parts.push(detail.map_or(title.clone(), |d| format!("{title} {d}")));
+        if facts.cam {
+            parts.push("cam copy".into());
+        }
+        parts.extend(facts.audio_label());
+        if let Some(languages) = languages_label(facts) {
+            parts.push(format!("names {languages}"));
+        }
+        if facts.pack {
+            parts.push("season pack".into());
+        }
+        parts.push(size_label(candidate.size).unwrap_or_else(|| "size unknown".into()));
+        parts.push(match candidate.seeders {
+            Some(n) => format!(
+                "{n} {}, {}",
+                plural(n as usize, "seeder", "seeders"),
+                Health::of(Some(n)).label().to_lowercase()
+            ),
+            None => "seeders unknown".into(),
+        });
+        match account {
+            CardAccount::In(label) => parts.push(label.to_string()),
+            CardAccount::Checking => parts.push("account check pending".into()),
+            CardAccount::None => {}
+        }
+        parts.extend(mark.map(str::to_owned));
+        if suggested {
+            parts.push("suggested".into());
+        }
+        parts.join(", ")
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn stream_card(
         &self,
         i: usize,
         candidate: &SourceCandidate,
-        provider: &'static str,
+        list: &StreamList,
+        _provider: &'static str,
         mark: Option<&'static str>,
+        compact: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let facts = &list.facts[i];
         let focus = self.stream_focus[i].clone();
         let click_focus = focus.clone();
-        let release = parse_release_tags(&candidate.name).release_name;
-        let mut row = StreamRow::new(("stream", i), release)
-            .leading(quality_tile(candidate))
-            .meta(tag_list(candidate, provider))
-            .size(size_label(candidate.size))
+        let account = self.card_account(&candidate.torrent.hash);
+        let suggested = list.suggestion.is_some_and(|s| s.index == i);
+        let name = self.card_name(facts, candidate, &account, mark, suggested);
+        let (title, detail) = card_title(facts);
+        let selected = self.selected == Some(i);
+        let tab_stop = selected || (self.selected.is_none() && list.visible.first() == Some(&i));
+        let runtime = self.stream_runtime(cx);
+        let mut card = StreamCard::new(("stream", i), title, name)
+            .plate(
+                facts.resolution_label(),
+                facts.range_label(),
+                facts.tier() == Tier::Uhd,
+            )
+            .title_detail(detail)
+            .raw(
+                (facts.source_label().is_some() || facts.codec_label().is_some())
+                    .then(|| facts.name.clone()),
+            )
+            .account(account)
+            .size(
+                size_label(candidate.size),
+                size_note(facts, candidate.size, runtime),
+            )
             .seeders(candidate.seeders)
-            .selected(self.selected == Some(i));
+            .selected(selected)
+            .hovered(self.stream_page.hovered == Some(i))
+            .dimmed(facts.cam)
+            .compact(compact)
+            .tab_stop(tab_stop);
+        if facts.cam {
+            card = card.chip(
+                CardChip::new("Cam copy")
+                    .icon(IconName::Warning)
+                    .warning()
+                    .tooltip("Recorded in a cinema: poor picture and sound"),
+            );
+        }
+        if let Some(audio) = facts.audio_label() {
+            card = card.chip(CardChip::new(audio).icon(IconName::Volume));
+        }
+        if let Some(languages) = languages_label(facts) {
+            card = card.chip(CardChip::new(languages).tooltip("Languages named in the release"));
+        }
+        if facts.pack {
+            card = card.chip(
+                CardChip::new("Season pack")
+                    .icon(IconName::Layers)
+                    .tooltip("The whole season: the episode is picked from it"),
+            );
+        }
         if let Some(mark) = mark {
-            row = row.meta(Badge::new(mark).tone(BadgeTone::Primary));
+            card = card.mark(Badge::new(mark).tone(BadgeTone::Primary));
         }
         if self.busy_session_for(i, cx) {
-            row = row.meta(Badge::new("Preparing…").tone(BadgeTone::Primary));
-        }
-        for mark in self.account_marks(&candidate.torrent.hash) {
-            row = row.meta(mark);
+            card = card.mark(Badge::new("Preparing\u{2026}").tone(BadgeTone::Primary));
         }
         let play = cx.entity().downgrade();
-        row.build(cx)
-            .track_focus(&focus)
-            .tab_stop(true)
-            .tooltip(tooltip(candidate.name.clone()))
+        card = card.on_play(move |_, cx| {
+            let _ = play.update(cx, |this, cx| this.play_stream_row(i, None, cx));
+        });
+        let play = cx.entity().downgrade();
+        let release = facts.name.clone();
+        let hover = cx.entity().downgrade();
+        let built = card
+            .build(cx)
+            .focus_handle(focus)
             .debug_selector(move || format!("stream-row-{i}"))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 click_focus.focus(window, cx)
@@ -323,20 +442,50 @@ impl Detail {
                     this.select_stream_row(i, cx);
                 }
             }))
-            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                if event.keystroke.key == "enter" {
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                let key = event.keystroke.key.as_str();
+                if key == "enter" {
                     this.play_stream_row(i, None, cx);
+                    cx.stop_propagation();
+                } else if this.navigate_streams(key, window, cx) {
                     cx.stop_propagation();
                 }
             }))
             .context_menu(("stream-menu", i), move |_, _| {
-                vec![menu_item("Play", {
-                    let play = play.clone();
-                    move |_, cx| {
-                        let _ = play.update(cx, |s, cx| s.play_stream_row(i, None, cx));
+                vec![
+                    menu_item("Play", {
+                        let play = play.clone();
+                        move |_, cx| {
+                            let _ = play.update(cx, |s, cx| s.play_stream_row(i, None, cx));
+                        }
+                    }),
+                    menu_item("Copy release name", {
+                        let release = release.clone();
+                        move |_, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(release.clone()))
+                        }
+                    }),
+                ]
+            });
+        div()
+            .id(("stream-hover", i))
+            .w_full()
+            .on_hover(move |hovered, _, cx| {
+                let _ = hover.update(cx, |this, cx| {
+                    let next = if *hovered {
+                        Some(i)
+                    } else if this.stream_page.hovered == Some(i) {
+                        None
+                    } else {
+                        return;
+                    };
+                    if this.stream_page.hovered != next {
+                        this.stream_page.hovered = next;
+                        cx.notify();
                     }
-                })]
+                });
             })
+            .child(built)
             .into_any_element()
     }
 
@@ -350,9 +499,9 @@ impl Detail {
             .unwrap_or_else(|| self.saved_service(cx));
         if self.stream_page.accounts.len() < 2 {
             return div()
-                .text(TextSize::Sm)
+                .text(TextRole::BodySm)
                 .weight(Weight::Medium)
-                .text_color(p.muted_foreground)
+                .text_color(p.ink_2)
                 .child(service_name(current))
                 .into_any_element();
         }
@@ -365,6 +514,7 @@ impl Detail {
                 .map(|(kind, _)| (*kind, SharedString::from(service_name(*kind)))),
             current,
         )
+        .label("Play with")
         .on_change(move |kind, _, cx| {
             let _ = weak.update(cx, |this, cx| this.choose_service(*kind, cx));
         })
@@ -374,6 +524,7 @@ impl Detail {
     /// Ready-state footer: service, primary Play/Resume, quiet restart.
     fn ready_actions(&self, i: usize, cx: &mut Context<Self>) -> Div {
         let p = *theme::palette(cx);
+        let m = theme::metrics(cx);
         let episode = self.episode.as_ref().map(|e| (e.season, e.number));
         let saved = self.visible_progress(episode, cx);
         let resume = self.resume_offered(episode, cx);
@@ -383,7 +534,7 @@ impl Detail {
             .flex_col()
             .gap(s::S8)
             .child(button_slot(
-                size::CONTROL + s::S4,
+                m.control(theme::ControlSize::Lg),
                 Button::new(
                     "streams-drawer-play",
                     match resume {
@@ -392,7 +543,7 @@ impl Detail {
                     },
                 )
                 .variant(ButtonVariant::Primary)
-                .size(ButtonSize::Md)
+                .size(ButtonSize::Lg)
                 .icon(IconName::Play)
                 .on_click(
                     cx.listener(move |this, _, _, cx| this.play_stream_row(i, Some(false), cx)),
@@ -400,7 +551,7 @@ impl Detail {
             ));
         if resume.is_some() {
             actions = actions.child(button_slot(
-                size::CONTROL_SM,
+                m.control(theme::ControlSize::Sm),
                 Button::new("streams-drawer-restart", "Play from beginning")
                     .variant(ButtonVariant::Ghost)
                     .on_click(
@@ -411,9 +562,9 @@ impl Detail {
         if let (Some(point), None) = (saved, resume) {
             actions = actions.child(
                 div()
-                    .text(TextSize::Xs)
+                    .text(TextRole::Caption)
                     .weight(Weight::Semibold)
-                    .text_color(p.subtle_foreground)
+                    .text_color(p.ink_3)
                     .child(format!(
                         "Saved at {}. External players start from the beginning.",
                         point.timestamp()
@@ -436,14 +587,14 @@ impl Detail {
                 .pl(s::S12)
                 .pr(s::S4)
                 .py(s::S4)
-                .rounded(radius::LG)
-                .bg(p.card)
+                .rounded(radius::POSTER)
+                .bg(p.surface_2)
                 .flex()
                 .items_center()
                 .gap(s::S8)
-                .text(TextSize::Sm)
-                .text_color(p.muted_foreground)
-                .child(Icon::new(IconName::Info).color(p.subtle_foreground))
+                .text(TextRole::BodySm)
+                .text_color(p.ink_2)
+                .child(Icon::new(IconName::Info).color(p.ink_3))
                 .child(div().flex_1().child("Preparing another stream"))
                 .child(
                     Button::new("streams-other-cancel", "Cancel")
@@ -471,200 +622,279 @@ impl Detail {
         let Some(i) = self.selected else {
             return footer;
         };
-        footer = footer.children(self.other_session_banner(cx)).child(
-            div()
-                .w_full()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(s::S12)
-                .child(
-                    div()
-                        .text(TextSize::Xs)
-                        .weight(Weight::Semibold)
-                        .text_color(p.subtle_foreground)
-                        .child("Play with"),
-                )
-                .child(self.service_choice(cx)),
-        );
-        footer = footer.child(self.ready_actions(i, cx));
-        if let Some(player) = player_label(self.coordinator.read(cx).settings.as_ref()) {
+        footer = footer.children(self.other_session_banner(cx));
+        let service = self
+            .stream_page
+            .play_service
+            .unwrap_or_else(|| self.saved_service(cx));
+        let choose = self.stream_page.accounts.len() > 1;
+        if choose {
             footer = footer.child(
                 div()
-                    .text(TextSize::Xs)
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(s::S12)
+                    .child(
+                        div()
+                            .text(TextRole::Caption)
+                            .weight(Weight::Semibold)
+                            .text_color(p.ink_3)
+                            .child("Play with"),
+                    )
+                    .child(self.service_choice(cx)),
+            );
+        }
+        footer = footer.child(self.ready_actions(i, cx));
+        // One quiet line: the service (unless chosen above) and the player.
+        let player = player_label(self.coordinator.read(cx).settings.as_ref());
+        let via: Vec<String> = (!choose)
+            .then(|| format!("with {}", service_name(service)))
+            .into_iter()
+            .chain(player.map(|player| format!("in {player}")))
+            .collect();
+        if !via.is_empty() {
+            footer = footer.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .text(TextRole::Caption)
                     .weight(Weight::Semibold)
-                    .text_color(p.subtle_foreground)
-                    .child(format!("Opens in {player}")),
+                    .text_color(p.ink_3)
+                    .child(via.join(" \u{b7} ")),
             );
         }
         footer
     }
 
-    /// Wide-window inspector: identity, stats, account presence, file name,
-    /// then the play footer.
+    /// Wide-window inspector, read top to bottom: what the release is, why it
+    /// is suggested, three fact tiles (size, seeders, the account), the
+    /// release name, then the play footer. Nothing repeats the title.
     pub(super) fn stream_inspector(
         &self,
+        i: usize,
         candidate: &SourceCandidate,
+        list: &StreamList,
         provider: &'static str,
         width: Pixels,
         cx: &mut Context<Self>,
     ) -> Div {
         let p = *theme::palette(cx);
-        let tags = parse_release_tags(&candidate.name);
-        let badges = stream_badges(candidate);
+        let m = theme::metrics(cx);
+        let facts = &list.facts[i];
         let section = |title: &'static str| {
             div()
-                .text(TextSize::Xs)
-                .weight(Weight::Semibold)
-                .text_color(p.subtle_foreground)
-                .child(title)
+                .text(TextRole::Overline)
+                .text_color(p.ink_3)
+                .child(crate::ui::theme::typography::caps(title))
         };
-
-        // Identity: quality badges, the cleaned release name, then its origin.
-        let mut chips = div().flex().flex_wrap().gap(s::S6);
-        if let Some(resolution) = badges.resolution {
-            chips = chips.child(Badge::new(resolution).tone(if resolution == "4K" {
-                BadgeTone::Primary
-            } else {
-                BadgeTone::Neutral
-            }));
-        }
-        if let Some(range) = badges.dynamic_range {
-            chips = chips.child(Badge::new(range).strong(true));
-        }
-        for chip in badges
-            .codec
-            .into_iter()
-            .map(str::to_owned)
-            .chain(tags.audio.clone())
-        {
-            chips = chips.child(Badge::new(chip));
-        }
-        let mut origin = vec![provider.to_owned()];
-        origin.extend(tags.tracker.clone());
-        origin.extend(tags.languages.iter().cloned());
+        let (title, detail) = card_title(facts);
+        let subtitle: Vec<String> = facts
+            .range_names()
+            .iter()
+            .map(|s| (*s).to_owned())
+            .chain(facts.audio_label())
+            .chain((!facts.languages.is_empty()).then(|| facts.languages.join(", ")))
+            .collect();
         let identity = div()
             .flex()
-            .flex_col()
-            .gap(s::S8)
-            .child(chips)
+            .items_center()
+            .gap(s::S12)
             .child(
-                div()
-                    .text(TextSize::Lg)
-                    .weight(Weight::Semibold)
-                    .text_color(p.foreground)
-                    .clamp_lines(3)
-                    .child(tags.release_name),
+                QualityTile::new(facts.resolution_label())
+                    .dynamic_range(facts.range_label())
+                    .emphasized(facts.tier() == Tier::Uhd),
             )
             .child(
                 div()
-                    .text(TextSize::Sm)
-                    .text_color(p.subtle_foreground)
-                    .child(origin.join(" \u{b7} ")),
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(s::S2)
+                    .child(
+                        div()
+                            .text(TextRole::Title)
+                            .weight(Weight::Semibold)
+                            .text_color(p.ink_1)
+                            .clamp_lines(2)
+                            .child(detail.map_or(title.clone(), |d| format!("{title} \u{b7} {d}"))),
+                    )
+                    .child(div().text(TextRole::BodySm).text_color(p.ink_3).child(
+                        if subtitle.is_empty() {
+                            "No HDR or audio stated".to_owned()
+                        } else {
+                            subtitle.join(" \u{b7} ")
+                        },
+                    )),
             );
-
-        let seeders = candidate.seeders.map(|n| n.to_string());
-        let healthy = candidate.seeders.is_some_and(|n| n >= HEALTHY_SEEDERS);
-        let mut seeders = StatTile::new("Seeders", seeders);
-        if healthy {
-            seeders = seeders.ink(p.success);
-        }
-        let stats = div()
-            .w_full()
-            .flex()
-            .gap(s::S8)
-            .child(StatTile::new("Size", size_label(candidate.size)))
-            .child(seeders)
-            .child(StatTile::new("Audio", tags.audio));
-
         let mut details = div()
             .w_full()
             .p(s::S20)
             .flex()
             .flex_col()
-            .gap(s::S16 + s::S2)
-            .child(identity)
-            .child(stats);
-
-        // Account presence only; never readiness or availability.
-        if !self.stream_page.accounts.is_empty() {
-            let mut accounts = div()
-                .flex()
-                .flex_col()
-                .gap(s::S4)
-                .child(section("Debrid accounts"));
-            for (kind, state) in &self.stream_page.accounts {
-                let hash = &candidate.torrent.hash;
-                let mark = if state.contains(hash) {
-                    Badge::new(state.label(hash))
-                        .tone(BadgeTone::Success)
-                        .icon(IconName::Zap)
-                } else {
-                    Badge::new(state.label(hash))
-                };
-                accounts = accounts.child(
-                    div()
-                        .h(size::CONTROL_SM)
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(s::S8)
-                        .text(TextSize::Base)
-                        .text_color(p.foreground)
-                        .child(service_name(*kind))
-                        .child(mark),
-                );
-            }
+            .gap(s::S16)
+            .child(identity);
+        if facts.cam {
             details = details.child(
-                accounts.child(
-                    div()
-                        .text(TextSize::Xs)
-                        .weight(Weight::Semibold)
-                        .text_color(p.subtle_foreground)
-                        .child("Account presence only. This is not a cache or readiness check."),
-                ),
+                crate::ui::primitives::alert::Alert::new(
+                    crate::ui::primitives::alert::AlertTone::Warning,
+                    "Cam copy",
+                )
+                .body("Recorded in a cinema; picture and sound are usually poor."),
+            );
+        }
+        if let Some(suggestion) = list.suggestion.filter(|s| s.index == i) {
+            details = details.child(
+                div()
+                    .px(s::S12 - s::S2)
+                    .py(s::S8)
+                    .rounded(radius::CONTROL)
+                    .bg(p.surface_2)
+                    .flex()
+                    .items_start()
+                    .gap(s::S8)
+                    .text(TextRole::BodySm)
+                    .text_color(p.ink_2)
+                    .child(
+                        Icon::new(IconName::Sparkle)
+                            .size(s::S16)
+                            .filled(true)
+                            .color(p.accent_text),
+                    )
+                    .child(div().flex_1().min_w_0().child(format!(
+                        "Suggested: {}",
+                        self.suggestion_reason(&suggestion, list, cx)
+                    ))),
             );
         }
 
-        // The file name repeats the release, so it is shown on demand.
+        // Three facts as tiles: size, seeders, and the account.
+        let runtime = self.stream_runtime(cx);
+        let health = Health::of(candidate.seeders);
+        let mut tiles = div().w_full().flex().gap(s::S8).child(fact_tile(
+            "Size",
+            size_label(candidate.size).unwrap_or_else(|| "Unknown".to_owned()),
+            p.ink_1,
+            size_note(facts, candidate.size, runtime).map(|n| (n, p.ink_3)),
+            &p,
+        ));
+        tiles = tiles.child(fact_tile(
+            "Seeders",
+            candidate.seeders.map_or_else(
+                || "Unknown".to_owned(),
+                crate::ui::blocks::stream_card::group_thousands,
+            ),
+            p.ink_1,
+            Some((health.label().to_owned(), health_ink(health, cx))),
+            &p,
+        ));
+        if !self.stream_page.accounts.is_empty() {
+            let hash = &candidate.torrent.hash;
+            let label = match self.stream_page.accounts.as_slice() {
+                [(kind, _)] => service_name(*kind),
+                _ => "Debrid",
+            };
+            let holder = self
+                .stream_page
+                .accounts
+                .iter()
+                .find(|(_, state)| state.contains(hash));
+            let (value, ink) =
+                match super::streams_page::presence_of(&self.stream_page.accounts, hash) {
+                    kinema_core::stream_choice::Presence::In => ("In account", p.ok),
+                    kinema_core::stream_choice::Presence::NotIn => ("Not in account", p.ink_2),
+                    kinema_core::stream_choice::Presence::Unknown => {
+                        if self
+                            .stream_page
+                            .accounts
+                            .iter()
+                            .any(|(_, state)| matches!(state, AccountPresence::Checking))
+                        {
+                            ("Checking\u{2026}", p.ink_3)
+                        } else {
+                            ("Couldn\u{2019}t check", p.ink_3)
+                        }
+                    }
+                };
+            let note = match (holder, self.stream_page.accounts.len()) {
+                (Some((kind, _)), n) if n > 1 => Some((service_name(*kind).to_owned(), p.ink_3)),
+                _ => None,
+            };
+            tiles = tiles.child(fact_tile(label, value.to_owned(), ink, note, &p));
+        }
+        details = details.child(tiles);
+
+        // The release name (copyable), where it was found, the file on demand.
+        let release = facts.name.clone();
+        let found: Vec<String> = std::iter::once(format!("Found on {provider}"))
+            .chain(facts.tracker.clone())
+            .chain(facts.group_label().map(|g| format!("Group {g}")))
+            .collect();
+        let mut release_block = div()
+            .flex()
+            .flex_col()
+            .gap(s::S6)
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(section("Release"))
+                    .child(CopyButton::new("streams-copy-release", release.clone())),
+            )
+            .child(
+                div()
+                    .text(TextRole::Body)
+                    .text_color(p.ink_2)
+                    .child(release),
+            )
+            .child(
+                div()
+                    .text(TextRole::Caption)
+                    .text_color(p.ink_3)
+                    .child(found.join(" \u{b7} ")),
+            );
         if let Some(file) = &candidate.torrent.filename {
             let open = self.stream_page.file_detail_open;
-            let mut files = div().flex().flex_col().gap(s::S6).child(
-                div().h(size::CONTROL_SM).flex_none().flex().child(
-                    Button::new(
-                        "streams-drawer-file",
-                        if open {
-                            "Hide file name"
+            release_block = release_block.child(
+                div()
+                    .h(m.control(theme::ControlSize::Sm))
+                    .flex_none()
+                    .flex()
+                    .child(
+                        Button::new(
+                            "streams-drawer-file",
+                            if open { "Hide file" } else { "Show file" },
+                        )
+                        .variant(ButtonVariant::Ghost)
+                        .icon(if open {
+                            IconName::ChevronUp
                         } else {
-                            "Show file name"
-                        },
-                    )
-                    .variant(ButtonVariant::Ghost)
-                    .icon(if open {
-                        IconName::ChevronUp
-                    } else {
-                        IconName::ChevronDown
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.stream_page.file_detail_open = !this.stream_page.file_detail_open;
-                        cx.notify();
-                    })),
-                ),
+                            IconName::ChevronDown
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.stream_page.file_detail_open = !this.stream_page.file_detail_open;
+                            cx.notify();
+                        })),
+                    ),
             );
             if open {
-                files = files.child(
+                release_block = release_block.child(
                     div()
                         .px(s::S12 - s::S2)
                         .py(s::S8)
-                        .rounded(radius::MD)
-                        .bg(p.card)
-                        .text(TextSize::Sm)
-                        .text_color(p.muted_foreground)
+                        .rounded(radius::CONTROL)
+                        .bg(p.surface_2)
+                        .text(TextRole::BodySm)
+                        .text_color(p.ink_2)
                         .child(file.clone()),
                 );
             }
-            details = details.child(files);
         }
+        details = details.child(release_block);
 
         div()
             .debug_selector(|| "streams-drawer".into())
@@ -672,21 +902,22 @@ impl Detail {
             .flex_none()
             .flex()
             .flex_col()
-            .rounded(radius::XL)
-            .bg(p.surface)
-            .border(size::HAIRLINE)
-            .border_color(p.border)
-            .shadow(theme::elevation::sm(&p))
+            .rounded(radius::PANEL)
+            .bg(p.surface_1)
+            .shadow(theme::lighting::stack([
+                theme::lighting::rim(&p),
+                theme::lighting::lift_1(&p),
+            ]))
             .overflow_hidden()
             .child(details)
             .child(
+                // The play footer is one tone up instead of a rule above it.
                 div()
                     .w_full()
                     .px(s::S20)
                     .pt(s::S16)
                     .pb(s::S20)
-                    .border_t(size::HAIRLINE)
-                    .border_color(p.border)
+                    .bg(p.surface_2)
                     .child(self.play_footer(cx)),
             )
     }
@@ -696,12 +927,23 @@ impl Detail {
     pub(super) fn play_dock(
         &self,
         candidate: &SourceCandidate,
-        provider: &'static str,
+        list: &StreamList,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = *theme::palette(cx);
-        let release = parse_release_tags(&candidate.name).release_name;
-        let facts = div()
+        let Some(i) = self.selected else {
+            return div().into_any_element();
+        };
+        let facts = &list.facts[i];
+        let (title, detail) = card_title(facts);
+        let mut summary = Vec::new();
+        summary.extend(size_label(candidate.size));
+        summary.push(match candidate.seeders {
+            Some(n) => format!("{n} {}", plural(n as usize, "seeder", "seeders")),
+            None => "Seeders unknown".to_owned(),
+        });
+        let account = self.card_account(&candidate.torrent.hash);
+        let facts_line = div()
             .min_w_0()
             .flex()
             .items_center()
@@ -709,11 +951,19 @@ impl Detail {
             .child(
                 div()
                     .clamp_lines(1)
-                    .text(TextSize::Sm)
-                    .text_color(p.subtle_foreground)
-                    .child(stream_summary(candidate, provider)),
+                    .text(TextRole::BodySm)
+                    .tabular()
+                    .text_color(p.ink_3)
+                    .child(summary.join(" \u{b7} ")),
             )
-            .children(self.account_marks(&candidate.torrent.hash));
+            .children(match account {
+                CardAccount::In(label) => Some(
+                    Badge::new(label)
+                        .tone(BadgeTone::Success)
+                        .icon(IconName::Zap),
+                ),
+                _ => None,
+            });
         // Trailing items sit directly in the dock row: a content-sized wrapper
         // would be measured before its children and collapse.
         let mut trailing: Vec<AnyElement> = Vec::new();
@@ -725,13 +975,13 @@ impl Detail {
                     .child(session)
                     .into_any_element(),
             );
-        } else if let Some(i) = self.selected {
+        } else {
             let resume =
                 self.resume_offered(self.episode.as_ref().map(|e| (e.season, e.number)), cx);
             if let Some(banner) = self.other_session_banner(cx) {
                 trailing.push(
                     banner
-                        .w(layout_detail::STREAMS_BANNER_WIDTH)
+                        .w(STREAMS_BANNER_WIDTH)
                         .flex_none()
                         .into_any_element(),
                 );
@@ -767,18 +1017,25 @@ impl Detail {
         div()
             .debug_selector(|| "streams-dock".into())
             .w_full()
-            .pl(s::S12 + s::S2)
+            .pl(s::S12)
             .pr(s::S12)
             .py(s::S12 - s::S2)
             .flex()
             .items_center()
-            .gap(s::S12 + s::S2)
-            .rounded(radius::XL)
-            .bg(p.popover)
-            .border(size::HAIRLINE)
-            .border_color(p.border)
-            .shadow(theme::elevation::xl(&p))
-            .child(quality_tile(candidate))
+            .gap(s::S12)
+            .rounded(radius::POPOVER)
+            .bg(p.surface_3)
+            .shadow(theme::lighting::stack([
+                theme::lighting::rim_strong(&p),
+                theme::lighting::lift_3(&p),
+            ]))
+            .child(
+                QualityTile::new(facts.resolution_label())
+                    .dynamic_range(facts.range_label())
+                    .emphasized(facts.tier() == Tier::Uhd)
+                    .raised(true)
+                    .compact(true),
+            )
             .child(
                 div()
                     .flex_1()
@@ -787,21 +1044,64 @@ impl Detail {
                     .overflow_hidden()
                     .flex()
                     .flex_col()
-                    .gap(s::S4)
+                    .gap(s::S2)
                     .child(
                         div()
                             .w_full()
                             .min_w_0()
-                            .text(TextSize::Base)
+                            .text(TextRole::Body)
                             .weight(Weight::Semibold)
-                            .text_color(p.foreground)
+                            .text_color(p.ink_1)
                             .clamp_lines(1)
-                            .child(release),
+                            .child(detail.map_or(title.clone(), |d| format!("{title} \u{b7} {d}"))),
                     )
-                    .child(facts),
+                    .child(facts_line),
             )
             .children(trailing)
             .into_any_element()
+    }
+}
+
+/// Copies a release name (never a link or credential) with brief "Copied"
+/// feedback.
+#[derive(IntoElement)]
+struct CopyButton {
+    id: &'static str,
+    text: String,
+}
+impl CopyButton {
+    fn new(id: &'static str, text: String) -> Self {
+        Self { id, text }
+    }
+}
+impl RenderOnce for CopyButton {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let copied = window.use_keyed_state(self.id, cx, |_, _| false);
+        let (icon, label) = if *copied.read(cx) {
+            (IconName::Check, "Copied")
+        } else {
+            (IconName::Copy, "Copy release name")
+        };
+        let text = self.text;
+        Button::icon_button(self.id, icon, label).on_click(move |_, window, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            copied.update(cx, |state, cx| {
+                *state = true;
+                cx.notify();
+            });
+            let copied = copied.clone();
+            window
+                .spawn(cx, async move |cx| {
+                    cx.background_executor()
+                        .timer(crate::ui::theme::motion::timing::COPIED_FEEDBACK)
+                        .await;
+                    copied.update(cx, |state, cx| {
+                        *state = false;
+                        cx.notify();
+                    });
+                })
+                .detach();
+        })
     }
 }
 
@@ -814,9 +1114,55 @@ pub(super) fn dock_clearance(narrow: bool) -> Pixels {
     }
 }
 
+/// One fact tile of the inspector: a caption, the value, and a quiet line.
+fn fact_tile(
+    label: &'static str,
+    value: String,
+    ink: Hsla,
+    note: Option<(String, Hsla)>,
+    p: &theme::Palette,
+) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .px(s::S12)
+        .py(s::S8)
+        .rounded(radius::CONTROL)
+        .bg(p.surface_2)
+        .shadow(theme::lighting::rim(p))
+        .flex()
+        .flex_col()
+        .gap(s::S2)
+        .child(
+            div()
+                .text(TextRole::Caption)
+                .text_color(p.ink_3)
+                .child(label),
+        )
+        .child(
+            div()
+                .text(TextRole::Body)
+                .weight(Weight::Semibold)
+                .tabular()
+                .text_color(ink)
+                .clamp_lines(1)
+                .child(value),
+        )
+        .children(note.map(|(note, ink)| {
+            div()
+                .text(TextRole::Caption)
+                .text_color(ink)
+                .clamp_lines(1)
+                .child(note)
+        }))
+}
+
 #[cfg(test)]
 mod selection_tests {
-    use super::{AccountPresence, default_selection, preferred_service};
+    use super::{
+        AccountPresence, card_title, default_selection, navigate, preferred_service, size_note,
+    };
+    use kinema_core::release::ReleaseFacts;
     use kinema_core::sources::{DebridKind, InfoHash};
     use std::collections::HashSet;
     #[test]
@@ -833,6 +1179,36 @@ mod selection_tests {
         assert_eq!(default_selection(Some(2), true, &[4, 2]), Some(2));
         assert_eq!(default_selection(Some(2), true, &[4, 1]), Some(4));
         assert_eq!(default_selection(Some(2), true, &[]), None);
+    }
+    #[test]
+    fn keys_move_through_the_visible_order() {
+        let visible = [7, 3, 9, 1];
+        assert_eq!(navigate(&visible, Some(3), "down"), Some(9));
+        assert_eq!(navigate(&visible, Some(3), "up"), Some(7));
+        assert_eq!(navigate(&visible, Some(7), "up"), Some(7));
+        assert_eq!(navigate(&visible, Some(1), "down"), Some(1));
+        assert_eq!(navigate(&visible, Some(9), "home"), Some(7));
+        assert_eq!(navigate(&visible, None, "end"), Some(1));
+        assert_eq!(navigate(&visible, Some(42), "down"), Some(3));
+        assert_eq!(navigate(&visible, Some(3), "pagedown"), Some(1));
+        assert_eq!(navigate(&visible, Some(3), "x"), None);
+        assert_eq!(navigate(&[], None, "down"), None);
+    }
+    #[test]
+    fn titles_and_notes_never_guess() {
+        let f = ReleaseFacts::parse("Film.2160p.WEB-DL.x265", None, None);
+        assert_eq!(card_title(&f), ("WEB-DL".to_owned(), Some("HEVC")));
+        let f = ReleaseFacts::parse("Film x265", None, None);
+        assert_eq!(card_title(&f), ("HEVC".to_owned(), None));
+        let f = ReleaseFacts::parse("Some Film", None, None);
+        assert_eq!(card_title(&f), ("Some Film".to_owned(), None));
+        let f = ReleaseFacts::parse("Film.1080p", None, None);
+        assert_eq!(
+            size_note(&f, Some(7_800_000_000), Some(52)).as_deref(),
+            Some("\u{2248} 20 Mb/s")
+        );
+        assert_eq!(size_note(&f, Some(7_800_000_000), None), None);
+        assert_eq!(size_note(&f, None, Some(52)), None);
     }
     #[test]
     fn play_service_prefers_the_account_holding_the_release()

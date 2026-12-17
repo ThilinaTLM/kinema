@@ -37,6 +37,8 @@ fn parse_player_probe(args: &[String]) -> Result<Option<PlayerProbeArgs>, &'stat
         "player-search-text" => Some(player::SubtitleScene::SearchText),
         "player-dock" => Some(player::SubtitleScene::DockNeighbours),
         "player-dock-busy" => Some(player::SubtitleScene::DockBusy),
+        "player-dock-live" => Some(player::SubtitleScene::DockLive),
+        "player-buffering" => Some(player::SubtitleScene::Buffering),
         "player-dock-failure" => Some(player::SubtitleScene::DockFailure),
         "player-up-next" => Some(player::SubtitleScene::UpNext),
         "player-up-next-early" => Some(player::SubtitleScene::UpNextEarly),

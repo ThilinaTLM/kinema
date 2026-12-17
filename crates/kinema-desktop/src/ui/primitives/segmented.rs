@@ -1,17 +1,23 @@
-//! Controlled segmented selection, with wraparound arrow-key navigation.
+//! Controlled segmented selection: a sunken well with a thumb that glides
+//! to the selected option (the `TOGGLE` spring), with wraparound arrow keys.
 //!
 //! Accessibility: a `TabList` (named by [`Segmented::label`]) of `Tab`s with
 //! `selected`, name, position and set size. The group has one tab stop; once
 //! focused, Left/Up and Right/Down move the selection with wraparound and
 //! Home/End jump to the first/last option (selection follows focus, so no
-//! Enter/Space is needed). The focus ring follows the host radius. The
-//! selected option is a raised pill with accent ink, not colour alone.
+//! Enter/Space is needed). Keyboard focus shows the focus halo on the
+//! selected option. Options are [`Pressable`] tabs without their own tab
+//! stop; their ink brightens on hover. The selected option sits on the raised
+//! thumb in full ink, not colour alone.
 use crate::{
-    ui::motion::{interaction::state_spring, transition::FEEDBACK},
+    ui::motion::interaction::focus_visible,
     ui::primitives::Icon,
     ui::primitives::IconName,
-    ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{elevation, opacity, palette, radius, size, space},
+    ui::primitives::Pressable,
+    ui::primitives::indicator::{Indicator, gliding_row},
+    ui::theme::layout::controls::SEGMENT_PAD_X,
+    ui::theme::typography::{TextRole, TypeExt, Weight},
+    ui::theme::{ControlSize, lighting, metrics, palette, radius, space},
 };
 use gpui::{prelude::*, *};
 use std::rc::Rc;
@@ -39,8 +45,10 @@ pub struct Segmented<T: Clone + PartialEq + 'static> {
     on_change: Option<ChangeHandler<T>>,
     icons: Vec<IconName>,
     counts: Vec<Option<usize>>,
-    toolbar: bool,
+    size: ControlSize,
     label: Option<SharedString>,
+    icon_only: bool,
+    disabled: Vec<Option<SharedString>>,
 }
 impl<T: Clone + PartialEq + 'static> Segmented<T> {
     pub fn new(
@@ -55,8 +63,10 @@ impl<T: Clone + PartialEq + 'static> Segmented<T> {
             on_change: None,
             icons: Vec::new(),
             counts: Vec::new(),
-            toolbar: false,
+            size: ControlSize::Sm,
             label: None,
+            icon_only: false,
+            disabled: Vec::new(),
         }
     }
     /// Leading glyph per option, matched by position.
@@ -64,19 +74,32 @@ impl<T: Clone + PartialEq + 'static> Segmented<T> {
         self.icons = icons.into_iter().collect();
         self
     }
+    /// Show only the glyphs (where given); labels stay the accessible names
+    /// and become tooltips. For narrow headers.
+    pub fn icon_only(mut self, icon_only: bool) -> Self {
+        self.icon_only = icon_only;
+        self
+    }
     /// Trailing muted count per option (e.g. results per filter), by position.
     pub fn counts(mut self, counts: impl IntoIterator<Item = Option<usize>>) -> Self {
         self.counts = counts.into_iter().collect();
         self
     }
-    /// Floating-header geometry and glass material (see `Palette::glass`).
-    pub fn toolbar(mut self) -> Self {
-        self.toolbar = true;
+    /// Outer height (default `Sm`; header controls are `Md`).
+    pub fn size(mut self, size: ControlSize) -> Self {
+        self.size = size;
         self
     }
     /// Accessible name of the group.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+    /// Unavailable options, by position: `Some(reason)` dims the option,
+    /// takes it out of clicks and arrow keys, and shows the reason as its
+    /// tooltip and accessible description.
+    pub fn disabled(mut self, reasons: impl IntoIterator<Item = Option<SharedString>>) -> Self {
+        self.disabled = reasons.into_iter().collect();
         self
     }
     pub fn on_change(mut self, handler: impl Fn(&T, &mut Window, &mut App) + 'static) -> Self {
@@ -85,160 +108,125 @@ impl<T: Clone + PartialEq + 'static> Segmented<T> {
     }
 }
 impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
+        let m = metrics(cx);
+        let focus = window
+            .use_keyed_state(self.id.clone(), cx, |_, cx| {
+                cx.focus_handle().tab_stop(true)
+            })
+            .read(cx)
+            .clone();
+        let ring = focus_visible(&focus, window);
         let selected = self
             .options
             .iter()
-            .position(|(value, _)| value == &self.selected)
-            .unwrap_or(0);
+            .position(|(value, _)| value == &self.selected);
+        let current = selected.unwrap_or(0);
         let options = self.options.clone();
         let keyboard_handler = self.on_change.clone();
-        let icons = self.icons;
-        let counts = self.counts;
-        let muted = p.subtle_foreground;
-        let in_toolbar = self.toolbar;
-        let group_label = self.label.clone();
         let count = self.options.len();
-        let (track, track_edge, height, outer, inner) = if in_toolbar {
-            let (fill, _, edge) = p.glass();
-            (fill, edge, size::TOOLBAR_CONTROL, radius::LG, radius::MD)
-        } else {
-            (
-                p.secondary,
-                p.border,
-                size::CONTROL_SM,
-                radius::MD,
-                radius::SM,
-            )
-        };
-        let content = move |index: usize, label: SharedString, ink: Hsla| {
-            div()
-                .flex()
-                .items_center()
-                .gap(space::S6)
-                .children(
-                    icons
-                        .get(index)
-                        .map(|icon| Icon::new(*icon).size(space::S12 + space::S2).color(ink)),
-                )
-                .child(label)
-                .children(counts.get(index).copied().flatten().map(|count| {
-                    // Counts read as secondary: muted at rest, softened accent when active.
-                    let ink = if ink == p.primary_text {
-                        ink.opacity(opacity::INK_SOFT)
-                    } else {
-                        muted
-                    };
-                    div()
-                        .weight(Weight::Regular)
-                        .text_color(ink)
-                        .child(count.to_string())
-                }))
-        };
-        div()
-            .id(self.id)
+        let blocked: Vec<bool> = (0..count)
+            .map(|index| matches!(self.disabled.get(index), Some(Some(_))))
+            .collect();
+        let keyboard_blocked = blocked.clone();
+        let inset = space::S2;
+        // Each segment is at least a full hit target; the track grows around
+        // it (touch and TV), so the inset never eats into the target.
+        let segment = (m.control(self.size) - inset * 2.).max(m.min_target);
+        let track = div()
+            .id(self.id.clone())
+            .relative()
             .flex()
-            .border(size::FOCUS_RING)
-            .border_color(transparent_black())
-            .p(space::S2)
-            .m(-space::S4)
-            .rounded(outer + space::S4)
-            .focusable()
+            .flex_none()
+            .h(segment + inset * 2.)
+            .p(inset)
+            .rounded(radius::CONTROL + inset)
+            .bg(p.well)
+            .shadow(lighting::well(&p))
+            .track_focus(&focus)
             .tab_stop(true)
             .role(Role::TabList)
-            .when_some(group_label, |el, label| el.aria_label(label))
-            .focus_visible(move |s| s.border_color(p.ring))
+            .when_some(self.label.clone(), |el, label| el.aria_label(label))
             .on_key_down(move |event, window, cx| {
-                if let Some(index) = navigate(selected, options.len(), &event.keystroke.key) {
+                if let Some(index) = navigate(current, options.len(), &event.keystroke.key)
+                    .filter(|index| !keyboard_blocked.get(*index).copied().unwrap_or(false))
+                {
                     cx.stop_propagation();
                     if let Some(handler) = &keyboard_handler {
                         handler(&options[index].0, window, cx);
                     }
                 }
-            })
-            .child(
-                div()
+            });
+        let items = self
+            .options
+            .into_iter()
+            .enumerate()
+            .map(|(index, (value, label))| {
+                let active = Some(index) == selected;
+                let handler = self.on_change.clone();
+                let rest = if active { p.ink_1 } else { p.ink_3 };
+                let glyph_only = self.icon_only && self.icons.get(index).is_some();
+                let reason = self.disabled.get(index).cloned().flatten();
+                let rest = if reason.is_some() { p.ink_4 } else { rest };
+                let hover = if reason.is_some() { p.ink_4 } else { p.ink_1 };
+                Pressable::new(("segment", index), Role::Tab)
+                    .name(label.clone())
+                    .selected(active)
+                    .tab_stop(false)
+                    .show_ring(ring && active)
+                    .hover_ink(rest, hover)
+                    .disabled(blocked[index])
+                    .when_some(reason, |el, reason| {
+                        el.aria_description(reason.clone()).tooltip(reason)
+                    })
+                    .h_full()
+                    .min_w(m.min_target)
+                    .px(SEGMENT_PAD_X)
                     .flex()
-                    .h(height)
-                    .p(space::S2)
-                    .rounded(outer)
-                    .bg(track)
-                    .border(size::HAIRLINE)
-                    .border_color(track_edge)
-                    .children(self.options.into_iter().enumerate().map(
-                        |(index, (value, label))| {
-                            let active = value == self.selected;
-                            let handler = self.on_change.clone();
-                            let inactive_ink = p.muted_foreground;
-                            let active_ink = p.primary_text;
-                            let pill = p.card;
-                            let face = div()
-                                .absolute()
-                                .size_full()
-                                .px(space::S12)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(inner)
-                                .text(TextSize::Sm)
-                                .weight(Weight::Medium)
-                                .when(active, |el| el.shadow(elevation::sm(&p)))
-                                .child(content(
-                                    index,
-                                    label.clone(),
-                                    if active {
-                                        p.primary_text
-                                    } else {
-                                        p.muted_foreground
-                                    },
-                                ));
-                            // Selected state is a raised pill that cross-fades, not an underline.
-                            let face = state_spring(
-                                face,
-                                "segment-pill",
-                                active,
-                                FEEDBACK,
-                                cx,
-                                move |el, t| {
-                                    el.bg(pill.opacity(t))
-                                        .text_color(inactive_ink.blend(active_ink.opacity(t)))
-                                },
-                            );
-                            div()
-                                .id(("segment", index))
-                                .relative()
-                                .h_full()
-                                .min_w(space::S32)
-                                // Width comes from an invisible copy of the label plus padding.
-                                .px(space::S12)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(inner)
-                                .text(TextSize::Sm)
-                                .weight(Weight::Medium)
-                                .role(Role::Tab)
-                                .aria_label(label.clone())
-                                .aria_selected(active)
-                                .aria_position_in_set(index + 1)
-                                .aria_size_of_set(count)
-                                .cursor_pointer()
-                                .when(!active, |el| el.hover(move |s| s.bg(p.accent)))
-                                .child(div().invisible().child(content(
-                                    index,
-                                    label,
-                                    p.muted_foreground,
-                                )))
-                                .child(face)
-                                .on_click(move |_, window, cx| {
-                                    if let Some(handler) = &handler {
-                                        handler(&value, window, cx);
-                                    }
-                                })
-                        },
-                    )),
-            )
+                    .items_center()
+                    .justify_center()
+                    .gap(space::S6)
+                    .rounded(radius::CONTROL)
+                    .text(TextRole::Label)
+                    .weight(Weight::Semibold)
+                    .aria_position_in_set(index + 1)
+                    .aria_size_of_set(count)
+                    .children(
+                        self.icons
+                            .get(index)
+                            .map(|icon| Icon::new(*icon).size(m.icon_sm).inherit()),
+                    )
+                    .when(glyph_only, |el| el.tooltip(label.clone()))
+                    .when(!glyph_only, |el| el.child(label))
+                    .children(self.counts.get(index).copied().flatten().map(|count| {
+                        div()
+                            .weight(Weight::Regular)
+                            .tabular()
+                            .text_color(p.ink_3)
+                            .child(count.to_string())
+                    }))
+                    .on_click(move |_, window, cx| {
+                        if let Some(handler) = &handler {
+                            handler(&value, window, cx);
+                        }
+                    })
+                    .into_any_element()
+            })
+            .collect();
+        track.child(gliding_row(
+            (self.id, "thumb"),
+            div().relative().flex().h_full(),
+            items,
+            selected,
+            Indicator::Thumb {
+                fill: p.surface_4,
+                radius: radius::CONTROL,
+                shadows: lighting::thumb(&p),
+            },
+            window,
+            cx,
+        ))
     }
 }
 #[cfg(test)]

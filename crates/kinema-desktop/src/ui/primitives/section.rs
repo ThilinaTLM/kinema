@@ -2,13 +2,14 @@
 use gpui::{prelude::*, *};
 
 use crate::{
-    ui::theme::typography::{TextSize, TypeExt, Weight},
-    ui::theme::{palette, size, space},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
+    ui::theme::{Metrics, metrics, palette, space},
 };
 
 /// Heading row shared by [`Section`] and `Carousel`.
 pub(super) fn header(
     palette: &crate::ui::theme::Palette,
+    metrics: &Metrics,
     title: SharedString,
     count: Option<usize>,
     trailing: Vec<AnyElement>,
@@ -17,7 +18,7 @@ pub(super) fn header(
         .flex()
         .items_center()
         .gap(space::S8)
-        .min_h(size::CONTROL_SM)
+        .min_h(metrics.control(crate::ui::theme::ControlSize::Sm))
         .child(
             div()
                 .flex_1()
@@ -27,18 +28,18 @@ pub(super) fn header(
                 .gap(space::S8)
                 .child(
                     div()
-                        .text(TextSize::Lg)
+                        .text(TextRole::Title)
                         .weight(Weight::Semibold)
-                        .text_color(palette.foreground)
+                        .text_color(palette.ink_1)
                         .truncate()
                         .child(title),
                 )
                 .when_some(count, |el, count| {
                     el.child(
                         div()
-                            .text(TextSize::Sm)
+                            .text(TextRole::BodySm)
                             .font_features(FontFeatures(vec![("tnum".into(), 1)].into()))
-                            .text_color(palette.subtle_foreground)
+                            .text_color(palette.ink_3)
                             .child(count.to_string()),
                     )
                 }),
@@ -95,6 +96,7 @@ impl RenderOnce for Section {
         self.base
             .child(header(
                 &p,
+                &metrics(cx),
                 self.title,
                 self.count,
                 self.trailing.into_iter().collect(),

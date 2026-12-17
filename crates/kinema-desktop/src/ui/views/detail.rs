@@ -16,13 +16,15 @@ use crate::{
     ui::primitives::BadgeTone,
     ui::primitives::Section,
     ui::primitives::Skeleton,
+    ui::primitives::adaptive,
     ui::primitives::button::{Button, ButtonSize, ButtonVariant},
     ui::primitives::icon::{Icon, IconName},
     ui::primitives::menu::{ContextMenuExt, Select, SelectEvent},
     ui::primitives::menu_item,
     ui::primitives::scroll_area::ScrollArea,
     ui::primitives::tooltip::tooltip,
-    ui::theme::{self, radius, size, space as s},
+    ui::primitives::{Align, Cluster, GridColumns, GridSpec, ResponsiveGrid, Stack},
+    ui::theme::{self, radius, space as s},
 };
 use gpui::{prelude::*, *};
 use kinema_core::{
@@ -36,17 +38,22 @@ mod continuity_tests;
 mod episodes;
 mod facts;
 #[cfg(feature = "ui-probe")]
+pub(crate) mod fixture_store;
+#[cfg(feature = "ui-probe")]
 mod fixtures;
 #[cfg(feature = "ui-probe")]
-pub(crate) use fixtures::local_fixture_title;
+pub(crate) use fixtures::{fixture_records, local_fixture_title};
 mod hero;
 #[cfg(all(test, feature = "ui-probe-test"))]
 mod interaction_tests;
+pub(crate) mod labels;
 mod layout;
 mod local;
 mod personal;
 mod progress;
 mod recommendations;
+#[cfg(all(test, feature = "ui-probe-test"))]
+mod refresh_tests;
 #[cfg(all(test, feature = "ui-probe-test"))]
 mod scroll_cost_tests;
 mod snapshot;
@@ -64,8 +71,8 @@ use std::{cell::Cell, collections::HashMap, rc::Rc};
 mod geometry {
     pub use crate::ui::theme::layout::detail::{
         CAST_MAX, CAST_MIN, EPISODE_CARD_MAX, EPISODE_CARD_MIN, EPISODE_GRID_GAP, FACT_LABEL_WIDTH,
-        PAGE_MAX_WIDTH, SIMILAR_GAP, SIMILAR_MAX, SIMILAR_MIN, STREAMS_INSPECTOR_MIN_FRAME,
-        STREAMS_POSTER_WIDTH, STREAMS_POSTER_WIDTH_NARROW,
+        META_DOT, PAGE_MAX_WIDTH, SIMILAR_GAP, SIMILAR_MAX, SIMILAR_MIN, STREAMS_POSTER_WIDTH,
+        STREAMS_POSTER_WIDTH_NARROW,
     };
     /// Skeleton row counts, roughly one screenful.
     pub const STREAM_SKELETON_ROWS: usize = 6;
@@ -83,85 +90,6 @@ impl Quality {
             Quality::Other => "Other",
         }
     }
-}
-fn quality(name: &str) -> Quality {
-    let name = name.to_ascii_lowercase();
-    let tokens: Vec<_> = name.split(|c: char| !c.is_ascii_alphanumeric()).collect();
-    if tokens.iter().any(|t| matches!(*t, "2160p" | "4k")) {
-        Quality::Uhd
-    } else if tokens.contains(&"1080p") {
-        Quality::Hd
-    } else if tokens.contains(&"720p") {
-        Quality::Sd
-    } else {
-        Quality::Other
-    }
-}
-fn source_quality(c: &SourceCandidate) -> Quality {
-    quality(&format!(
-        "{} {}",
-        c.quality.as_deref().unwrap_or(""),
-        c.name
-    ))
-}
-/// Technical badges for one stream row: resolution, dynamic range, codec.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct StreamBadges {
-    pub(super) resolution: Option<&'static str>,
-    pub(super) dynamic_range: Option<&'static str>,
-    pub(super) codec: Option<&'static str>,
-}
-/// Only resolution, dynamic range and codec become badges. Sizes and seed
-/// counts are ordinary facts in the row title.
-pub(super) fn stream_badges(c: &SourceCandidate) -> StreamBadges {
-    let text = format!("{} {}", c.name, c.quality.as_deref().unwrap_or("")).to_ascii_lowercase();
-    let tokens: Vec<_> = text.split(|c: char| !c.is_ascii_alphanumeric()).collect();
-    let resolution = match source_quality(c) {
-        Quality::Uhd => Some("4K"),
-        Quality::Hd => Some("1080p"),
-        Quality::Sd => Some("720p"),
-        _ => None,
-    };
-    let dynamic_range = if tokens.contains(&"dv") {
-        Some("DV")
-    } else if tokens.contains(&"hdr") || tokens.contains(&"hdr10") {
-        Some("HDR")
-    } else {
-        None
-    };
-    let codec = if tokens
-        .iter()
-        .any(|t| matches!(*t, "hevc" | "x265" | "h265"))
-    {
-        Some("HEVC")
-    } else if tokens.iter().any(|t| matches!(*t, "x264" | "h264")) {
-        Some("H.264")
-    } else if tokens.contains(&"av1") {
-        Some("AV1")
-    } else {
-        None
-    };
-    StreamBadges {
-        resolution,
-        dynamic_range,
-        codec,
-    }
-}
-/// Human one-line summary: size · seeders · source. Missing facts are skipped.
-pub(super) fn stream_summary(c: &SourceCandidate, source: &str) -> String {
-    let mut parts = Vec::new();
-    if let Some(size) = c.size {
-        parts.push(format_bytes(size));
-    }
-    if let Some(seeds) = c.seeders {
-        parts.push(if seeds == 1 {
-            "1 seeder".to_owned()
-        } else {
-            format!("{seeds} seeders")
-        });
-    }
-    parts.push(source.to_owned());
-    parts.join(" · ")
 }
 fn indexer_name(indexer: IndexerKind) -> &'static str {
     match indexer {
@@ -244,40 +172,18 @@ pub(crate) enum Page {
     Streams,
 }
 
-/// Columns and tile width of a grid whose rows fill the available width.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct GridFit {
-    cols: usize,
-    tile: Pixels,
+/// Side gutter of the page frame: the same horizontal inset as every
+/// main-window page, for the active density.
+fn gutter(cx: &App) -> Pixels {
+    theme::metrics(cx).page_inset.x
 }
-/// Fewest columns whose tiles are no wider than `max`, but never so many that
-/// they get narrower than `min` (the `min` bound wins when the two conflict).
-/// Tiles then share `available` exactly, minus the gaps.
-fn fit_grid(available: Pixels, min: Pixels, max: Pixels, gap: Pixels) -> GridFit {
-    let (a, lo, hi, g) = (
-        f32::from(available),
-        f32::from(min),
-        f32::from(max),
-        f32::from(gap),
-    );
-    let most = (((a + g) / (lo + g)).floor() as usize).max(1);
-    let fewest = (((a + g) / (hi + g)).ceil() as usize).max(1);
-    let cols = fewest.min(most);
-    let tile = ((a - g * (cols as f32 - 1.)) / cols as f32).floor().max(1.);
-    GridFit {
-        cols,
-        tile: px(tile),
-    }
-}
-/// Side gutter of the page frame: the same inset as every main-window page.
-const GUTTER: Pixels = size::PAGE_INSET;
 /// Left edge shared by the detail content and its floating toolbar.
-pub(super) fn page_inset(viewport: Pixels) -> Pixels {
-    (viewport - viewport.min(geometry::PAGE_MAX_WIDTH)) / 2. + GUTTER
+pub(super) fn page_inset(viewport: Pixels, gutter: Pixels) -> Pixels {
+    (viewport - viewport.min(geometry::PAGE_MAX_WIDTH)) / 2. + gutter
 }
 /// Width of page content inside the shared frame for a window of `viewport`.
-fn content_width(viewport: Pixels) -> Pixels {
-    viewport.min(geometry::PAGE_MAX_WIDTH) - GUTTER * 2.
+fn content_width(viewport: Pixels, gutter: Pixels) -> Pixels {
+    viewport.min(geometry::PAGE_MAX_WIDTH) - gutter * 2.
 }
 
 pub(crate) struct Detail {
@@ -354,8 +260,8 @@ pub(crate) struct Detail {
 /// Revision, season and episode list of the last `Detail::episodes` derivation.
 type EpisodesMemo = (u64, Option<u32>, Rc<Vec<CatalogEpisode>>);
 impl Detail {
-    /// How far the overview body has scrolled under the floating header
-    /// (zero on the Streams page, which is inset below the header instead).
+    /// How far the overview body has scrolled beneath the title-bar header
+    /// (it firms up the header's bottom edge; zero on the Streams page).
     pub(crate) fn scrolled_under_header(&self) -> Pixels {
         if self.page == Page::Overview {
             (-self.scroll.offset().y).max(Pixels::ZERO)
@@ -821,23 +727,70 @@ impl Detail {
         episodes.sort_by_key(|e| e.number);
         episodes
     }
+    /// The one explicit reload of the whole page: the hero Refresh, the header
+    /// menu's Refresh and every metadata Retry. Provider data bypasses cache
+    /// freshness (details with cast/credits, the open season's episodes, page 1
+    /// of similar titles, the open stream list); personal state (Library,
+    /// watched marks, season tallies, progress) and a Local title's saved
+    /// projection are re-read from storage; artwork misses are retried. Each
+    /// loader cancels its obsolete request and rejects late replies by
+    /// generation; shown values stay until their replacement or failure lands.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         self.title.log_navigation("detail_refresh");
+        // Read before the reloads below: a refresh never forgets who we are.
+        let title_id = self.title_id(cx);
         artwork::refresh_misses("v3-detail", cx);
         self.art_generation = artwork::begin_title_generation("v3-detail", &self.title.key(), cx);
         self.coordinator
             .update(cx, |c, cx| c.title_details(&self.title, true, cx));
         self.ensure_season(true, cx);
+        // Page 1 replaces the grid when it lands; the shown titles stay meanwhile.
         if let Some((kind, id)) = self.similar_source(cx) {
-            self.similar.reset();
             self.coordinator
                 .update(cx, |c, cx| c.load_similar(kind, id, 1, true, cx));
+        }
+        // Episodes first: their read needs the show identity the title read
+        // may replace (a failed title read would leave episodes unread).
+        self.episode_personal_requested.clear();
+        self.ensure_episode_personal(cx);
+        self.ensure_personal(cx);
+        // Reloading details abandons a bulk season change's snapshot read;
+        // ask again so the change completes (or fails visibly).
+        if let Some(request) = self.season_confirm.clone().filter(|r| r.failure.is_none()) {
+            match title_id {
+                Some(id) => self
+                    .coordinator
+                    .update(cx, |c, cx| c.load_season_snapshot(id, request.season, cx)),
+                None => {
+                    self.series_queue.clear();
+                    self.season_confirm = Some(personal::SeasonConfirm {
+                        failure: Some(personal::TRACKING_UNAVAILABLE.to_owned()),
+                        ..request
+                    });
+                }
+            }
         }
         if let (Page::Streams, Some(target)) = (self.page, self.target.clone()) {
             let indexer = *self.indexer.read(cx).value();
             self.coordinator
                 .update(cx, |c, cx| c.refresh_sources(indexer, target, cx));
         }
+        cx.notify();
+    }
+    /// True while any load [`Self::refresh`] (or opening the page) started for
+    /// this title is in flight: the hero Refresh button shows it as busy.
+    pub(crate) fn refresh_busy(&self, cx: &App) -> bool {
+        let c = self.coordinator.read(cx);
+        let season_owned = match &self.title {
+            BrowseTitle::Tmdb(_) => true,
+            BrowseTitle::Local(_) => self.local_tmdb(cx).is_some(),
+            BrowseTitle::Cinemeta(_) => false,
+        };
+        self.meta_status(cx).busy
+            || (season_owned && c.tmdb_season.busy())
+            || (self.similar_source(cx).is_some() && c.similar.busy())
+            || (self.page == Page::Streams && c.sources.busy())
+            || c.personal_read_in_flight(&self.title)
     }
     /// Movies: open the Streams page for the movie.
     fn open_streams(&mut self, cx: &mut Context<Self>) {
@@ -1087,10 +1040,10 @@ impl Detail {
         self.pending_return_focus = true;
         cx.notify();
     }
+    /// Retry of a metadata or episode failure: the same whole-page reload as
+    /// Refresh, so the two can never drift apart.
     fn retry_metadata(&mut self, cx: &mut Context<Self>) {
-        self.coordinator
-            .update(cx, |c, cx| c.title_details(&self.title, true, cx));
-        self.ensure_season(true, cx);
+        self.refresh(cx);
     }
     fn retry_streams(&mut self, cx: &mut Context<Self>) {
         if let Some(target) = self.target.clone() {
@@ -1184,14 +1137,29 @@ impl Render for Detail {
         let ambient = self.ambient_palette(cx);
         let mode = theme::theme(cx).mode;
         let page = match self.page {
-            Page::Overview => self.overview_page(window, cx),
-            Page::Streams => self.streams_page(window, cx),
+            Page::Overview => {
+                let page = self.overview_page(window, cx);
+                self.apply_pending_focus(window, cx);
+                page
+            }
+            // Inspector versus dock is a pane decision: the page is built for
+            // the width it is given. Built in prepaint, so the focus that
+            // targets its rows is applied there too.
+            Page::Streams => {
+                let this = cx.entity().downgrade();
+                adaptive(move |container, window, cx| {
+                    this.update(cx, |this, cx| {
+                        let page = this.streams_page(container.size.width, window, cx);
+                        this.apply_pending_focus(window, cx);
+                        page
+                    })
+                    .unwrap_or_else(|_| div().into_any_element())
+                })
+                .into_any_element()
+            }
         };
-        self.apply_pending_focus(window, cx);
         let direction = self.page_direction;
-        // Overview content runs under the transparent header (hero art reaches
-        // the window top). The Streams page paints its own background to y=0 and
-        // insets its content, so the header blends without a seam.
+        // Both pages are laid out below the title-bar header, never under it.
         let page = div().relative().size_full().child(page);
         let page = if self.page_generation > 0 {
             let travel = COLUMN.effect.distance() * direction;
@@ -1211,6 +1179,7 @@ impl Render for Detail {
             .child(page);
         let content = content.animate_enter("detail-open", CONTENT, cx);
         crate::ui::blocks::ambient_background::AmbientBackground::new(ambient, mode)
+            .corners(crate::ui::blocks::window_frame::page_corners(window, cx))
             .child(div().relative().size_full().child(content))
     }
 }

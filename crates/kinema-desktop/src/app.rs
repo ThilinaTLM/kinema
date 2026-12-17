@@ -1,5 +1,7 @@
 //! Bounded application composition. No filesystem, vault, network or process work
 //! happens in submit/poll; dropping the handle signals shutdown without joining.
+mod credential_ops;
+pub use crate::credentials::{CredentialSecret, CredentialTarget};
 use crate::{
     credentials::{
         CredentialError, CredentialStore, MetadataCredentialStore, OpenSubtitlesCredentialStore,
@@ -10,11 +12,10 @@ use crate::{
     player,
     providers::{
         CachedDebrid, DebridApi, DebridCaches, DebridClient, DebridError, PreparedTorrent,
-        opensubtitles::{OpenSubtitlesClient, OpenSubtitlesError, default_user_agent},
     },
     settings::{Settings, SettingsError, SettingsStore},
-    tmdb::TmdbClient,
 };
+pub use credential_ops::{CredentialFailure, VerifiedAccount};
 use kinema_core::{
     CacheBudget,
     sources::{
@@ -44,23 +45,22 @@ pub struct AppCommand {
 pub enum AppAction {
     LoadSettings,
     SaveSettings(Settings),
-    SetCredential {
-        provider: DebridKind,
-        value: SecretString,
+    /// Stores a pasted credential. `verify: true` (Connect) checks it with its
+    /// service first and stores it only if accepted; `verify: false` (Save without
+    /// checking) stores it as is. Answered by [`AppOutcome::CredentialSaved`] or
+    /// [`AppOutcome::CredentialFailed`].
+    SaveCredential {
+        secret: CredentialSecret,
+        verify: bool,
     },
-    DeleteCredential(DebridKind),
-    TestCredential(DebridKind),
-    SetTmdbCredential {
-        value: SecretString,
-    },
-    DeleteTmdbCredential,
-    TestTmdbCredential,
+    /// Checks the saved credential with its service; nothing is stored or removed.
+    /// Answered by [`AppOutcome::CredentialChecked`]. Spends no download allowance.
+    CheckCredential(CredentialTarget),
+    /// Removes a saved credential; removing an absent one succeeds. Answered by
+    /// [`AppOutcome::CredentialRemoved`] or [`AppOutcome::CredentialFailed`].
+    DeleteCredential(CredentialTarget),
     /// Reads which OpenSubtitles credentials exist (on demand, never at startup).
     LoadOpenSubtitles,
-    /// `ApiKey` proves the key with one fixed search; `Login` signs in and reads the
-    /// allowance. Neither spends download allowance.
-    CheckOpenSubtitles(OpenSubtitlesPart),
-    EditOpenSubtitles(OpenSubtitlesEdit),
     Prepare {
         target: PlaybackTarget,
         candidate: SourceCandidate,
@@ -98,43 +98,22 @@ pub enum AppAction {
         session_id: String,
     },
 }
-/// Which OpenSubtitles credential a Test exercises.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum OpenSubtitlesPart {
-    ApiKey,
-    Login,
-}
 /// Download allowance reported for a signed-in OpenSubtitles account.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OpenSubtitlesAllowance {
     pub remaining: Option<u32>,
     pub allowed: Option<u32>,
 }
-/// One OpenSubtitles credential mutation; values are secrets and never formatted.
-#[derive(Debug)]
-pub enum OpenSubtitlesEdit {
-    ApiKey(SecretString),
-    Login {
-        username: SecretString,
-        password: SecretString,
-    },
-    RemoveApiKey,
-    RemoveLogin,
-}
 impl AppAction {
     pub(crate) fn operation(&self) -> &'static str {
         match self {
             Self::LoadSettings => "load_settings",
             Self::SaveSettings(_) => "save_settings",
-            Self::SetCredential { .. } => "set_credential",
+            Self::SaveCredential { verify: true, .. } => "verify_save_credential",
+            Self::SaveCredential { verify: false, .. } => "save_credential",
+            Self::CheckCredential(_) => "check_credential",
             Self::DeleteCredential(_) => "delete_credential",
-            Self::TestCredential(_) => "test_credential",
-            Self::SetTmdbCredential { .. } => "set_tmdb_credential",
-            Self::DeleteTmdbCredential => "delete_tmdb_credential",
-            Self::TestTmdbCredential => "test_tmdb_credential",
             Self::LoadOpenSubtitles => "load_opensubtitles",
-            Self::CheckOpenSubtitles(_) => "check_opensubtitles",
-            Self::EditOpenSubtitles(_) => "edit_opensubtitles",
             Self::Prepare { .. } => "prepare",
             Self::PlayFile { .. } => "play_file",
             Self::PlayKeptFile { .. } => "play_kept_file",
@@ -161,6 +140,15 @@ fn log_operation_result(result: &Result<AppOutcome, String>, canceled: bool, sta
             category = "operation_failed",
             "Application operation failed"
         ),
+        Ok(AppOutcome::CredentialFailed { failure, .. })
+        | Ok(AppOutcome::CredentialChecked {
+            result: Err(failure),
+            ..
+        }) => tracing::warn!(
+            duration_ms,
+            category = ?failure,
+            "Credential operation failed"
+        ),
         Ok(
             AppOutcome::Failed { .. }
             | AppOutcome::CacheFull { .. }
@@ -184,11 +172,12 @@ fn log_operation_result(result: &Result<AppOutcome, String>, canceled: bool, sta
         ) => {
             tracing::info!(duration_ms, "Application player launch completed")
         }
-        Ok(AppOutcome::CredentialChecked { provider }) => {
-            tracing::info!(duration_ms, ?provider, "Credential check succeeded")
-        }
-        Ok(AppOutcome::TmdbCredentialChecked) => {
-            tracing::info!(duration_ms, provider = "tmdb", "Credential check succeeded")
+        Ok(AppOutcome::CredentialChecked { target, .. }) => {
+            tracing::info!(
+                duration_ms,
+                provider = target.label(),
+                "Credential check succeeded"
+            )
         }
         Ok(_) => tracing::debug!(
             duration_ms,
@@ -241,21 +230,35 @@ pub enum AppOutcome {
         /// Read-only, weak lookup of hashable bytes for subtitle search.
         hash_windows: Option<crate::media::HashWindows>,
     },
+    /// The credential is stored. `account` is what the check learned when it was
+    /// verified first, `None` when it was saved without checking. `generation` is
+    /// the target's [`crate::credentials::credential_generation`] after the change.
+    CredentialSaved {
+        target: CredentialTarget,
+        generation: u64,
+        account: Option<VerifiedAccount>,
+    },
+    /// The saved credential was checked at `generation` (the credential generation
+    /// it was read at). Failures keep their meaning (refused, unreachable, ...).
     CredentialChecked {
-        provider: DebridKind,
+        target: CredentialTarget,
+        generation: u64,
+        result: Result<VerifiedAccount, CredentialFailure>,
     },
-    MetadataCredential {
-        status: CredentialState,
+    /// The credential is gone; `generation` is the target's generation after it.
+    CredentialRemoved {
+        target: CredentialTarget,
+        generation: u64,
     },
-    TmdbCredentialChecked,
-    /// Current OpenSubtitles credential presence after a load or edit.
+    /// A save or removal failed and stored nothing new. For a verified save,
+    /// `Rejected` and `Unreachable` mean the pasted credential was not stored.
+    CredentialFailed {
+        target: CredentialTarget,
+        failure: CredentialFailure,
+    },
+    /// Current OpenSubtitles credential presence.
     OpenSubtitles {
         status: OpenSubtitlesStatus,
-    },
-    /// The tested part works. `allowance` is present only for a login check.
-    OpenSubtitlesChecked {
-        part: OpenSubtitlesPart,
-        allowance: Option<OpenSubtitlesAllowance>,
     },
     /// A remote session's acquisition stopped with a terminal failure.
     MediaFailed {
@@ -320,7 +323,9 @@ struct Mailbox {
     outstanding: usize,
     stopped: bool,
     pipeline: Vec<Arc<AtomicBool>>,
-    metadata_pipeline: Vec<Arc<AtomicBool>>,
+    /// Queued and running credential checks; a change to a credential cancels
+    /// the checks of that credential (see [`CredentialTarget::shares_generation`]).
+    checks: Vec<(CredentialTarget, Arc<AtomicBool>)>,
     account: Arc<AtomicBool>,
     active: Option<Arc<AtomicBool>>,
     active_generation: Option<u64>,
@@ -375,7 +380,7 @@ fn new_shared() -> Arc<Shared> {
             outstanding: 0,
             stopped: false,
             pipeline: Vec::new(),
-            metadata_pipeline: Vec::new(),
+            checks: Vec::new(),
             account: Arc::new(AtomicBool::new(false)),
             active: None,
             active_generation: None,
@@ -420,7 +425,7 @@ impl Drop for CloseOnExit {
         for cancel in mail.pipeline.drain(..) {
             cancel.store(true, Ordering::Release);
         }
-        for cancel in mail.metadata_pipeline.drain(..) {
+        for (_, cancel) in mail.checks.drain(..) {
             cancel.store(true, Ordering::Release);
         }
         if let Some(generation) = mail.active_generation.take() {
@@ -490,10 +495,14 @@ impl AppWorker {
                 cancel.store(true, Ordering::Release);
             }
         }
-        if metadata_action(&command.action) {
-            for cancel in mail.metadata_pipeline.drain(..) {
-                cancel.store(true, Ordering::Release);
-            }
+        if let Some(changed) = changed_credential(&command.action) {
+            mail.checks.retain(|(target, cancel)| {
+                let stale = target.shares_generation(changed);
+                if stale {
+                    cancel.store(true, Ordering::Release);
+                }
+                !stale
+            });
         }
         // Coalesce only replaceable reads/preparations, never writes or release actions.
         if let Some(family_key) = request_family
@@ -513,8 +522,8 @@ impl AppWorker {
         if pipeline(&command.action) {
             mail.pipeline.push(cancel.clone());
         }
-        if matches!(command.action, AppAction::TestTmdbCredential) {
-            mail.metadata_pipeline.push(cancel.clone());
+        if let AppAction::CheckCredential(target) = command.action {
+            mail.checks.push((target, cancel.clone()));
         }
         let credential_revisions = mail.credential_revisions;
         mail.requests.push_back(Request {
@@ -585,7 +594,7 @@ impl Drop for AppWorker {
             for cancel in mail.pipeline.drain(..) {
                 cancel.store(true, Ordering::Release);
             }
-            for cancel in mail.metadata_pipeline.drain(..) {
+            for (_, cancel) in mail.checks.drain(..) {
                 cancel.store(true, Ordering::Release);
             }
             self.shared.wake.notify_all();
@@ -599,11 +608,13 @@ fn family(action: &AppAction) -> Option<u8> {
         AppAction::PlayFile { .. }
         | AppAction::PlayKeptFile { .. }
         | AppAction::PlayLocal { .. } => Some(2),
-        AppAction::TestCredential(DebridKind::RealDebrid) => Some(3),
-        AppAction::TestCredential(DebridKind::AllDebrid) => Some(4),
-        AppAction::TestTmdbCredential => Some(5),
-        AppAction::CheckOpenSubtitles(OpenSubtitlesPart::ApiKey) => Some(6),
-        AppAction::CheckOpenSubtitles(OpenSubtitlesPart::Login) => Some(7),
+        AppAction::CheckCredential(target) => Some(match target {
+            CredentialTarget::Debrid(DebridKind::RealDebrid) => 3,
+            CredentialTarget::Debrid(DebridKind::AllDebrid) => 4,
+            CredentialTarget::Tmdb => 5,
+            CredentialTarget::OpenSubtitlesKey => 6,
+            CredentialTarget::OpenSubtitlesLogin => 7,
+        }),
         _ => None,
     }
 }
@@ -614,16 +625,15 @@ fn pipeline(action: &AppAction) -> bool {
             | AppAction::PlayFile { .. }
             | AppAction::PlayKeptFile { .. }
             | AppAction::PlayLocal { .. }
-            | AppAction::TestCredential(_)
     )
 }
-fn metadata_action(action: &AppAction) -> bool {
-    matches!(
-        action,
-        AppAction::SetTmdbCredential { .. }
-            | AppAction::DeleteTmdbCredential
-            | AppAction::TestTmdbCredential
-    )
+/// The credential a save or removal changes.
+fn changed_credential(action: &AppAction) -> Option<CredentialTarget> {
+    match action {
+        AppAction::SaveCredential { secret, .. } => Some(secret.target()),
+        AppAction::DeleteCredential(target) => Some(*target),
+        _ => None,
+    }
 }
 fn provider_index(provider: DebridKind) -> usize {
     match provider {
@@ -631,11 +641,26 @@ fn provider_index(provider: DebridKind) -> usize {
         DebridKind::AllDebrid => 1,
     }
 }
+/// The debrid token a save or removal replaces as soon as it is submitted. A
+/// verified save is not one: it replaces the token only once accepted.
 fn credential_mutation(action: &AppAction) -> Option<DebridKind> {
+    if verified_debrid_save(action).is_some() {
+        return None;
+    }
+    match changed_credential(action) {
+        Some(CredentialTarget::Debrid(provider)) => Some(provider),
+        _ => None,
+    }
+}
+/// The debrid provider whose account a successful verified save replaces. Unlike
+/// an unverified save or a removal, it rotates the account only after the service
+/// accepted the new token, so a refused paste never ends playback.
+fn verified_debrid_save(action: &AppAction) -> Option<DebridKind> {
     match action {
-        AppAction::SetCredential { provider, .. } | AppAction::DeleteCredential(provider) => {
-            Some(*provider)
-        }
+        AppAction::SaveCredential {
+            secret: CredentialSecret::Debrid { provider, .. },
+            verify: true,
+        } => Some(*provider),
         _ => None,
     }
 }
@@ -676,10 +701,7 @@ fn validate_credential_revision(
 fn invalidates_account(action: &AppAction, current: Option<DebridKind>) -> bool {
     match action {
         AppAction::SaveSettings(settings) => Some(settings.debrid) != current,
-        AppAction::SetCredential { provider, .. } | AppAction::DeleteCredential(provider) => {
-            Some(*provider) == current
-        }
-        _ => false,
+        action => credential_mutation(action).is_some_and(|provider| Some(provider) == current),
     }
 }
 fn failed(message: impl Into<String>) -> AppOutcome {
@@ -744,6 +766,7 @@ struct Application {
     /// In-memory debrid validity caches; reset with every credential change
     /// and account rotation.
     debrid_cache: Arc<DebridCaches>,
+    credential_io: credential_ops::CredentialIo,
 }
 struct SessionRecord {
     id: String,
@@ -851,6 +874,84 @@ impl Application {
         })
     }
 
+    /// See [`AppAction::SaveCredential`]. Secure storage is written only after a
+    /// requested verification succeeded.
+    fn save_credential(
+        &mut self,
+        secret: CredentialSecret,
+        verify: bool,
+        cancel: &AtomicBool,
+    ) -> AppOutcome {
+        let target = secret.target();
+        let debrid = matches!(target, CredentialTarget::Debrid(_));
+        // Reset around the write: any scope read before a token is then never
+        // newer than that token (see CachedDebrid::new). A refused paste writes
+        // nothing and keeps the caches.
+        let mut written = false;
+        let result = credential_ops::save(
+            &self.credential_io,
+            &self.io.client,
+            secret,
+            verify,
+            cancel,
+            || {
+                written = true;
+                if debrid {
+                    self.debrid_cache.reset();
+                }
+            },
+        );
+        if written && debrid {
+            self.debrid_cache.reset();
+        }
+        match result {
+            Ok(account) => AppOutcome::CredentialSaved {
+                target,
+                generation: (self.credential_io.generation)(target),
+                account,
+            },
+            Err(failure) => AppOutcome::CredentialFailed { target, failure },
+        }
+    }
+    /// See [`AppAction::CheckCredential`]. A result whose credential changed while
+    /// it was checked is reported as `Other`, never as the new credential's state.
+    fn check_credential(&mut self, target: CredentialTarget, cancel: &AtomicBool) -> AppOutcome {
+        let generation = (self.credential_io.generation)(target);
+        let mut result =
+            credential_ops::check(&self.credential_io, &self.io.client, target, cancel);
+        if result.is_ok() && (self.credential_io.generation)(target) != generation {
+            tracing::debug!(
+                provider = target.label(),
+                outcome = "rejected_stale",
+                "Credential check result discarded"
+            );
+            result = Err(CredentialFailure::Other);
+        }
+        AppOutcome::CredentialChecked {
+            target,
+            generation,
+            result,
+        }
+    }
+    /// See [`AppAction::DeleteCredential`].
+    fn delete_credential(&mut self, target: CredentialTarget) -> AppOutcome {
+        let debrid = matches!(target, CredentialTarget::Debrid(_));
+        if debrid {
+            self.debrid_cache.reset();
+        }
+        let result = credential_ops::delete(&self.credential_io, target);
+        if debrid {
+            self.debrid_cache.reset();
+        }
+        match result {
+            Ok(()) => AppOutcome::CredentialRemoved {
+                target,
+                generation: (self.credential_io.generation)(target),
+            },
+            Err(failure) => AppOutcome::CredentialFailed { target, failure },
+        }
+    }
+
     #[cfg(test)]
     fn execute(
         &mut self,
@@ -874,19 +975,13 @@ impl Application {
             provider = tracing::field::Empty
         );
         match &command.action {
-            AppAction::SetCredential { provider, .. }
-            | AppAction::DeleteCredential(provider)
-            | AppAction::TestCredential(provider) => {
-                span.record("provider", tracing::field::debug(provider));
+            AppAction::SaveCredential { secret, .. } => {
+                span.record("provider", secret.target().label());
             }
-            AppAction::SetTmdbCredential { .. }
-            | AppAction::DeleteTmdbCredential
-            | AppAction::TestTmdbCredential => {
-                span.record("provider", "tmdb");
+            AppAction::CheckCredential(target) | AppAction::DeleteCredential(target) => {
+                span.record("provider", target.label());
             }
-            AppAction::LoadOpenSubtitles
-            | AppAction::CheckOpenSubtitles(_)
-            | AppAction::EditOpenSubtitles(_) => {
+            AppAction::LoadOpenSubtitles => {
                 span.record("provider", "opensubtitles");
             }
             _ => {}
@@ -936,73 +1031,16 @@ impl Application {
                     })?;
                     self.snapshot_warning(warning)
                 }
-                AppAction::SetCredential { provider, value } => {
-                    // Reset before and after the write: any scope read before a
-                    // token is then never newer than that token (see CachedDebrid::new).
-                    self.debrid_cache.reset();
-                    let result = CredentialStore::new().set(provider, value);
-                    self.debrid_cache.reset();
-                    result.map_err(|e| e.to_string())?;
-                    self.snapshot()
+                AppAction::SaveCredential { secret, verify } => {
+                    Ok(self.save_credential(secret, verify, &cancel))
                 }
-                AppAction::DeleteCredential(provider) => {
-                    self.debrid_cache.reset();
-                    let result = CredentialStore::new().delete(provider);
-                    self.debrid_cache.reset();
-                    match result {
-                        Ok(()) | Err(CredentialError::Missing) => {}
-                        Err(e) => return Err(e.to_string()),
-                    }
-                    self.snapshot()
-                }
-                AppAction::SetTmdbCredential { value } => {
-                    update_metadata_credential(|| MetadataCredentialStore::new().set(value), false)
-                }
-                AppAction::DeleteTmdbCredential => {
-                    update_metadata_credential(|| MetadataCredentialStore::new().delete(), true)
-                }
-                AppAction::TestTmdbCredential => {
-                    test_credential(
-                        || MetadataCredentialStore::new().get(),
-                        |token| TmdbClient::new(token)?.check_account(),
-                        &cancel,
-                    )?;
-                    Ok(AppOutcome::TmdbCredentialChecked)
-                }
+                AppAction::CheckCredential(target) => Ok(self.check_credential(target, &cancel)),
+                AppAction::DeleteCredential(target) => Ok(self.delete_credential(target)),
                 AppAction::LoadOpenSubtitles => {
                     let status = OpenSubtitlesCredentialStore::new()
                         .status()
                         .map_err(|e| e.to_string())?;
                     Ok(AppOutcome::OpenSubtitles { status })
-                }
-                AppAction::CheckOpenSubtitles(part) => {
-                    let allowance = check_opensubtitles(
-                        &OpenSubtitlesCredentialStore::new(),
-                        |key| OpenSubtitlesClient::new(key, default_user_agent()),
-                        part,
-                        &cancel,
-                    )?;
-                    Ok(AppOutcome::OpenSubtitlesChecked { part, allowance })
-                }
-                AppAction::EditOpenSubtitles(edit) => {
-                    let store = OpenSubtitlesCredentialStore::new();
-                    edit_opensubtitles(&store, edit)?;
-                    let status = store.status().map_err(|e| e.to_string())?;
-                    Ok(AppOutcome::OpenSubtitles { status })
-                }
-                AppAction::TestCredential(provider) => {
-                    validate(provider)?;
-                    test_credential(
-                        || (self.io.credential)(provider),
-                        |token| {
-                            let client = (self.io.client)(provider, token)?;
-                            client.check_account(&cancel)
-                        },
-                        &cancel,
-                    )?;
-                    check(&cancel)?;
-                    validate(provider)?;
-                    Ok(AppOutcome::CredentialChecked { provider })
                 }
                 AppAction::Prepare { target, candidate } => {
                     self.prepared = None;
@@ -1409,116 +1447,6 @@ fn apply_save_result(
     Ok(warning)
 }
 
-// Independent secure-storage mutation: deliberately has no SettingsStore or
-// media-service access, and never turns a vault failure into successful status.
-fn update_metadata_credential(
-    operation: impl FnOnce() -> Result<(), CredentialError>,
-    deleted: bool,
-) -> Result<AppOutcome, String> {
-    match operation() {
-        Ok(()) => {}
-        Err(CredentialError::Missing) if deleted => {}
-        Err(error) => return Err(error.to_string()),
-    }
-    Ok(AppOutcome::MetadataCredential {
-        status: if deleted {
-            CredentialState::Missing
-        } else {
-            CredentialState::Present
-        },
-    })
-}
-
-/// Removing something already absent is success: the goal state holds.
-fn edit_opensubtitles(
-    store: &OpenSubtitlesCredentialStore,
-    edit: OpenSubtitlesEdit,
-) -> Result<(), String> {
-    let result = match edit {
-        OpenSubtitlesEdit::ApiKey(value) => store.set_api_key(value),
-        OpenSubtitlesEdit::Login { username, password } => store.set_login(username, password),
-        OpenSubtitlesEdit::RemoveApiKey => match store.delete_api_key() {
-            Err(CredentialError::Missing) => Ok(()),
-            other => other,
-        },
-        OpenSubtitlesEdit::RemoveLogin => match store.delete_login() {
-            Err(CredentialError::Missing) => Ok(()),
-            other => other,
-        },
-    };
-    result.map_err(|e| e.to_string())
-}
-
-/// Reads the saved credentials and exercises one part. Failures keep the adapter's
-/// distinct messages (key rejected, login rejected, service failure, not configured).
-fn check_opensubtitles(
-    store: &OpenSubtitlesCredentialStore,
-    make_client: impl FnOnce(SecretString) -> Result<OpenSubtitlesClient, OpenSubtitlesError>,
-    part: OpenSubtitlesPart,
-    cancel: &AtomicBool,
-) -> Result<Option<OpenSubtitlesAllowance>, String> {
-    use kinema_core::subtitle_search::SubtitleQuery;
-    check(cancel)?;
-    let credentials = store.credentials().map_err(|e| e.to_string())?;
-    check(cancel)?;
-    let login = credentials.login;
-    let client = make_client(credentials.api_key).map_err(|e| e.to_string())?;
-    match part {
-        OpenSubtitlesPart::Login => {
-            let (username, password) = login.ok_or_else(|| CredentialError::Missing.to_string())?;
-            let session = client
-                .login(username.expose(), &password, cancel)
-                .map_err(|e| e.to_string())?;
-            let info = client
-                .user_info(&session, cancel)
-                .map_err(|e| e.to_string())?;
-            Ok(Some(OpenSubtitlesAllowance {
-                remaining: info.remaining_downloads.or(session.remaining_downloads),
-                allowed: info.allowed_downloads.or(session.allowed_downloads),
-            }))
-        }
-        OpenSubtitlesPart::ApiKey => {
-            // One fixed, harmless search proves the key without spending allowance.
-            let query = SubtitleQuery {
-                target: None,
-                text: Some("matrix".into()),
-                languages: vec!["en".into()],
-                moviehash: None,
-            };
-            client
-                .search(&query, None, cancel)
-                .map_err(|e| e.to_string())?;
-            Ok(None)
-        }
-    }
-}
-
-fn test_credential<E: std::fmt::Display>(
-    get: impl FnOnce() -> Result<SecretString, CredentialError>,
-    verify: impl FnOnce(SecretString) -> Result<(), E>,
-    cancel: &AtomicBool,
-) -> Result<(), String> {
-    check(cancel)?;
-    let started = Instant::now();
-    let token = get().map_err(|category| {
-        tracing::warn!(?category, "Credential check could not read secure storage");
-        category.to_string()
-    })?;
-    check(cancel)?;
-    verify(token).map_err(|error| {
-        tracing::warn!(
-            category = "verification_failed",
-            duration_ms = started.elapsed().as_millis() as u64,
-            "Credential check failed"
-        );
-        error.to_string()
-    })?;
-    tracing::debug!(
-        duration_ms = started.elapsed().as_millis() as u64,
-        "Credential verification completed"
-    );
-    check(cancel)
-}
 fn validate_quota(bytes: u64, reserved: u64) -> Result<(), String> {
     let limit = budget(bytes)?;
     if !limit.admits(reserved, 0) {
@@ -1681,6 +1609,7 @@ fn run_application(shared: Arc<Shared>, mut app: Application) {
                 Ok(())
             };
             let generation = request.command.generation;
+            let verified_debrid = verified_debrid_save(&request.command.action);
             let result = preflight.and_then(|()| {
                 app.execute_checked(
                     request.command,
@@ -1695,6 +1624,27 @@ fn run_application(shared: Arc<Shared>, mut app: Application) {
                     },
                 )
             });
+            // A verified token replaced the active account only once the service
+            // accepted it: rotate now, as an unverified save does on submit.
+            if let (Some(provider), Ok(AppOutcome::CredentialSaved { .. })) =
+                (verified_debrid, &result)
+            {
+                let rotated = {
+                    let mut mail = shared.mailbox.lock().unwrap_or_else(|e| e.into_inner());
+                    // Work submitted before the new token cannot deliver results.
+                    mail.credential_revisions[provider_index(provider)] += 1;
+                    let active = mail.scope_provider == Some(provider);
+                    if active {
+                        rotate_account(&mut mail, Some(provider));
+                    }
+                    active
+                };
+                if rotated {
+                    let released = app.invalidate();
+                    emit_invalidation(&shared, released);
+                    invalidated = true;
+                }
+            }
             // Reconcile partial-success or failed writes as well as explicit
             // reloads. Never publish a flag with a different provider identity.
             if let Some(settings) = &app.settings {
@@ -1731,8 +1681,8 @@ fn run_application(shared: Arc<Shared>, mut app: Application) {
                 mail.retained_preparations = app.retained_ids();
                 mail.pipeline
                     .retain(|flag| !Arc::ptr_eq(flag, &request.cancel));
-                mail.metadata_pipeline
-                    .retain(|flag| !Arc::ptr_eq(flag, &request.cancel));
+                mail.checks
+                    .retain(|(_, flag)| !Arc::ptr_eq(flag, &request.cancel));
                 mail.events.push_back(AppEvent {
                     generation,
                     outcome,
@@ -1793,17 +1743,44 @@ mod tests {
         }
 
         use crate::providers::test_logging::{capture, excludes};
-        let mut app = Application::default();
-        app.io.credential = Box::new(|_| Ok(SecretString::new("app-debrid-secret".into())));
-        app.io.client = Box::new(|_, token| {
-            assert_eq!(token.expose(), "app-debrid-secret");
-            Err(DebridError::CredentialRejected)
+        let mut app = credential_app(None);
+        app.credential_io
+            .vault
+            .store(CredentialSecret::Debrid {
+                provider: DebridKind::RealDebrid,
+                token: SecretString::new("app-debrid-secret".into()),
+            })
+            .unwrap_or_else(|_| unreachable!());
+        app.io.client = Box::new(|_, token| match token.expose() {
+            "app-debrid-secret" => Err(DebridError::CredentialRejected),
+            _ => Ok(Arc::new(AccountFixture(Ok(
+                crate::providers::AccountInfo {
+                    username: Some("private-username".into()),
+                    premium_until: Some(u64::MAX),
+                },
+            )))),
         });
-        let (result, output) = capture(|| {
-            let result = app.execute(
+        let (outcomes, output) = capture(|| {
+            let checked = app.execute(
                 AppCommand {
                     generation: 1,
-                    action: AppAction::TestCredential(DebridKind::RealDebrid),
+                    action: AppAction::CheckCredential(CredentialTarget::Debrid(
+                        DebridKind::RealDebrid,
+                    )),
+                },
+                Arc::new(AtomicBool::new(false)),
+                Arc::new(AtomicBool::new(false)),
+            );
+            let saved = app.execute(
+                AppCommand {
+                    generation: 2,
+                    action: AppAction::SaveCredential {
+                        secret: CredentialSecret::Debrid {
+                            provider: DebridKind::AllDebrid,
+                            token: SecretString::new("verifier-token-secret".into()),
+                        },
+                        verify: true,
+                    },
                 },
                 Arc::new(AtomicBool::new(false)),
                 Arc::new(AtomicBool::new(false)),
@@ -1819,18 +1796,23 @@ mod tests {
                 false,
                 Instant::now(),
             );
-            assert!(
-                test_credential(
-                    || Ok(SecretString::new("verifier-token-secret".into())),
-                    |_| Err("https://cdn.invalid/?signature=error-secret"),
-                    &AtomicBool::new(false)
-                )
-                .is_err()
-            );
-            result
+            (checked, saved)
         });
-        assert!(result.is_err());
-        assert!(output.contains("Credential check failed"));
+        assert!(matches!(
+            outcomes.0,
+            Ok(AppOutcome::CredentialChecked {
+                result: Err(CredentialFailure::Rejected(_)),
+                ..
+            })
+        ));
+        assert!(matches!(
+            outcomes.1,
+            Ok(AppOutcome::CredentialSaved {
+                account: Some(_),
+                ..
+            })
+        ));
+        assert!(output.contains("Credential verification failed"));
         excludes(
             &output,
             &[
@@ -1839,8 +1821,7 @@ mod tests {
                 "playback-secret",
                 "filename-secret",
                 "verifier-token-secret",
-                "error-secret",
-                "signature=",
+                "private-username",
             ],
         );
     }
@@ -1917,41 +1898,51 @@ mod tests {
         assert!(validate_quota(100, 100).is_ok());
         assert!(validate_quota(101, 100).is_ok());
     }
-    #[test]
-    fn account_check_distinguishes_vault_failure_and_rejected_account() {
-        let cancel = AtomicBool::new(false);
-        let missing = test_credential::<DebridError>(
-            || Err(CredentialError::Missing),
-            |_| panic!("no network without token"),
-            &cancel,
-        )
-        .err()
-        .unwrap_or_default();
-        let unavailable = test_credential::<DebridError>(
-            || Err(CredentialError::Unavailable),
-            |_| panic!("no network without token"),
-            &cancel,
-        )
-        .err()
-        .unwrap_or_default();
-        let rejected = test_credential::<DebridError>(
-            || Ok(SecretString::new("private".into())),
-            |_| Err(DebridError::CredentialRejected),
-            &cancel,
-        )
-        .err()
-        .unwrap_or_default();
-        assert_ne!(missing, unavailable);
-        assert_ne!(missing, rejected);
-        assert!(!rejected.contains("private"));
-        assert!(
-            test_credential::<DebridError>(
-                || Ok(SecretString::new("private".into())),
-                |_| Ok(()),
-                &cancel
-            )
-            .is_ok()
-        );
+    /// A debrid client whose account check answers `.0`; nothing else is expected.
+    pub(super) struct AccountFixture(pub(super) Result<crate::providers::AccountInfo, DebridError>);
+    impl DebridApi for AccountFixture {
+        fn prepare(
+            &self,
+            _: &kinema_core::sources::TorrentSource,
+            _: &AtomicBool,
+        ) -> Result<PreparedTorrent, DebridError> {
+            Err(DebridError::Failed)
+        }
+        fn resolve_file(
+            &self,
+            _: &PreparedTorrent,
+            _: &str,
+            _: &AtomicBool,
+        ) -> Result<ResolvedMedia, DebridError> {
+            Err(DebridError::Failed)
+        }
+        fn check_account(
+            &self,
+            cancel: &AtomicBool,
+        ) -> Result<crate::providers::AccountInfo, DebridError> {
+            if cancel.load(Ordering::Acquire) {
+                return Err(DebridError::Canceled);
+            }
+            self.0.clone()
+        }
+    }
+    /// An application whose credentials live in memory (`failure` makes every
+    /// secure-storage call fail) and whose services must not be contacted.
+    pub(super) fn credential_app(failure: Option<CredentialError>) -> Application {
+        Application {
+            credential_io: credential_ops::CredentialIo {
+                vault: crate::credentials::test_credentials(failure),
+                tmdb: Box::new(|_| panic!("no TMDB request expected")),
+                opensubtitles: Box::new(|_| panic!("no OpenSubtitles request expected")),
+                generation: Box::new(|_| 0),
+            },
+            io: PlaybackIo {
+                client: Box::new(|_, _| panic!("no debrid request expected")),
+                credential: Box::new(|_| panic!("playback credentials are not used here")),
+                ..PlaybackIo::default()
+            },
+            ..Application::default()
+        }
     }
     fn unstarted_worker() -> AppWorker {
         AppWorker {
@@ -2007,7 +1998,7 @@ mod tests {
         }
         assert!(worker.submit(AppCommand {
             generation: 1,
-            action: AppAction::DeleteCredential(DebridKind::RealDebrid)
+            action: AppAction::DeleteCredential(CredentialTarget::Debrid(DebridKind::RealDebrid))
         }));
         assert!(cancel.load(Ordering::Acquire));
         assert!(account.load(Ordering::Acquire));
@@ -2145,13 +2136,13 @@ mod tests {
         }
         assert!(worker.submit(AppCommand {
             generation: 1,
-            action: AppAction::DeleteCredential(DebridKind::AllDebrid)
+            action: AppAction::DeleteCredential(CredentialTarget::Debrid(DebridKind::AllDebrid))
         }));
         assert!(!cancel.load(Ordering::Acquire));
         assert!(!account.load(Ordering::Acquire));
         assert!(worker.submit(AppCommand {
             generation: 2,
-            action: AppAction::DeleteCredential(DebridKind::RealDebrid)
+            action: AppAction::DeleteCredential(CredentialTarget::Debrid(DebridKind::RealDebrid))
         }));
         assert!(cancel.load(Ordering::Acquire));
         assert!(account.load(Ordering::Acquire));
@@ -2278,10 +2269,9 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn metadata_credentials_have_independent_cancellation_scope() {
+    fn credential_changes_cancel_only_checks_of_that_credential() {
         let worker = unstarted_worker();
         let debrid = Arc::new(AtomicBool::new(false));
-        let metadata = Arc::new(AtomicBool::new(false));
         let account;
         {
             let mut mail = worker
@@ -2291,76 +2281,134 @@ mod tests {
                 .unwrap_or_else(|e| e.into_inner());
             mail.scope_provider = Some(DebridKind::RealDebrid);
             mail.pipeline.push(debrid.clone());
-            mail.metadata_pipeline.push(metadata.clone());
             account = mail.account.clone();
         }
+        for (generation, target) in CredentialTarget::ALL.into_iter().enumerate() {
+            assert!(worker.submit(AppCommand {
+                generation: generation as u64,
+                action: AppAction::CheckCredential(target),
+            }));
+        }
+        // Checks are not playback work: they neither join nor cancel the pipeline.
+        assert!(!pipeline(&AppAction::CheckCredential(
+            CredentialTarget::Tmdb
+        )));
+        let cancelled = |target: CredentialTarget| {
+            let mail = worker
+                .shared
+                .mailbox
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            mail.requests
+                .iter()
+                .filter(
+                    |r| matches!(r.command.action, AppAction::CheckCredential(t) if t == target),
+                )
+                .all(|r| r.cancel.load(Ordering::Acquire))
+        };
         assert!(worker.submit(AppCommand {
-            generation: 1,
-            action: AppAction::SetTmdbCredential {
-                value: SecretString::new("tmdb-test-token".into())
+            generation: 10,
+            action: AppAction::SaveCredential {
+                secret: CredentialSecret::Tmdb(SecretString::new("tmdb-test-token".into())),
+                verify: true,
             }
         }));
-        assert!(metadata.load(Ordering::Acquire));
+        assert!(cancelled(CredentialTarget::Tmdb));
+        assert!(!cancelled(CredentialTarget::OpenSubtitlesKey));
         assert!(!debrid.load(Ordering::Acquire));
         assert!(!account.load(Ordering::Acquire));
-        assert!(!invalidates_account(
-            &AppAction::DeleteTmdbCredential,
-            Some(DebridKind::RealDebrid)
-        ));
-        assert!(!pipeline(&AppAction::TestTmdbCredential));
-        let mut mail = worker
+        // The two OpenSubtitles parts share a generation.
+        assert!(worker.submit(AppCommand {
+            generation: 11,
+            action: AppAction::DeleteCredential(CredentialTarget::OpenSubtitlesLogin),
+        }));
+        assert!(cancelled(CredentialTarget::OpenSubtitlesKey));
+        assert!(cancelled(CredentialTarget::OpenSubtitlesLogin));
+        assert!(!cancelled(CredentialTarget::Debrid(DebridKind::RealDebrid)));
+        assert!(!account.load(Ordering::Acquire));
+        let mail = worker
             .shared
             .mailbox
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let new_metadata = Arc::new(AtomicBool::new(false));
-        mail.metadata_pipeline.push(new_metadata.clone());
+        let running = mail.checks.len();
         drop(mail);
+        assert_eq!(running, 2, "only the debrid checks are still live");
+        let shared = worker.shared.clone();
         drop(worker);
-        assert!(new_metadata.load(Ordering::Acquire));
+        assert!(
+            shared
+                .mailbox
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .checks
+                .is_empty()
+        );
     }
     #[test]
-    fn metadata_vault_missing_unavailable_and_rejection_are_distinct() {
-        use crate::tmdb::TmdbError;
-        let cancel = AtomicBool::new(false);
-        let missing = test_credential::<TmdbError>(
-            || Err(CredentialError::Missing),
-            |_| panic!("must not authenticate without token"),
-            &cancel,
-        )
-        .err();
-        let unavailable = test_credential::<TmdbError>(
-            || Err(CredentialError::Unavailable),
-            |_| panic!("must not authenticate without token"),
-            &cancel,
-        )
-        .err();
-        let rejected = test_credential::<TmdbError>(
-            || Ok(SecretString::new("tmdb-test-token".into())),
-            |_| Err(TmdbError::RejectedCredential),
-            &cancel,
-        )
-        .err();
-        assert_eq!(missing, Some(CredentialError::Missing.to_string()));
-        assert_eq!(unavailable, Some(CredentialError::Unavailable.to_string()));
-        assert_ne!(missing, unavailable);
-        assert_ne!(missing, rejected);
-        assert!(matches!(
-            credential_state(Err(CredentialError::Unavailable)),
-            CredentialState::Unavailable(_)
+    fn a_verified_debrid_save_rotates_the_account_only_after_it_is_accepted() {
+        let worker = unstarted_worker();
+        let pipeline_flag = Arc::new(AtomicBool::new(false));
+        let (account, revisions);
+        {
+            let mut mail = worker
+                .shared
+                .mailbox
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            mail.scope_provider = Some(DebridKind::RealDebrid);
+            mail.pipeline.push(pipeline_flag.clone());
+            account = mail.account.clone();
+            revisions = mail.credential_revisions;
+        }
+        let save = |verify| AppAction::SaveCredential {
+            secret: CredentialSecret::Debrid {
+                provider: DebridKind::RealDebrid,
+                token: SecretString::new("debrid-test-token".into()),
+            },
+            verify,
+        };
+        assert!(worker.submit(AppCommand {
+            generation: 1,
+            action: save(true),
+        }));
+        // A pasted token may be refused: playback keeps going until it is accepted.
+        assert!(!account.load(Ordering::Acquire));
+        assert!(!pipeline_flag.load(Ordering::Acquire));
+        assert_eq!(
+            verified_debrid_save(&save(true)),
+            Some(DebridKind::RealDebrid)
+        );
+        assert!(!invalidates_account(
+            &save(true),
+            Some(DebridKind::RealDebrid)
         ));
-        assert!(update_metadata_credential(|| Err(CredentialError::Unavailable), false).is_err());
-        assert!(update_metadata_credential(|| Err(CredentialError::Missing), false).is_err());
-        assert!(matches!(
-            update_metadata_credential(|| Err(CredentialError::Missing), true),
-            Ok(AppOutcome::MetadataCredential {
-                status: CredentialState::Missing
-            })
-        ));
+        {
+            let mail = worker
+                .shared
+                .mailbox
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            // Nothing has changed yet: the worker bumps the revision on acceptance.
+            assert!(validate_credential_revision(&mail, revisions, DebridKind::RealDebrid).is_ok());
+        }
+        assert!(worker.submit(AppCommand {
+            generation: 2,
+            action: save(false),
+        }));
+        assert!(account.load(Ordering::Acquire));
+        assert!(pipeline_flag.load(Ordering::Acquire));
+        assert_eq!(verified_debrid_save(&save(false)), None);
+        let mail = worker
+            .shared
+            .mailbox
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        assert!(validate_credential_revision(&mail, revisions, DebridKind::RealDebrid).is_err());
     }
     #[test]
-    fn metadata_token_mutation_never_writes_ordinary_settings()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn credential_mutation_never_writes_ordinary_settings() -> Result<(), Box<dyn std::error::Error>>
+    {
         let root = tempfile::tempdir()?;
         let paths = AppPaths {
             config: root.path().into(),
@@ -2370,38 +2418,37 @@ mod tests {
         let store = SettingsStore::open(&paths)?;
         store.save(&Settings::default())?;
         let before = std::fs::read(root.path().join("settings.toml"))?;
-        let mut secure_value = None;
-        let secret = SecretString::new("tmdb-test-token-never-in-settings".into());
-        let outcome = update_metadata_credential(
-            || {
-                secure_value = Some(secret);
-                Ok(())
-            },
+        let mut app = credential_app(None);
+        let saved = app.save_credential(
+            CredentialSecret::Tmdb(SecretString::new(
+                "tmdb-test-token-never-in-settings".into(),
+            )),
             false,
-        )?;
+            &AtomicBool::new(false),
+        );
         assert!(matches!(
-            outcome,
-            AppOutcome::MetadataCredential {
-                status: CredentialState::Present
+            saved,
+            AppOutcome::CredentialSaved {
+                target: CredentialTarget::Tmdb,
+                account: None,
+                ..
             }
         ));
-        assert!(secure_value.is_some());
+        assert!(app.credential_io.vault.read(CredentialTarget::Tmdb).is_ok());
         let after = std::fs::read(root.path().join("settings.toml"))?;
         assert_eq!(before, after);
         assert!(!String::from_utf8_lossy(&after).contains("tmdb-test-token"));
         assert!(matches!(
-            update_metadata_credential(
-                || {
-                    secure_value = None;
-                    Ok(())
-                },
-                true
-            ),
-            Ok(AppOutcome::MetadataCredential {
-                status: CredentialState::Missing
-            })
+            app.delete_credential(CredentialTarget::Tmdb),
+            AppOutcome::CredentialRemoved {
+                target: CredentialTarget::Tmdb,
+                ..
+            }
         ));
-        assert!(secure_value.is_none());
+        assert_eq!(
+            app.credential_io.vault.read(CredentialTarget::Tmdb).err(),
+            Some(CredentialError::Missing)
+        );
         assert_eq!(after, std::fs::read(root.path().join("settings.toml"))?);
         Ok(())
     }
@@ -2445,7 +2492,7 @@ mod tests {
         assert!(rd.load(Ordering::Acquire));
         assert!(worker.submit(AppCommand {
             generation: 2,
-            action: AppAction::DeleteCredential(DebridKind::RealDebrid)
+            action: AppAction::DeleteCredential(CredentialTarget::Debrid(DebridKind::RealDebrid))
         }));
         assert!(!ad.load(Ordering::Acquire));
         {
@@ -2479,7 +2526,7 @@ mod tests {
         // prepare queued behind a switch to AD. Its revision must still count.
         assert!(worker.submit(AppCommand {
             generation: 1,
-            action: AppAction::DeleteCredential(DebridKind::AllDebrid)
+            action: AppAction::DeleteCredential(CredentialTarget::Debrid(DebridKind::AllDebrid))
         }));
         let mut mail = worker
             .shared
@@ -2628,8 +2675,11 @@ mod tests {
                 expires_at: None,
             })
         }
-        fn check_account(&self, _: &AtomicBool) -> Result<(), DebridError> {
-            Ok(())
+        fn check_account(
+            &self,
+            _: &AtomicBool,
+        ) -> Result<crate::providers::AccountInfo, DebridError> {
+            Ok(Default::default())
         }
     }
     fn composed_worker(
@@ -3333,30 +3383,6 @@ mod tests {
         );
         Ok(())
     }
-    #[test]
-    fn opensubtitles_edits_are_idempotent_removals_and_report_failures() -> Result<(), String> {
-        let store = crate::credentials::test_opensubtitles_store();
-        // Removing what is absent already satisfies the request.
-        edit_opensubtitles(&store, OpenSubtitlesEdit::RemoveApiKey)?;
-        edit_opensubtitles(&store, OpenSubtitlesEdit::RemoveLogin)?;
-        edit_opensubtitles(
-            &store,
-            OpenSubtitlesEdit::ApiKey(SecretString::new("k".into())),
-        )?;
-        edit_opensubtitles(
-            &store,
-            OpenSubtitlesEdit::Login {
-                username: SecretString::new("u".into()),
-                password: SecretString::new("p".into()),
-            },
-        )?;
-        let status = store.status().map_err(|e| e.to_string())?;
-        assert!(status.api_key && status.login);
-        edit_opensubtitles(&store, OpenSubtitlesEdit::RemoveLogin)?;
-        let status = store.status().map_err(|e| e.to_string())?;
-        assert!(status.api_key && !status.login);
-        Ok(())
-    }
     /// Serves one canned reply per connection on loopback and returns the base URL.
     fn serve_replies(
         replies: Vec<(u16, &'static str)>,
@@ -3406,115 +3432,6 @@ mod tests {
         Ok((url, handle))
     }
 
-    fn stored_opensubtitles(login: bool) -> Result<OpenSubtitlesCredentialStore, String> {
-        let store = crate::credentials::test_opensubtitles_store();
-        store
-            .set_api_key(SecretString::new("fixture-key".into()))
-            .map_err(|e| e.to_string())?;
-        if login {
-            store
-                .set_login(
-                    SecretString::new("alice".into()),
-                    SecretString::new("pw".into()),
-                )
-                .map_err(|e| e.to_string())?;
-        }
-        Ok(store)
-    }
-
-    fn run_check(
-        store: &OpenSubtitlesCredentialStore,
-        base: reqwest::Url,
-        part: OpenSubtitlesPart,
-    ) -> Result<Option<OpenSubtitlesAllowance>, String> {
-        check_opensubtitles(
-            store,
-            |_| OpenSubtitlesClient::for_test(base.clone(), base),
-            part,
-            &AtomicBool::new(false),
-        )
-    }
-
-    #[test]
-    fn opensubtitles_key_check_has_distinct_outcomes() -> Result<(), Box<dyn std::error::Error>> {
-        let store = stored_opensubtitles(false)?;
-        let (url, server) = serve_replies(vec![(200, r#"{"data": []}"#)])?;
-        // An empty result is still a working key.
-        assert_eq!(run_check(&store, url, OpenSubtitlesPart::ApiKey), Ok(None));
-        let seen = server.join().map_err(|_| "server panicked")?;
-        assert!(seen[0].starts_with("GET /api/v1/subtitles?"));
-        for (status, expected) in [
-            (401, OpenSubtitlesError::ApiKeyRejected),
-            (403, OpenSubtitlesError::ApiKeyRejected),
-            (500, OpenSubtitlesError::ServiceFailure),
-            (429, OpenSubtitlesError::RateLimited),
-        ] {
-            let (url, _server) = serve_replies(vec![(status, "{}")])?;
-            assert_eq!(
-                run_check(&store, url, OpenSubtitlesPart::ApiKey),
-                Err(expected.to_string()),
-                "{status}"
-            );
-        }
-        // No key saved: never a network request, and distinct from a rejected key.
-        let empty = crate::credentials::test_opensubtitles_store();
-        let (url, _server) = serve_replies(vec![])?;
-        assert_eq!(
-            run_check(&empty, url, OpenSubtitlesPart::ApiKey),
-            Err(CredentialError::Missing.to_string())
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn opensubtitles_login_check_reports_allowance_and_distinct_failures()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let store = stored_opensubtitles(true)?;
-        let login = r#"{"token": "t", "base_url": "api.opensubtitles.com", "user": {"allowed_downloads": 20, "remaining_downloads": 18}}"#;
-        let info =
-            r#"{"data": {"allowed_downloads": 20, "remaining_downloads": 17, "vip": false}}"#;
-        let (url, server) = serve_replies(vec![(200, login), (200, info)])?;
-        assert_eq!(
-            run_check(&store, url, OpenSubtitlesPart::Login),
-            Ok(Some(OpenSubtitlesAllowance {
-                remaining: Some(17),
-                allowed: Some(20)
-            }))
-        );
-        let seen = server.join().map_err(|_| "server panicked")?;
-        assert!(seen[0].starts_with("POST /api/v1/login"));
-        assert!(seen[1].starts_with("GET /api/v1/infos/user"));
-
-        let (url, _server) = serve_replies(vec![(401, "{}")])?;
-        assert_eq!(
-            run_check(&store, url, OpenSubtitlesPart::Login),
-            Err(OpenSubtitlesError::LoginRejected.to_string())
-        );
-        let (url, _server) = serve_replies(vec![(503, "{}")])?;
-        assert_eq!(
-            run_check(&store, url, OpenSubtitlesPart::Login),
-            Err(OpenSubtitlesError::ServiceFailure.to_string())
-        );
-        // A key without a saved login cannot test the login.
-        let key_only = stored_opensubtitles(false)?;
-        let (url, _server) = serve_replies(vec![])?;
-        assert_eq!(
-            run_check(&key_only, url, OpenSubtitlesPart::Login),
-            Err(CredentialError::Missing.to_string())
-        );
-        // Cancellation wins before any request.
-        let (url, _server) = serve_replies(vec![])?;
-        let cancelled = AtomicBool::new(true);
-        assert!(
-            check_opensubtitles(
-                &store,
-                |_| OpenSubtitlesClient::for_test(url.clone(), url),
-                OpenSubtitlesPart::Login,
-                &cancelled
-            )
-            .is_err()
-        );
-        Ok(())
-    }
+    mod credentials;
     mod sessions;
 }
