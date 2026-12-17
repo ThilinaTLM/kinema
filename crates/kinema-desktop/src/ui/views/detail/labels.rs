@@ -127,6 +127,19 @@ pub(super) fn season_action(season: &str, all_watched: bool) -> ActionLabel {
     }
 }
 
+/// IMDb's episode list for one season of a series. Specials (season 0) have
+/// no stable IMDb season page, so they get none.
+pub(super) fn imdb_season_url(series: &str, season: u32) -> Option<String> {
+    (season > 0).then(|| format!("https://www.imdb.com/title/{series}/episodes/?season={season}"))
+}
+
+/// Label and accessible name of the season's IMDb link.
+pub(super) const IMDB: &str = "IMDb";
+
+pub(super) fn imdb_season_name(season: &str) -> String {
+    format!("Open {season} on IMDb")
+}
+
 /// The quiet caption beside the series watched toggle (`3 of 12 watched`),
 /// once anything is watched.
 pub(super) fn watched_caption(tally: Tally) -> Option<String> {
@@ -200,6 +213,16 @@ mod tests {
         let unwatch = season_action("Specials", true);
         assert_eq!(unwatch.label, "Mark unwatched");
         assert_eq!(unwatch.name, "Mark Specials as unwatched");
+    }
+
+    #[test]
+    fn imdb_season_links_skip_specials() {
+        assert_eq!(
+            imdb_season_url("tt1520211", 5).as_deref(),
+            Some("https://www.imdb.com/title/tt1520211/episodes/?season=5")
+        );
+        assert_eq!(imdb_season_url("tt1520211", 0), None);
+        assert_eq!(imdb_season_name("Season 5"), "Open Season 5 on IMDb");
     }
 
     #[test]

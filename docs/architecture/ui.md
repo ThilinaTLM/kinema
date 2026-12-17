@@ -182,11 +182,13 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   with progress for long series, a next-up highlight, and **Continue S1 E3**
   in the hero) → About → Cast → Similar.
 - **Season header:** the season tabs' labels and lamp underline sit on the
-  content's left edge (the tab padding hangs into the gutter). Under them, on
-  the left, the season's meta line (`2022 · 8 episodes · 3 of 8 watched`)
-  and its action (**Mark watched** / **Mark unwatched**), then the season
-  overview across the full content width, clamped to two lines with
-  More/Less.
+  content's left edge (the tab padding hangs into the gutter). Under them
+  the season overview across the full content width, clamped to two lines
+  with More/Less. Then one action row: on the left **Mark watched** /
+  **Mark unwatched** and **IMDb** (the season's IMDb episode list; not for
+  Specials or titles without an IMDb id); on the right the meta line
+  (`2014–2015 · 16 episodes · 3 of 16 watched`). On narrow widths the meta
+  line wraps below the buttons.
 - The hero has **one primary action**: **Play**, **Resume** (movie) /
   **Resume S1 E3**, **Continue S1 E3** or **Episodes**. A saved position is
   written in the overline (`Movie · Stopped at 24:18`) and the accessible
@@ -429,8 +431,10 @@ over it), aligned with the header's right edge, newest on top.
   the progress as a quiet caption beside it ("3 of 12 watched"); the season
   header writes its progress in the meta line ("3 of 8 watched") and offers
   an outlined verb button beside it (**Mark watched** / **Mark unwatched**;
-  named "Mark Season 1 as watched") whose glyph previews the result. Both apply immediately. Tooltips and accessible
-  names describe the *next* action.
+  named "Mark Season 1 as watched"). **Every watch glyph shows the current
+  state** (empty circle = not watched, arc = partly, check = watched), never
+  the result of the click; the verb says what the click does. Both apply
+  immediately. Tooltips and accessible names describe the *next* action.
 - **Child controls never bubble** into card, Detail, Streams or playback
   navigation.
 - One global personal-state [toast](#toasts) confirms changes. A removal offers

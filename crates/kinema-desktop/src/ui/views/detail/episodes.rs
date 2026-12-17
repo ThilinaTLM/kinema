@@ -719,11 +719,35 @@ impl Detail {
                 )
             });
         let action = self.season_action(season, tally, count, ready, pending, cx);
+        let imdb = self
+            .display_title(cx)
+            .imdb()
+            .and_then(|id| labels::imdb_season_url(id.as_str(), season))
+            .map(|url| {
+                Button::new("season-imdb", labels::IMDB)
+                    .size(ButtonSize::Sm)
+                    .variant(ButtonVariant::Secondary)
+                    .icon(IconName::ExternalLink)
+                    .name(labels::imdb_season_name(&personal::season_label(season)))
+                    .tooltip(labels::imdb_season_name(&personal::season_label(season)))
+                    .on_click(move |_, _, cx| cx.open_url(&url))
+            });
+        // [Mark watched] [IMDb]  ……  2014–2015 · 16 episodes · 3 of 16 watched
         let facts = div()
+            .w_full()
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(s::S12)
+            .justify_between()
+            .gap(s::S8)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(s::S8)
+                    .child(action)
+                    .children(imdb),
+            )
             .child(
                 div()
                     .text(TextRole::Label)
@@ -731,7 +755,6 @@ impl Detail {
                     .text_color(p.ink_3)
                     .child(meta.join(" \u{b7} ")),
             )
-            .child(action)
             .into_any_element();
         let open = self.season_overview_open == Some(season);
         let long = overview.as_deref().is_some_and(overview_needs_toggle);
@@ -774,8 +797,8 @@ impl Detail {
     }
 
     /// The season action: `Mark watched` / `Mark unwatched` (the tabs name
-    /// the season; the accessible name and tooltip spell it out). The glyph
-    /// previews the result.
+    /// the season; the accessible name and tooltip spell it out). Its glyph
+    /// shows the season's current state, like the hero's watched toggle.
     fn season_action(
         &self,
         season: u32,
@@ -806,7 +829,7 @@ impl Detail {
         let mut button = Button::new("season-watched", text.label)
             .size(ButtonSize::Sm)
             .variant(ButtonVariant::Secondary)
-            .glyph(WatchMark::new(face.target_mark))
+            .glyph(WatchMark::new(face.mark))
             .busy(pending)
             .name(text.name.clone());
         match face.blocked_reason {
@@ -825,8 +848,8 @@ impl Detail {
     /// Seasons as text tabs with the lamp underline when they fit on one
     /// line; long series keep the wrapping grid. Tab labels and their
     /// underline sit on the content's left edge (the tabs' inner padding
-    /// hangs into the gutter). The season's facts and action follow on the
-    /// left, then its overview at full width.
+    /// hangs into the gutter). Then the season's overview at full width, then
+    /// one action row: Mark watched, IMDb, and the season's facts.
     fn season_bar(
         &mut self,
         season: u32,
@@ -873,9 +896,9 @@ impl Detail {
                     .w_full()
                     .flex()
                     .flex_col()
-                    .gap(s::S8)
-                    .child(facts)
-                    .children(overview),
+                    .gap(s::S12)
+                    .children(overview)
+                    .child(facts),
             )
             .into_any_element()
     }

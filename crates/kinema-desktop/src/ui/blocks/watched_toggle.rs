@@ -10,9 +10,10 @@
 //! is `Mixed` for partial progress.
 //!
 //! `action_form` shows the same control as a plain verb button ("Mark Season 1
-//! as watched") whose glyph previews the resulting state, for places where the
-//! progress is already written next to it and a state pill would not read as
-//! clickable.
+//! as watched"), for places where the progress is already written next to it
+//! and a state pill would not read as clickable. Its glyph, like every watch
+//! mark, shows the *current* state (empty circle = not watched), never the
+//! result of the click, so all watched controls read the same way.
 use crate::{
     ui::blocks::watch_mark::{WatchMark, WatchMarkState},
     ui::primitives::ToggleState,
@@ -79,8 +80,6 @@ pub struct ToggleFace {
     pub mark: WatchMarkState,
     /// `On` for all watched, `Mixed` for partial progress.
     pub toggle: ToggleState,
-    /// Glyph of the state a click leads to (the action form shows it).
-    pub target_mark: WatchMarkState,
     /// Why the button is inert, also its tooltip.
     pub blocked_reason: Option<String>,
     /// Tooltip and accessible action ("Mark series as watched").
@@ -142,11 +141,6 @@ pub fn face(
             ToggleState::Mixed
         } else {
             ToggleState::Off
-        },
-        target_mark: if state == Some(WatchedState::All) {
-            WatchMarkState::None
-        } else {
-            WatchMarkState::All
         },
         blocked_reason: unavailable
             .map(str::to_owned)
@@ -260,7 +254,7 @@ impl RenderOnce for WatchedToggle {
             let mut button = Button::new(self.id, face.action.clone())
                 .size(ButtonSize::Sm)
                 .variant(ButtonVariant::Secondary)
-                .glyph(WatchMark::new(face.target_mark))
+                .glyph(WatchMark::new(face.mark))
                 .busy(self.busy)
                 .name(name);
             if let Some(reason) = face.blocked_reason.clone() {
@@ -361,9 +355,16 @@ mod tests {
         assert_eq!(all.toggle, ToggleState::On);
         assert_eq!(all.action, "Mark series as unwatched");
         assert_eq!(all.intent, Some(false));
-        assert_eq!(all.target_mark, WatchMarkState::None);
-        assert_eq!(part.target_mark, WatchMarkState::All);
-        assert_eq!(none.target_mark, WatchMarkState::All);
+    }
+
+    #[test]
+    fn the_glyph_shows_the_current_state_not_the_result() {
+        // Every watched control reads the same way: an empty circle means
+        // "not watched" before the click, a check means "watched".
+        let f = |t| face(t, WatchedLabels::DEFAULT, "season", None, false);
+        assert_eq!(f(tally(0, 8)).mark, WatchMarkState::None);
+        assert_eq!(f(tally(8, 8)).mark, WatchMarkState::All);
+        assert_eq!(f(tally(3, 8)).mark, WatchMarkState::from_tally(tally(3, 8)));
     }
 
     #[test]
