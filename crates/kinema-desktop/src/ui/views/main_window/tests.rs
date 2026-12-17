@@ -535,26 +535,26 @@ fn header_is_a_title_bar_above_the_scrolling_page(cx: &mut TestAppContext) {
     draw(main, cx);
     main.read_with(cx, |v, _| assert!(matches!(v.route, Route::Browse)))
         .unwrap();
-    // A card below the header still opens. Find one from its laid-out bounds,
-    // so the test does not depend on the platform's header height.
+    // A card below the header still opens. Probe points across the page
+    // rather than assuming where a card lands, since the header height and
+    // the grid's columns differ by platform.
     let header = crate::ui::theme::Metrics::pointer().toolbar_height();
-    let viewport = visual.update(|window, _| window.viewport_size());
-    let cells: Vec<_> = (0..60)
-        .filter_map(|i| {
-            // `debug_bounds` takes a static selector.
-            let selector: &'static str = format!("poster-cell-{i}").leak();
-            visual.debug_bounds(selector)
-        })
-        .collect();
-    let card = cells
-        .iter()
-        .find(|b| {
-            let c = b.center();
-            c.y > header + px(8.) && c.y < viewport.height - px(8.) && c.x < viewport.width
-        })
-        .unwrap_or_else(|| panic!("no poster below the header: {viewport:?} {cells:?}"));
-    visual.simulate_click(card.center(), Modifiers::default());
-    draw(main, cx);
+    let mut y = header + px(40.);
+    'probe: while y < px(780.) {
+        let mut x = px(80.);
+        while x < px(1240.) {
+            visual.simulate_click(point(x, y), Modifiers::default());
+            draw(main, cx);
+            if main
+                .read_with(cx, |v, _| matches!(v.route, Route::Detail(_)))
+                .unwrap()
+            {
+                break 'probe;
+            }
+            x += px(120.);
+        }
+        y += px(60.);
+    }
     main.read_with(cx, |v, _| assert!(matches!(v.route, Route::Detail(_))))
         .unwrap();
 }

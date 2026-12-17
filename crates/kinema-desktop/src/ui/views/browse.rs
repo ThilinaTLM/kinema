@@ -1058,7 +1058,6 @@ impl Browse {
                         cards.push(
                             div()
                                 .id(("poster-cell", index))
-                                .debug_selector(move || format!("poster-cell-{index}"))
                                 .flex_none()
                                 .w(px(width))
                                 .child(PosterCard::cached_in(&cell.card, width))
@@ -1363,7 +1362,6 @@ impl Render for Browse {
                                 cards.push(
                                     div()
                                         .id(("poster-cell", index))
-                                        .debug_selector(move || format!("poster-cell-{index}"))
                                         .flex_none()
                                         .w(px(width))
                                         .child(PosterCard::cached_in(&cell.card, width))
