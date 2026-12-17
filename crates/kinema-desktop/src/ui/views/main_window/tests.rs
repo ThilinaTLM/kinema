@@ -497,6 +497,9 @@ fn header_is_a_title_bar_above_the_scrolling_page(cx: &mut TestAppContext) {
         theme::init(cx);
         theme::set_reduce_motion(true, cx);
         bind_keys(cx);
+        cx.set_global(crate::ui::blocks::window_frame::FrameOverride(
+            crate::ui::blocks::window_frame::FrameKind::TrafficLights,
+        ));
     });
     let titles = (1..=60)
         .map(|id| BrowseTitle::Tmdb(movie(id, &format!("Movie {id}"))))
@@ -514,7 +517,13 @@ fn header_is_a_title_bar_above_the_scrolling_page(cx: &mut TestAppContext) {
     let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
     let scrolled = |cx: &mut TestAppContext| browse.read_with(cx, |b, _| b.scrolled_under_header());
     // The header is a title bar: the wheel over it does not scroll the page.
-    let empty_header = point(px(380.), px(22.));
+    // Use the gap between the Filters chip and the global group, which is
+    // empty title bar whatever the platform's leading inset.
+    let filters = visual
+        .debug_bounds("discover-filters")
+        .expect("filters chip");
+    let global = visual.debug_bounds("toolbar-global").expect("global group");
+    let empty_header = point((filters.right() + global.left()) / 2., filters.center().y);
     visual.simulate_event(ScrollWheelEvent {
         position: empty_header,
         delta: ScrollDelta::Pixels(point(Pixels::ZERO, px(-160.))),
