@@ -60,7 +60,16 @@ the same boundary.
   explicit identity, applied only through `select_file_with_hint`'s guards:
   an exact basename match; an index only as a Real-Debrid file ID (AllDebrid
   IDs are synthetic and never used); a hint is refused when the file name has
-  a contradicting or combined episode marker. **An index-only hint** (Peerflix
+  a contradicting episode marker. A **combined-episode file** (`S04E23-E24`,
+  `S04E23E24`, `S04E23-24`; `sources::combined_episodes`) is accepted only
+  through a named hint, when its one range is in the target's season and holds
+  the target: a dashed range or consecutive listed episodes, at most
+  `EpisodeSpan::MAX_EPISODES` (4), and no other marker in the name. *Why:*
+  double-length episodes (Seinfeld "The Pilot") often ship only as one file,
+  and Torrentio names that file for each episode. The Streams list marks it
+  (below) and the player badges it ([playback](playback.md)); progress is
+  saved to the episode the user picked only, and Next/Previous step past the
+  whole file. **An index-only hint** (Peerflix
   sends no file name) is accepted only when the file's own full marker equals
   the target episode. *Why:* real captures showed Torrentio hints never chose
   a wrong file, while one Peerflix index named the wrong episode with nothing
@@ -69,7 +78,8 @@ the same boundary.
   optional `v<digit>` revision (`S01E05v2`). Not markers: `WxH` resolutions (a
   season side of 3+ digits or an episode side of 4+, e.g. `1448x1080`) and
   `s<digit>` inside a word (`FS88`). Combined episodes (`S01E01E02`,
-  `S01E01-02`, a following bare number) are always refused.
+  `S01E01-02`, a following bare number) are refused by the strict rule; only
+  a named hint admits them (above).
 - **Release matching** (`kinema_core::episode_continuity`) parses group,
   resolution, source, codec, HDR/DV and audio from the release and file names,
   and orders candidates by those traits, then size ratio, then seeders. A

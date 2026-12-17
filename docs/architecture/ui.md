@@ -249,7 +249,10 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   720 px frame (`thresholds::STREAMS_QUALITY_TABS_MIN_FRAME`) quality moves into
   Filters as its first section and shows as a chip when set. The list is a
   column of `StreamCard`s. Each card has a quality plate, a source · codec
-  headline with audio, language and cam/pack chips, the release name (in the
+  headline with audio, language and cam/pack chips (and an "N episodes" chip
+  when the indexer's file holds several episodes, which the inspector explains
+  as "Episodes 23–24 in one file", playback starting at the first), the
+  release name (in the
   UI face, not mono), an account badge, size, and a health meter. The selected
   card is raised and its **quality plate is lit** (the lamp), with no side
   marker. Scroll columns keep `controls::SCROLLBAR_LANE` so the thumb never

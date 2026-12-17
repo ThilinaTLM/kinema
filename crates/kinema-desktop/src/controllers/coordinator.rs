@@ -1102,7 +1102,7 @@ impl AppCoordinator {
                     {
                         let embedded =
                             matches!(event.outcome, AppOutcome::EmbeddedPlaybackStarted { .. });
-                        self.flow_started(event.generation, &session.id, embedded);
+                        self.flow_started(event.generation, &session.id, embedded, cx);
                     } else {
                         self.flow_plan_dropped(event.generation);
                     }
@@ -1116,10 +1116,12 @@ impl AppCoordinator {
                             } => Some((*season, *episode, episode_title.as_deref())),
                             PlaybackTarget::Movie(_) => None,
                         };
-                        self.player_titles.insert(
-                            session.id.clone(),
-                            kinema_core::media::playback_title(title, episode),
-                        );
+                        let mut playback_title = kinema_core::media::playback_title(title, episode);
+                        if let Some((season, number, _)) = episode {
+                            playback_title = playback_title.with_file((season, number), file_name);
+                        }
+                        self.player_titles
+                            .insert(session.id.clone(), playback_title);
                     }
                     self.sessions.push(SessionSnapshot {
                         session: session.clone(),

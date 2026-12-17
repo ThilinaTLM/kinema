@@ -234,7 +234,7 @@ impl PlayerWindow {
                 });
             }
         });
-        let view = Self {
+        let mut view = Self {
             title,
             progress: None,
             progress_owner: None,
@@ -320,6 +320,7 @@ impl PlayerWindow {
             _initialize: Task::ready(()),
             _updates: updates,
         };
+        view.note_combined_file();
         {
             tracing::info!(
                 mode = "embedded-mpv",

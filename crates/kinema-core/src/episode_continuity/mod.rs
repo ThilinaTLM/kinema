@@ -13,7 +13,7 @@ mod up_next;
 
 use std::collections::BTreeSet;
 
-pub use listing::{SeasonListing, neighbours_in_listing};
+pub use listing::{SeasonListing, neighbours_in_listing, neighbours_of_span};
 pub use resolve::{
     ChoiceReason, IndexerFailed, KeptFiles, MAX_PRESELECTED, NeighbourChoice, NeighbourQuery,
     RankedCandidate, ReferenceRelease, Similarity, candidate_traits, choose_neighbour_stream,

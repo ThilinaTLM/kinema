@@ -262,7 +262,12 @@ The chrome is a **Cinema Dock** built from design-system tokens on
 `Palette::cinema()` (always dark):
 
 - The video is aspect-fit with near-black letterboxing and is never stretched or
-  cropped. A compact title sits at the top.
+  cropped. A compact title sits at the top. When the file holds several
+  episodes (`PlaybackTitle::with_file`, only when its range contains the
+  titled episode) an `S04E23–E24` badge sits beside the title, and the dock
+  note says "Episodes 23–24 in one file" when it opens or a swap is ready
+  (after "Same pack" when that note is shown). The title text and identity stay
+  the catalog episode.
 - An edge-attached bottom scrim (`scrim`, with a fade above it, not a card)
   holds the time and chapter row, a 12 px seek rail inside a 32 px target, ghost
   transport buttons on the left (play/pause, ±10 s), and chapter, subtitle,
@@ -373,6 +378,13 @@ and an answer for a token that is gone is dropped.
   *Unavailable* frees the control and shows the reason in the dock. The reason
   (`ChoiceReason::label`, e.g. "Same pack") is shown as the dock note, after
   the swap is ready when something started.
+- **Combined-episode files:** when the window's played file holds several
+  episodes including its own (`sources::combined_episodes` on the played file
+  name), the dock's neighbours come from `neighbours_of_span`: Previous is
+  before the file's first episode and Next after its last, so Next from
+  S04E23 in an `S04E23-E24` file is S04E25, never the same file again. The
+  coordinates are recomputed when the played stream is recorded, in either
+  order with the listing.
 - **Prefetch:** at 80% of a finite duration (`prefetch_due`) the next episode
   is resolved once (indexer query and the pure choice) and cached for the
   window. It is resolve-only: it never prepares a magnet, unlocks a file or

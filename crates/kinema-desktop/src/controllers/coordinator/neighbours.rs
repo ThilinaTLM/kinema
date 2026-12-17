@@ -1067,12 +1067,19 @@ impl AppCoordinator {
 
     /// A start succeeded: remember the stream, and make it the window's
     /// reference for its own neighbours.
-    pub(super) fn flow_started(&mut self, generation: u64, session: &str, embedded: bool) {
+    pub(super) fn flow_started(
+        &mut self,
+        generation: u64,
+        session: &str,
+        embedded: bool,
+        cx: &mut Context<Self>,
+    ) {
         let Some(plan) = self.flow.plans.remove(&generation) else {
             return;
         };
         if embedded {
-            self.flow.resolver.set_played(session, played_of(&plan));
+            let effects = self.flow.resolver.set_played(session, played_of(&plan));
+            self.apply_effects(effects, cx);
         }
         if let Some(remember) = remember_for(&plan) {
             let operation =

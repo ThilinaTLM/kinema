@@ -9,7 +9,7 @@
 //! does not mean SDR, and no language does not mean English.
 
 use crate::episode_continuity::{AudioFormat, Codec, ReleaseTraits, Resolution, Source};
-use crate::sources::SourceCandidate;
+use crate::sources::{EpisodeSpan, SourceCandidate, combined_episodes};
 
 /// Resolution bucket used by the quality filter and the quality plate.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -74,6 +74,9 @@ pub struct ReleaseFacts {
     pub cam: bool,
     /// A season (or complete-series) pack: a season marker and no episode marker.
     pub pack: bool,
+    /// The indexer's file holds several episodes (`S04E23-E24`); read from the
+    /// file name only, since that is the file that plays.
+    pub episodes: Option<EpisodeSpan>,
 }
 
 impl ReleaseFacts {
@@ -99,6 +102,7 @@ impl ReleaseFacts {
             tracker: tracker_of(name),
             cam: CAM_WORDS.iter().any(|w| has(w)),
             pack: is_pack(&tokens),
+            episodes: file_name.and_then(combined_episodes),
             traits,
         }
     }
@@ -533,6 +537,22 @@ mod tests {
         // A `.ts` file extension is not a telesync.
         assert!(!ReleaseFacts::parse("Film", None, Some("Film.2026.1080p.ts")).cam);
         assert!(!p("Film.2026.1080p.ts").cam);
+    }
+
+    #[test]
+    fn combined_episodes_come_from_the_file_name_only() {
+        let f = ReleaseFacts::parse(
+            "Seinfeld (1989) Season 1-9 S01-09 (1080p PLAY WEBRIP x265 HEVC 10bit AAC 2.0 EDGE2020)",
+            None,
+            Some("Seinfeld - S04E23-E24 - The Pilot (1080p x265 EDGE2020).mkv"),
+        );
+        assert_eq!(
+            f.episodes.map(|e| (e.season, e.first, e.last)),
+            Some((4, 23, 24))
+        );
+        assert_eq!(p("Seinfeld.S04E23E24.The.Pilot.1080p").episodes, None);
+        let single = ReleaseFacts::parse("Show", None, Some("Show.S01E02.mkv"));
+        assert_eq!(single.episodes, None);
     }
 
     #[test]

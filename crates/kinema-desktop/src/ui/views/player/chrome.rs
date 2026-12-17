@@ -3,6 +3,7 @@ use super::*;
 use crate::ui::blocks::window_frame::{self, WindowControls};
 use crate::ui::primitives::button::ButtonSize;
 use crate::ui::primitives::overlay::{Anchored, Placement};
+use crate::ui::primitives::{Badge, BadgeTone};
 
 impl PlayerWindow {
     /// Measure with the bundled typography, not a character-count breakpoint.
@@ -38,7 +39,13 @@ impl PlayerWindow {
             - (DOCK_SIDE_INSET + kind.leading_inset(window))
             - (DOCK_SIDE_INSET - s::S8)
             - s::S12
-            - trailing;
+            - trailing
+            - self.title.episodes_code().map_or(Pixels::ZERO, |code| {
+                // The episodes badge: measured in the larger title face, so
+                // the estimate errs towards a shorter title, plus its insets
+                // and the row gap.
+                text_width(&code, TextRole::Body, Weight::Semibold) + s::S6 * 2. + s::S12
+            });
         title_for_width(
             &self.title,
             text_width(&self.title.full, TextRole::Body, Weight::Semibold),
@@ -341,13 +348,25 @@ impl PlayerWindow {
                             )),
                     )
                     .child(
+                        // The title, then the badge of a combined-episode file
+                        // right beside it.
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text(TextRole::Body)
-                            .weight(Weight::Semibold)
-                            .truncate()
-                            .child(self.chrome_title(window, cx)),
+                            .flex()
+                            .items_center()
+                            .gap(s::S12)
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text(TextRole::Body)
+                                    .weight(Weight::Semibold)
+                                    .truncate()
+                                    .child(self.chrome_title(window, cx)),
+                            )
+                            .when_some(self.title.episodes_code(), |el, code| {
+                                el.child(Badge::new(code).tone(BadgeTone::OnArt).over_art(true))
+                            }),
                     )
                     .when(!frame_kind.draws_controls(), |el| {
                         el.child(

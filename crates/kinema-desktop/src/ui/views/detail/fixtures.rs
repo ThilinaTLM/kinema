@@ -261,6 +261,13 @@ fn fixture_streams(series: bool) -> Vec<SourceCandidate> {
             Some(41 * GIB),
             Some(88),
         ));
+        // One file holding two episodes (a double-length premiere).
+        rows.push((
+            "Quiet.Orbit.S01E02-E03.The.Long.Night.1080p.WEB-DL.x265-EDGE".into(),
+            Some("1080p"),
+            Some(3 * GIB),
+            Some(41),
+        ));
         rows.push((
             "Quiet.Orbit.Season.1.2160p.DV.HEVC-SPARKS".into(),
             Some("2160p"),

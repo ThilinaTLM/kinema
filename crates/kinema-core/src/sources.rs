@@ -234,8 +234,9 @@ fn basename(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or("")
 }
 
-// Explicit identity permits unnumbered episode names, but not contradictory,
-// malformed, or multi-episode markers. Strict fallback still requires a marker.
+// Explicit identity permits unnumbered episode names and a combined-episode
+// file whose one range holds the target, but not contradictory or malformed
+// markers. Strict fallback still requires a single exact marker.
 fn eligible_hint_path(path: &str, target: &PlaybackTarget) -> bool {
     let lower = path.to_lowercase();
     let Some(stem) = eligible_video_stem(&lower) else {
@@ -249,6 +250,9 @@ fn eligible_hint_path(path: &str, target: &PlaybackTarget) -> bool {
     };
     if let Some(pair) = episode_marker(stem) {
         return pair == (*season, *episode);
+    }
+    if let Some(span) = combined_marker(stem) {
+        return span.contains(*season, *episode);
     }
     // Detect even malformed SxxExx and NxNN tokens, rather than mistaking a
     // rejected range or marker for an unnumbered filename.
@@ -353,8 +357,111 @@ fn eligible_video_stem(lower: &str) -> Option<&str> {
     Some(stem)
 }
 
+/// Consecutive episodes of one season stored together in one file.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EpisodeSpan {
+    pub season: u32,
+    pub first: u32,
+    pub last: u32,
+}
+
+impl EpisodeSpan {
+    /// Longest range accepted as one combined file; longer ranges are refused.
+    pub const MAX_EPISODES: u32 = 4;
+
+    pub fn contains(&self, season: u32, episode: u32) -> bool {
+        season == self.season && (self.first..=self.last).contains(&episode)
+    }
+
+    pub fn count(&self) -> u32 {
+        self.last - self.first + 1
+    }
+}
+
+/// The episodes a combined-episode video file holds (`S04E23-E24`,
+/// `S04E23E24`, `S04E23-24`), or `None` for any other name. Only an explicit
+/// indexer file hint may select such a file (see [`select_file_with_hint`]).
+pub fn combined_episodes(file_name: &str) -> Option<EpisodeSpan> {
+    let lower = file_name.to_lowercase();
+    combined_marker(eligible_video_stem(&lower)?)
+}
+
+// One `s<season>e<n>` token extended by glued `e<n>`s, following `e<n>`
+// tokens, or a `-<n>` bare number: a dashed `first-last` range or consecutive
+// listed episodes. Any other marker in the name, gaps in a list, or more than
+// `MAX_EPISODES` episodes refuse it.
+fn combined_marker(stem: &str) -> Option<EpisodeSpan> {
+    // Tokens with the separator text before each.
+    let mut tokens: Vec<(&str, &str)> = Vec::new();
+    let mut rest = stem;
+    while !rest.is_empty() {
+        let start = rest.find(char::is_alphanumeric).unwrap_or(rest.len());
+        let (separator, tail) = rest.split_at(start);
+        let end = tail
+            .find(|c: char| !c.is_alphanumeric())
+            .unwrap_or(tail.len());
+        if end > 0 {
+            tokens.push((separator, &tail[..end]));
+        }
+        rest = &tail[end..];
+    }
+    let mut found = None;
+    for (index, (_, token)) in tokens.iter().enumerate() {
+        let Some(rest) = token.strip_prefix('s') else {
+            continue;
+        };
+        let mut parts = rest.split('e');
+        let season = parts.next().unwrap_or_default();
+        let glued: Vec<&str> = parts.collect();
+        if !is_number(season) || glued.is_empty() || !glued.iter().all(|e| is_number(e)) {
+            continue;
+        }
+        let mut episodes: Vec<u32> = glued.iter().filter_map(|e| e.parse().ok()).collect();
+        let mut next = index + 1;
+        // `S01E01-E03` is a range; listed episodes (`S01E01E02`) must be consecutive.
+        let mut dashed = false;
+        while let Some((separator, token)) = tokens.get(next) {
+            let number = match token.strip_prefix('e') {
+                Some(number) if is_number(number) => number,
+                _ if separator.trim() == "-" && is_number(token) && token.len() <= 3 => token,
+                _ => break,
+            };
+            dashed |= separator.trim() == "-" && episodes.len() == 1;
+            episodes.extend(number.parse::<u32>().ok());
+            next += 1;
+        }
+        if episodes.len() < 2 {
+            continue;
+        }
+        if found.is_some() {
+            return None;
+        }
+        let (first, last) = (episodes[0], *episodes.last()?);
+        let ascending = if dashed && episodes.len() == 2 {
+            last > first
+        } else {
+            episodes.windows(2).all(|w| w[1] == w[0] + 1)
+        };
+        if !ascending || last - first + 1 > EpisodeSpan::MAX_EPISODES {
+            return None;
+        }
+        found = Some(EpisodeSpan {
+            season: season.parse().ok()?,
+            first,
+            last,
+        });
+    }
+    // The range is the only marker in the name.
+    let markers = tokens
+        .iter()
+        .filter(|(_, token)| looks_like_marker(token))
+        .count();
+    found.filter(|_| markers == 1)
+}
+
 // Tokenization is intentionally strict: concatenated/multi-episode markers such
 // as S01E01E02, S01E01-02, or 1x01-02 must not silently select a combined file.
+// Only a named hint may (see `combined_marker`).
 fn episode_marker(stem: &str) -> Option<(u32, u32)> {
     let tokens: Vec<_> = stem
         .split(|c: char| !c.is_alphanumeric())
@@ -628,10 +735,107 @@ mod tests {
     }
 
     #[test]
-    fn combined_and_contradicting_markers_stay_refused() {
+    fn named_hint_admits_a_combined_file_holding_the_episode() {
+        let name =
+            "Seinfeld (1989) Season 4/Seinfeld - S04E23-E24 - The Pilot (1080p x265 EDGE2020).mkv";
+        let pack = files(&[
+            "Seinfeld (1989) Season 4/Seinfeld - S04E22 - The Old Man (1080p x265 EDGE2020).mkv",
+            name,
+        ]);
+        for episode_number in [23, 24] {
+            for provider in [DebridKind::AllDebrid, DebridKind::RealDebrid] {
+                assert_eq!(
+                    hinted(
+                        &episode(4, episode_number),
+                        &pack,
+                        provider,
+                        None,
+                        Some(name)
+                    ),
+                    (FileSelection::Unique(1), FileSelectionMethod::Filename),
+                    "E{episode_number} {provider:?}"
+                );
+            }
+            // Without a hint the strict rule still refuses a combined file.
+            assert_eq!(strict(4, episode_number, name), FileSelection::NotFound);
+        }
+        for (s, e) in [(4, 22), (4, 25), (3, 23)] {
+            assert_eq!(
+                hinted(
+                    &episode(s, e),
+                    &pack,
+                    DebridKind::AllDebrid,
+                    None,
+                    Some(name)
+                )
+                .0,
+                if (s, e) == (4, 22) {
+                    FileSelection::Unique(0)
+                } else {
+                    FileSelection::NotFound
+                },
+                "{s}x{e}"
+            );
+        }
         for name in [
             "Show.S01E01E02.mkv",
             "Show.S01E01-02.mkv",
+            "Show.S01E01 - 02.mkv",
+            "Show.S01E01.E02.mkv",
+        ] {
+            for e in [1, 2] {
+                assert_eq!(
+                    hinted(
+                        &episode(1, e),
+                        &files(&[name]),
+                        DebridKind::AllDebrid,
+                        None,
+                        Some(name)
+                    )
+                    .0,
+                    FileSelection::Unique(0),
+                    "{name} E{e}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn combined_episode_spans_are_strict() {
+        let span = |first, last| {
+            Some(EpisodeSpan {
+                season: 1,
+                first,
+                last,
+            })
+        };
+        for (name, expected) in [
+            ("Show.S01E01E02.mkv", span(1, 2)),
+            ("Show.S01E01-E02.mkv", span(1, 2)),
+            ("Show.S01E01-02.mkv", span(1, 2)),
+            ("Show.S01E01E02E03.mkv", span(1, 3)),
+            ("Show.S01E01-E04.mkv", span(1, 4)),
+            ("Show.S01E01-E05.mkv", None), // longer than MAX_EPISODES
+            ("Show.S01E01E03.mkv", None),  // a gap is not a range
+            ("Show.S01E02E01.mkv", None),
+            ("Show.S01E02-E02.mkv", None),
+            ("Show.S01E01.mkv", None),
+            ("Show.S01E05.06.mkv", None), // a bare number needs a dash
+            ("Show.S01E01E02.S01E03.mkv", None),
+            ("Show.S01E01E02.S02E01E02.mkv", None),
+            ("Show - [1x16 - 1x17] - Two Parts.mkv", None),
+            ("Show.S01E05v2E06.mkv", None),
+            ("Show.S01E01E02.txt", None),
+            ("Show.S01E01-2019.mkv", None),
+        ] {
+            assert_eq!(combined_episodes(name), expected, "{name}");
+        }
+        assert_eq!(span(23, 24).map(|s| s.count()), Some(2));
+    }
+
+    #[test]
+    fn combined_and_contradicting_markers_stay_refused() {
+        for name in [
             "Show - [1x16 - 1x17] - Two Parts.mkv",
             "Show.S01E01.S01E02.mkv",
             "Show.S01E05v2E06.mkv",
@@ -739,8 +943,8 @@ mod tests {
             "trailers/Movie.mp4",
             "movie.txt",
             "Show.S01E03.mkv",
-            "Show.S01E02E03.mkv",
-            "Show.S01E02-03.mkv",
+            "Show.S01E03E04.mkv",
+            "Show.S01E00-01.mkv",
             "ShowS01E03.mkv",
         ] {
             let mut pack = files(&[name]);

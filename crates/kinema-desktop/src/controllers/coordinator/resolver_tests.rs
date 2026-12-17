@@ -277,6 +277,61 @@ fn a_request_goes_busy_and_queries_the_indexer_for_the_neighbour() {
 }
 
 #[test]
+fn a_combined_file_steps_past_its_own_episodes() {
+    let combined = |file: &str| Played {
+        reference: ReferenceRelease {
+            file_name: Some(file.into()),
+            ..played(1, "Show.S01.1080p-GRP").reference
+        },
+        hash: hash(1),
+    };
+    let query = |resolver: &mut Resolver, direction| {
+        let effects = resolver.request(SESSION, &episode(1, 2), direction, None);
+        let target = effects.iter().find_map(|e| match e {
+            Effect::QueryIndexer { target, .. } => Some(target.clone()),
+            _ => None,
+        });
+        resolver.settle(SESSION);
+        target
+    };
+    // Started on S1E2 from a file holding E2 and E3: Next is S2E1, not E3.
+    let mut resolver = Resolver::default();
+    open(&mut resolver);
+    resolver.set_played(SESSION, combined("Show.S01E02-E03.mkv"));
+    assert_eq!(
+        query(&mut resolver, NeighbourDirection::Next),
+        Some(episode(2, 1))
+    );
+    assert_eq!(
+        query(&mut resolver, NeighbourDirection::Previous),
+        Some(episode(1, 1))
+    );
+    // Played before the window adopted the episode: the same answer.
+    let mut resolver = Resolver::default();
+    resolver.set_played(SESSION, combined("Show.S01E01E02.mkv"));
+    open(&mut resolver);
+    let effects = resolver.request(SESSION, &episode(1, 2), NeighbourDirection::Previous, None);
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::QueryIndexer { .. })),
+        "nothing before a file that starts at E1: {effects:?}"
+    );
+    assert_eq!(
+        query(&mut resolver, NeighbourDirection::Next),
+        Some(episode(1, 3))
+    );
+    // A file that doesn't hold the episode changes nothing.
+    let mut resolver = Resolver::default();
+    open(&mut resolver);
+    resolver.set_played(SESSION, combined("Show.S01E05-E06.mkv"));
+    assert_eq!(
+        query(&mut resolver, NeighbourDirection::Next),
+        Some(episode(1, 3))
+    );
+}
+
+#[test]
 fn a_second_request_while_busy_is_ignored() {
     let mut resolver = Resolver::default();
     open(&mut resolver);

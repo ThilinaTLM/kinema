@@ -285,6 +285,8 @@ impl PlayerWindow {
         });
         if newer && state.file_loaded && !state.loading && !state.media_stopped && progress_ready {
             self.swap = None;
+            // The new episode is on screen; how it was chosen may follow.
+            self.note_combined_file();
             self.report_swap(true, cx);
         }
     }

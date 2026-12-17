@@ -736,10 +736,13 @@ impl AppCoordinator {
         else {
             return self.fail_swap(request, cx);
         };
-        let title: PlaybackTitle = playback_title(
+        let mut title: PlaybackTitle = playback_title(
             &request.episode.title,
             Some((season, episode, request.episode.episode_title.as_deref())),
         );
+        if let Some(row) = self.sessions.iter().find(|s| s.session.id == to) {
+            title = title.with_file((season, episode), &row.file_name);
+        }
 
         // Step 2: both leases are held; the new one belongs to the window.
         self.log_swap(SwapStep::NewLease);
