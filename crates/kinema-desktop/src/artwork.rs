@@ -299,6 +299,11 @@ pub fn refresh_misses(owner: &str, cx: &mut App) {
         let urls = store.requested.get(owner).cloned().unwrap_or_default();
         store.retry.clear();
         store.retry.extend(urls.iter().cloned());
+        // Unit tests have no disk cache (`disk_cache`), so there is nothing
+        // for a worker to clear; waking one would make GPUI tests racy.
+        if cfg!(test) {
+            return None;
+        }
         let (reply, receiver) = tokio::sync::oneshot::channel();
         let workers = store.workers.get_or_insert_with(ArtworkWorkers::new);
         if workers
@@ -313,9 +318,11 @@ pub fn refresh_misses(owner: &str, cx: &mut App) {
             tracing::warn!("Artwork miss clearing queue unavailable");
         }
         store.next = store.next.wrapping_add(1);
-        (store.next, receiver)
+        Some((store.next, receiver))
     });
-    let (id, receiver) = receiver;
+    let Some((id, receiver)) = receiver else {
+        return;
+    };
     let task = cx.spawn(async move |cx| {
         let _ = receiver.await;
         cx.update(|cx| {
