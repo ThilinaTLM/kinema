@@ -1,6 +1,7 @@
-//! Streams page: a compact header, one row of primary controls (quality,
-//! "In my account", sort, Filters), the stream cards beside the inspector (or
-//! above the play dock), and read-only account presence.
+//! Streams page: a compact header, one filter row (quality, Filters and the
+//! active filters on the left; the count and Sort on the right), the stream
+//! cards beside the inspector (or above the play dock), and read-only account
+//! presence.
 //!
 //! The list policy (parsing, facets, sort, the suggested stream) is pure, in
 //! `kinema_core::release` and `kinema_core::stream_choice`; this module wires
@@ -8,7 +9,7 @@
 use super::streams::stream_skeleton;
 use super::*;
 use crate::ui::blocks::MediaHero;
-use crate::ui::blocks::filter_panel::{FilterPanel, FilterSection};
+use crate::ui::blocks::filter_panel::{FilterFold, FilterPanel, FilterSection};
 use crate::ui::blocks::toolbar::ToolbarChip;
 use crate::ui::primitives::choice_card::ChoiceChip;
 use crate::ui::primitives::popover::{Popover, PopoverAlign};
@@ -60,6 +61,10 @@ pub(super) struct StreamPage {
     pub query: String,
     /// Language filter (codes named in releases), for this visit.
     pub languages: Vec<String>,
+    /// Open folds in the Filters panel (`FOLD_*`).
+    pub open_folds: HashSet<&'static str>,
+    /// Every language chip, not only the most common.
+    pub all_languages: bool,
     /// Cards rendered before "Show more"; grows with keyboard navigation.
     pub limit: usize,
     /// The card under the pointer (shows its play disc).
@@ -127,14 +132,6 @@ pub(super) enum AccountPresence {
 impl AccountPresence {
     pub fn contains(&self, hash: &InfoHash) -> bool {
         matches!(self, Self::Known(hashes) if hashes.contains(hash))
-    }
-    pub fn label(&self, hash: &InfoHash) -> &'static str {
-        match self {
-            Self::Checking => "Checking",
-            Self::Unknown => "Couldn\u{2019}t check",
-            Self::Known(hashes) if hashes.contains(hash) => "In your account",
-            Self::Known(_) => "Not in your account",
-        }
     }
 }
 /// Presence across every connected account: `In` when one holds it, `NotIn`
@@ -204,9 +201,42 @@ pub(super) struct StreamList {
     pub episode: bool,
 }
 
+/// What the Filters popover counts and lists, taken from the loaded list.
+#[derive(Default)]
+pub(super) struct FilterFacts {
+    pub facts: Rc<Vec<ReleaseFacts>>,
+    pub languages: Vec<String>,
+    pub episode: bool,
+    pub in_account: usize,
+    /// Quality options with their counts (shown only on narrow frames).
+    pub quality: Vec<(Quality, SharedString, usize)>,
+}
+
+/// A switch with a quiet line under it.
+fn filter_switch(switch: Switch, note: String, p: &theme::Palette) -> AnyElement {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(s::S2)
+        .child(switch)
+        .child(
+            div()
+                .pl(s::S2)
+                .text(TextRole::Caption)
+                .text_color(p.ink_3)
+                .child(note),
+        )
+        .into_any_element()
+}
+
 /// An active filter shown as a removable chip.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum ActiveFacet {
+    /// Only while quality lives in Filters (narrow frames).
+    Quality(Quality),
+    /// Only releases in a debrid account (the service names).
+    Account(String),
     Range(RangeFacet),
     Codec(CodecFacet),
     Audio(AudioFacet),
@@ -218,6 +248,8 @@ pub(super) enum ActiveFacet {
 impl ActiveFacet {
     fn label(&self) -> String {
         match self {
+            Self::Quality(q) => q.label().to_owned(),
+            Self::Account(names) => format!("In {names}"),
             Self::Range(f) => f.label().to_owned(),
             Self::Codec(f) => f.label().to_owned(),
             Self::Audio(f) => f.label().to_owned(),
@@ -589,6 +621,12 @@ impl Detail {
     fn remove_facet(&mut self, facet: &ActiveFacet, window: &mut Window, cx: &mut Context<Self>) {
         self.stream_page.limit = CARDS_PAGE;
         match facet {
+            ActiveFacet::Quality(_) => {
+                self.save_stream_settings(|s| s.streams.quality = Quality::All, cx)
+            }
+            ActiveFacet::Account(_) => {
+                self.save_stream_settings(|s| s.streams.account_only = false, cx)
+            }
             ActiveFacet::Range(f) => {
                 let f = *f;
                 self.save_stream_settings(|s| s.streams.range = s.streams.range.toggled(f), cx)
@@ -683,17 +721,19 @@ impl Detail {
             self.reconcile_stream_selection(&list.visible, cx);
         }
         let hero = self.streams_hero(&title, cx);
+        let lane = crate::ui::theme::layout::controls::SCROLLBAR_LANE;
         let inspector_width = (frame * layout_detail::STREAMS_INSPECTOR_FRACTION).clamp(
             layout_detail::STREAMS_INSPECTOR_MIN,
             layout_detail::STREAMS_INSPECTOR_MAX,
         );
         let list_width = if wide {
-            frame - inspector_width - s::S24 - s::S8
+            frame - inspector_width - s::S24 - lane
         } else {
             frame
         };
         let compact = list_width < CARD_COMPACT_BELOW;
-        let controls = self.stream_controls(list.as_ref(), busy, wide, cx);
+        let tabs = frame >= thresholds::STREAMS_QUALITY_TABS_MIN_FRAME;
+        let controls = self.stream_controls(list.as_ref(), total, provider, busy, tabs, window, cx);
 
         let sel = selection(
             sources.is_some(),
@@ -705,7 +745,7 @@ impl Detail {
         self.stream_page.card_items.clear();
         match (sel.state, &sources, &list) {
             (ViewState::Content, Some(sources), Some(list)) => {
-                items.push(self.stream_summary_line(list, total, provider, &prefs, cx));
+                items.extend(self.stream_notes(&prefs, cx));
                 if list.visible.is_empty() {
                     items.push(self.filtered_empty(total, &prefs, cx));
                 } else {
@@ -740,7 +780,7 @@ impl Detail {
         let list_column = div().flex_1().min_w_0().h_full().child(
             ScrollArea::new("streams-scroll", self.streams_scroll.clone())
                 .label("Streams")
-                .gutter(s::S8)
+                .gutter(lane)
                 .children(items)
                 .child(div().h(streams::dock_clearance(!wide))),
         );
@@ -761,13 +801,13 @@ impl Detail {
             // Sticky: the inspector column never scrolls with the list; it
             // scrolls internally only when taller than the viewport.
             body = body.child(
-                div().w(inspector_width + s::S8).flex_none().h_full().child(
+                div().w(inspector_width + lane).flex_none().h_full().child(
                     ScrollArea::new(
                         "streams-drawer-scroll",
                         self.stream_page.drawer_scroll.clone(),
                     )
                     .label("Selected stream")
-                    .gutter(s::S8)
+                    .gutter(lane)
                     .child(div().pb(s::S24).child(self.stream_inspector(
                         i,
                         candidate,
@@ -914,87 +954,127 @@ impl Detail {
         .filter(|m| *m > 0)
     }
 
-    /// Quality, "In my account", Sort and Filters.
+    /// The filter row: filters on the left (quality tabs, Filters, the active
+    /// filters as removable chips), the count and Sort on the right. Below
+    /// [`thresholds::STREAMS_QUALITY_TABS_MIN_FRAME`] quality moves into
+    /// Filters.
+    #[allow(clippy::too_many_arguments)]
     fn stream_controls(
         &mut self,
         list: Option<&StreamList>,
+        total: usize,
+        provider: &'static str,
         busy: bool,
-        wide: bool,
+        tabs: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = *theme::palette(cx);
         let prefs = self.stream_prefs(cx);
         let mut leading = Cluster::new(s::S8).row_gap(s::S8).align(Align::Center);
-        let options = self.quality_options(list.map(|l| l.facts.as_slice()));
-        let counts: Vec<Option<usize>> = options
-            .iter()
-            .map(|(q, _)| {
-                list.map(|l| match q.tier() {
-                    None => l.unfiltered_tier,
-                    Some(t) => l.tier_counts.get(&t).copied().unwrap_or(0),
-                })
-            })
-            .collect();
-        let weak = cx.entity().downgrade();
-        leading = leading.child(
-            Segmented::new("streams-quality", options, self.filter)
-                .counts(counts)
-                .label("Quality")
-                .size(crate::ui::theme::ControlSize::Md)
-                .on_change(move |q, _, cx| {
-                    let q = *q;
-                    let _ = weak.update(cx, |this, cx| {
-                        this.stream_page.limit = CARDS_PAGE;
-                        this.save_stream_settings(|s| s.streams.quality = q, cx)
-                    });
-                }),
-        );
-        if !self.stream_page.accounts.is_empty() {
-            let on = prefs.account_only;
-            let known = self
-                .stream_page
-                .accounts
+        if tabs {
+            let options = self.quality_options(list.map(|l| l.facts.as_slice()));
+            let counts: Vec<Option<usize>> = options
                 .iter()
-                .any(|(_, state)| matches!(state, AccountPresence::Known(_)));
-            let checking = self
-                .stream_page
-                .accounts
-                .iter()
-                .any(|(_, state)| matches!(state, AccountPresence::Checking));
-            let names: Vec<_> = self
-                .stream_page
-                .accounts
-                .iter()
-                .map(|(kind, _)| service_name(*kind))
+                .map(|(q, _)| list.map(|l| quality_count(l, *q)))
                 .collect();
-            let mut toggle = Button::new("streams-account-only", "In my account")
-                .size(ButtonSize::Md)
-                .icon(IconName::Zap)
-                .selected(on)
-                .toggled(on)
-                .tooltip(format!(
-                    "Only releases already in {} (account presence, not a readiness check)",
-                    names.join(" or ")
-                ));
-            if let Some(list) = list.filter(|_| known) {
-                toggle = toggle.trailing(list.in_account.to_string());
-            }
-            if !known {
-                toggle = toggle.disabled_because(if checking {
-                    format!("Checking {}\u{2026}", names.join(" and "))
-                } else {
-                    "Couldn\u{2019}t check your debrid account".to_owned()
-                });
-            }
             let weak = cx.entity().downgrade();
-            leading = leading.child(toggle.on_click(move |_, _, cx| {
-                let _ = weak.update(cx, |this, cx| {
-                    this.stream_page.limit = CARDS_PAGE;
-                    this.save_stream_settings(|s| s.streams.account_only = !on, cx)
-                });
-            }));
+            leading = leading.child(
+                Segmented::new("streams-quality", options, self.filter)
+                    .counts(counts)
+                    .label("Quality")
+                    .size(crate::ui::theme::ControlSize::Md)
+                    .on_change(move |q, _, cx| {
+                        let q = *q;
+                        let _ = weak.update(cx, |this, cx| {
+                            this.stream_page.limit = CARDS_PAGE;
+                            this.save_stream_settings(|s| s.streams.quality = q, cx)
+                        });
+                    }),
+            );
         }
-        let mut trailing = Cluster::new(s::S8).align(Align::Center);
+        let chips = self.toolbar_facets(!tabs, cx);
+        let weak = cx.entity().downgrade();
+        let facts = list.map(|l| FilterFacts {
+            facts: l.facts.clone(),
+            languages: l.languages.clone(),
+            episode: l.episode,
+            in_account: l.in_account,
+            quality: self
+                .quality_options(Some(&l.facts))
+                .into_iter()
+                .map(|(q, label)| (q, label, quality_count(l, q)))
+                .collect(),
+        });
+        let presentation = crate::ui::primitives::overlay::presentation(window, cx);
+        leading = leading.child(
+            div().debug_selector(|| "streams-filters".into()).child(
+                Popover::new("streams-filters")
+                    .label("Filters")
+                    .align(PopoverAlign::Start)
+                    .presentation(presentation)
+                    .trigger_with({
+                        let count = chips.len();
+                        move |open| {
+                            ToolbarChip::new(IconName::Filters, "Filters")
+                                .count(count)
+                                .open(open)
+                                .chevron(true)
+                        }
+                    })
+                    .content_with(move |_, _, cx| {
+                        weak.update(cx, |this, cx| this.filters_panel(facts, busy, !tabs, cx))
+                            .unwrap_or_else(|_| div().into_any_element())
+                    }),
+            ),
+        );
+        for (n, facet) in chips.iter().enumerate() {
+            let label = facet.label();
+            let weak = cx.entity().downgrade();
+            let facet = facet.clone();
+            leading = leading.child(
+                Button::new(("streams-active-filter", n), label.clone())
+                    .variant(ButtonVariant::Quiet)
+                    .icon(IconName::Close)
+                    .name(format!("Remove filter {label}"))
+                    .on_click(move |_, window, cx| {
+                        let _ = weak.update(cx, |this, cx| this.remove_facet(&facet, window, cx));
+                    }),
+            );
+        }
+        if chips.len() > 1 {
+            leading = leading.child(
+                Button::new("streams-clear-filters", "Clear")
+                    .variant(ButtonVariant::Ghost)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.clear_toolbar_filters(!tabs, window, cx)
+                    })),
+            );
+        }
+
+        let mut trailing = Cluster::new(s::S12).align(Align::Center);
+        if let Some(list) = list {
+            let visible = list.visible.len();
+            let count = if visible == total {
+                format!(
+                    "{total} {} \u{b7} {provider}",
+                    plural(total, "stream", "streams")
+                )
+            } else {
+                format!(
+                    "{visible} of {total} {}",
+                    plural(total, "stream", "streams")
+                )
+            };
+            trailing = trailing.child(
+                div()
+                    .text(TextRole::BodySm)
+                    .weight(Weight::Medium)
+                    .tabular()
+                    .text_color(p.ink_2)
+                    .child(count),
+            );
+        }
         if let Some(sort) = self.stream_page.sort.clone() {
             sort.update(cx, |select, cx| {
                 if *select.value() != prefs.sort {
@@ -1003,29 +1083,6 @@ impl Detail {
             });
             trailing = trailing.child(sort);
         }
-        let advanced = prefs.advanced_count()
-            + self.stream_page.languages.len()
-            + usize::from(!self.stream_page.query.is_empty());
-        let weak = cx.entity().downgrade();
-        let facts = list.map(|l| (l.facts.clone(), l.languages.clone(), l.episode));
-        trailing = trailing.child(
-            div().debug_selector(|| "streams-filters".into()).child(
-                Popover::new("streams-filters")
-                    .label("Filters")
-                    .align(PopoverAlign::End)
-                    .trigger_with(move |open| {
-                        ToolbarChip::new(IconName::Filters, "Filters")
-                            .count(advanced)
-                            .open(open)
-                            .chevron(true)
-                            .compact(!wide)
-                    })
-                    .content_with(move |_, _, cx| {
-                        weak.update(cx, |this, cx| this.filters_panel(facts, busy, cx))
-                            .unwrap_or_else(|_| div().into_any_element())
-                    }),
-            ),
-        );
         div()
             .w_full()
             .flex()
@@ -1037,6 +1094,50 @@ impl Detail {
             .child(leading)
             .child(trailing)
             .into_any_element()
+    }
+
+    /// The active filters shown as chips in the filter row: quality (only
+    /// while it lives in Filters), the account filter, then the rest.
+    fn toolbar_facets(&self, quality_in_filters: bool, cx: &App) -> Vec<ActiveFacet> {
+        let prefs = self.stream_prefs(cx);
+        let mut out = Vec::new();
+        if quality_in_filters && self.filter != Quality::All {
+            out.push(ActiveFacet::Quality(self.filter));
+        }
+        if prefs.account_only && !self.stream_page.accounts.is_empty() {
+            out.push(ActiveFacet::Account(self.account_names()));
+        }
+        out.extend(self.active_facets(cx));
+        out
+    }
+
+    /// "AllDebrid" or "AllDebrid or Real-Debrid".
+    fn account_names(&self) -> String {
+        self.stream_page
+            .accounts
+            .iter()
+            .map(|(kind, _)| service_name(*kind))
+            .collect::<Vec<_>>()
+            .join(" or ")
+    }
+
+    /// Clear what the row's chips show (quality only while it is in Filters).
+    fn clear_toolbar_filters(
+        &mut self,
+        quality_in_filters: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.clear_stream_filters(window, cx);
+        self.save_stream_settings(
+            |s| {
+                s.streams.account_only = false;
+                if quality_in_filters {
+                    s.streams.quality = Quality::All;
+                }
+            },
+            cx,
+        );
     }
 
     pub(super) fn quality_options(
@@ -1052,26 +1153,56 @@ impl Detail {
         filters
     }
 
-    /// The Filters popover: service, name, size, the facets, languages named
-    /// in releases and season packs. Choices apply at once.
+    /// The Filters popover, by weight: quality (only on narrow frames), the
+    /// source, the two switches that decide what can play (account, packs),
+    /// the name, size, then Picture, Sound and Language folded. Choices apply
+    /// at once.
     fn filters_panel(
         &mut self,
-        facts: Option<(Rc<Vec<ReleaseFacts>>, Vec<String>, bool)>,
+        facts: Option<FilterFacts>,
         busy: bool,
+        quality_here: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let p = *theme::palette(cx);
         let prefs = self.stream_prefs(cx);
         let weak = cx.entity().downgrade();
-        let (all, languages, episode) = facts.unwrap_or_default();
+        let FilterFacts {
+            facts: all,
+            languages,
+            episode,
+            in_account,
+            quality,
+        } = facts.unwrap_or_default();
         let count_of =
             |matches: &dyn Fn(&ReleaseFacts) -> bool| all.iter().filter(|f| matches(f)).count();
+        let mut panel = FilterPanel::new("Filters");
+
+        if quality_here && !quality.is_empty() {
+            let mut section = FilterSection::new("Quality");
+            for (q, label, count) in quality {
+                let weak = weak.clone();
+                section = section.child(
+                    ChoiceChip::new(SharedString::from(format!("streams-quality-{q:?}")), label)
+                        .count(count)
+                        .selected(self.filter == q)
+                        .on_click(move |_, _, cx| {
+                            let _ = weak.update(cx, |this, cx| {
+                                this.stream_page.limit = CARDS_PAGE;
+                                this.save_stream_settings(|s| s.streams.quality = q, cx)
+                            });
+                        }),
+                );
+            }
+            panel = panel.section(section);
+        }
 
         let active = *self.indexer.read(cx).value();
         let providers = [IndexerKind::Torrentio, IndexerKind::Peerflix];
-        let source = {
+        panel = panel.section({
             let weak = weak.clone();
             let refresh = weak.clone();
-            FilterSection::new("Search on")
+            FilterSection::new("Source")
                 .child(
                     Segmented::new(
                         "streams-provider",
@@ -1079,7 +1210,7 @@ impl Detail {
                         active,
                     )
                     .counts(providers.map(|kind| self.stream_page.counts.get(&kind).copied()))
-                    .label("Search on")
+                    .label("Source")
                     .on_change(move |kind, _, cx| {
                         let _ = weak.update(cx, |this, cx| this.choose_indexer(*kind, cx));
                     }),
@@ -1095,13 +1226,95 @@ impl Detail {
                             });
                         }),
                 )
-        };
-        let name = FilterSection::new("Name").hint("this visit").children(
-            self.stream_page
-                .search
-                .clone()
-                .map(|search| div().w_full().child(search)),
+        });
+
+        // What can play: the account filter and season packs.
+        let mut switches: Vec<AnyElement> = Vec::new();
+        if !self.stream_page.accounts.is_empty() {
+            let known = self
+                .stream_page
+                .accounts
+                .iter()
+                .any(|(_, state)| matches!(state, AccountPresence::Known(_)));
+            let checking = self
+                .stream_page
+                .accounts
+                .iter()
+                .any(|(_, state)| matches!(state, AccountPresence::Checking));
+            let names = self.account_names();
+            let note = if known {
+                format!(
+                    "{in_account} {} already in your account. Not a readiness check.",
+                    plural(in_account, "release", "releases")
+                )
+            } else if checking {
+                format!("Checking {names}\u{2026}")
+            } else {
+                "Couldn\u{2019}t check your debrid account".to_owned()
+            };
+            let weak = weak.clone();
+            switches.push(filter_switch(
+                Switch::new(
+                    "streams-account-only",
+                    format!("Only releases in {names}"),
+                    prefs.account_only,
+                )
+                .disabled(!known && !prefs.account_only)
+                .on_change(move |on, _, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.stream_page.limit = CARDS_PAGE;
+                        this.save_stream_settings(|s| s.streams.account_only = on, cx)
+                    });
+                }),
+                note,
+                &p,
+            ));
+        }
+        if episode {
+            let weak = weak.clone();
+            switches.push(filter_switch(
+                Switch::new("streams-hide-packs", "Hide season packs", prefs.hide_packs).on_change(
+                    move |on, _, cx| {
+                        let _ = weak.update(cx, |this, cx| {
+                            this.save_stream_settings(|s| s.streams.hide_packs = on, cx)
+                        });
+                    },
+                ),
+                "When a release of this episode alone exists".to_owned(),
+                &p,
+            ));
+        }
+        if !switches.is_empty() {
+            panel = panel.section(FilterSection::new("Show").children(switches));
+        }
+
+        panel = panel.section(
+            FilterSection::new("Name").hint("this visit").children(
+                self.stream_page
+                    .search
+                    .clone()
+                    .map(|search| div().w_full().child(search)),
+            ),
         );
+
+        let mut size = FilterSection::new("Size");
+        for cap in SizeCap::ALL {
+            let weak = weak.clone();
+            size = size.child(
+                ChoiceChip::new(
+                    SharedString::from(format!("streams-size-{cap:?}")),
+                    cap.label(),
+                )
+                .selected(prefs.size_cap == cap)
+                .on_click(move |_, _, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.stream_page.limit = CARDS_PAGE;
+                        this.save_stream_settings(|s| s.streams.size_cap = cap, cx)
+                    });
+                }),
+            );
+        }
+        panel = panel.section(size);
 
         fn facet_section<T: Facet>(
             title: &'static str,
@@ -1131,59 +1344,112 @@ impl Detail {
             }
             section
         }
-        let range = facet_section(
-            "Dynamic range",
-            prefs.range,
-            |f| count_of(&|r| f.matches(r)),
-            &weak,
-            |s, f| s.range = s.range.toggled(f),
-        );
-        let codec = facet_section(
+        fn summary(labels: Vec<&str>) -> String {
+            if labels.is_empty() {
+                "Any".to_owned()
+            } else {
+                labels.join(", ")
+            }
+        }
+        let fold = |key: &'static str, label: &'static str, picked: String, active: bool| {
+            let weak = weak.clone();
+            FilterFold::new(
+                SharedString::from(format!("streams-fold-{key}")),
+                label,
+                picked,
+            )
+            .active(active)
+            .open(self.stream_page.open_folds.contains(key))
+            .on_toggle(move |_, cx| {
+                let _ = weak.update(cx, |this, cx| {
+                    let open = &mut this.stream_page.open_folds;
+                    if !open.remove(key) {
+                        open.insert(key);
+                    }
+                    cx.notify();
+                });
+            })
+        };
+
+        let picked: Vec<&str> = prefs
+            .codec
+            .iter()
+            .map(|f| f.label())
+            .chain(prefs.range.iter().map(|f| f.label()))
+            .collect();
+        let picture = fold(
+            FOLD_PICTURE,
+            "Picture",
+            summary(picked.clone()),
+            !picked.is_empty(),
+        )
+        .child(facet_section(
             "Video codec",
             prefs.codec,
             |f| count_of(&|r| f.matches(r)),
             &weak,
             |s, f| s.codec = s.codec.toggled(f),
-        );
-        let audio = facet_section(
+        ))
+        .child(facet_section(
+            "Dynamic range",
+            prefs.range,
+            |f| count_of(&|r| f.matches(r)),
+            &weak,
+            |s, f| s.range = s.range.toggled(f),
+        ));
+        let picked: Vec<&str> = prefs.audio.iter().map(|f| f.label()).collect();
+        let sound = fold(
+            FOLD_SOUND,
+            "Sound",
+            summary(picked.clone()),
+            !picked.is_empty(),
+        )
+        .child(facet_section(
             "Audio",
             prefs.audio,
             |f| count_of(&|r| f.matches(r)),
             &weak,
             |s, f| s.audio = s.audio.toggled(f),
+        ));
+
+        let selected = self.stream_page.languages.clone();
+        let language_summary = if selected.is_empty() {
+            match languages.len() {
+                0 => "None named".to_owned(),
+                n => format!("Any \u{b7} {n} named"),
+            }
+        } else {
+            selected.join(", ")
+        };
+        let shown = if self.stream_page.all_languages {
+            usize::MAX
+        } else {
+            LANGUAGES_SHOWN
+        };
+        let (ranked, hidden) = language_order(
+            &languages,
+            |code| {
+                all.iter()
+                    .filter(|f| f.languages.iter().any(|l| l == code))
+                    .count()
+            },
+            &selected,
+            shown,
         );
-        let mut size = FilterSection::new("Size");
-        for cap in SizeCap::ALL {
-            let weak = weak.clone();
-            size = size.child(
-                ChoiceChip::new(
-                    SharedString::from(format!("streams-size-{cap:?}")),
-                    cap.label(),
-                )
-                .selected(prefs.size_cap == cap)
-                .on_click(move |_, _, cx| {
-                    let _ = weak.update(cx, |this, cx| {
-                        this.stream_page.limit = CARDS_PAGE;
-                        this.save_stream_settings(|s| s.streams.size_cap = cap, cx)
-                    });
-                }),
-            );
-        }
-        let mut language = FilterSection::new("Language").hint("named in the release");
-        if languages.is_empty() {
-            language = language.child(
+        let mut language_chips = FilterSection::new("Named in the release");
+        if ranked.is_empty() {
+            language_chips = language_chips.child(
                 div()
                     .text(TextRole::BodySm)
-                    .text_color(theme::palette(cx).ink_3)
+                    .text_color(p.ink_3)
                     .child("No release names a language"),
             );
         }
-        for code in languages {
+        for (code, count) in ranked {
             let weak = weak.clone();
-            let on = self.stream_page.languages.contains(&code);
-            let count = all.iter().filter(|f| f.languages.contains(&code)).count();
+            let on = selected.contains(&code);
             let toggle = code.clone();
-            language = language.child(
+            language_chips = language_chips.child(
                 ChoiceChip::new(SharedString::from(format!("streams-language-{code}")), code)
                     .multi()
                     .count(count)
@@ -1202,105 +1468,61 @@ impl Detail {
                     }),
             );
         }
-        let mut panel = FilterPanel::new("Filters")
-            .section(source)
-            .section(name)
-            .section(size)
-            .section(range)
-            .section(codec)
-            .section(audio)
-            .section(language);
-        if episode {
+        if hidden > 0 || self.stream_page.all_languages && languages.len() > LANGUAGES_SHOWN {
             let weak = weak.clone();
-            panel = panel.section(
-                FilterSection::new("Season packs").child(
-                    Switch::new(
-                        "streams-hide-packs",
-                        "Hide packs when an episode release exists",
-                        prefs.hide_packs,
-                    )
-                    .on_change(move |on, _, cx| {
-                        let _ = weak.update(cx, |this, cx| {
-                            this.save_stream_settings(|s| s.streams.hide_packs = on, cx)
-                        });
-                    }),
-                ),
+            let all_open = self.stream_page.all_languages;
+            language_chips = language_chips.child(
+                Button::new(
+                    "streams-languages-all",
+                    if all_open {
+                        "Show fewer".to_owned()
+                    } else {
+                        format!("Show all {}", languages.len())
+                    },
+                )
+                .variant(ButtonVariant::Ghost)
+                .on_click(move |_, _, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.stream_page.all_languages = !all_open;
+                        cx.notify();
+                    });
+                }),
             );
         }
+        let language = fold(
+            FOLD_LANGUAGE,
+            "Language",
+            language_summary,
+            !selected.is_empty(),
+        )
+        .child(language_chips);
+        panel = panel.fold(picture).fold(sound).fold(language);
+
         let any = prefs.advanced_count() > 0
+            || prefs.account_only
             || !self.stream_page.languages.is_empty()
-            || !self.stream_page.query.is_empty();
+            || !self.stream_page.query.is_empty()
+            || (quality_here && self.filter != Quality::All);
         if any {
             panel = panel.on_reset(move |window, cx| {
-                let _ = weak.update(cx, |this, cx| this.clear_stream_filters(window, cx));
+                let _ = weak.update(cx, |this, cx| {
+                    this.clear_toolbar_filters(quality_here, window, cx)
+                });
             });
         }
         panel
-            .footer(
-                "Quality, account, sort, service and these filters are remembered. Name and language are for this visit.",
-            )
+            .footer("Name and language are for this visit; everything else is remembered.")
             .into_any_element()
     }
 
-    /// "19 of 59 streams", the active filters as removable chips, and notes.
-    fn stream_summary_line(
-        &mut self,
-        list: &StreamList,
-        total: usize,
-        provider: &'static str,
+    /// Warnings about the list (an incomplete account check, a remembered
+    /// quality with no streams), above the cards; nothing when all is well.
+    fn stream_notes(
+        &self,
         prefs: &crate::settings::StreamPreferences,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+        cx: &App,
+    ) -> Option<AnyElement> {
         let p = *theme::palette(cx);
-        let visible = list.visible.len();
-        let count = if visible == total {
-            format!(
-                "{total} {} \u{b7} {provider}",
-                plural(total, "stream", "streams")
-            )
-        } else {
-            format!(
-                "{visible} of {total} {}",
-                plural(total, "stream", "streams")
-            )
-        };
-        let mut line = Cluster::new(s::S8)
-            .row_gap(s::S6)
-            .align(Align::Center)
-            .w_full()
-            .pb(s::S4)
-            .child(
-                div()
-                    .text(TextRole::Body)
-                    .weight(Weight::Semibold)
-                    .tabular()
-                    .text_color(p.ink_1)
-                    .child(count),
-            );
-        let facets = self.active_facets(cx);
-        for (n, facet) in facets.iter().enumerate() {
-            let label = facet.label();
-            let weak = cx.entity().downgrade();
-            let facet = facet.clone();
-            line = line.child(
-                Button::new(("streams-active-filter", n), label.clone())
-                    .variant(ButtonVariant::Quiet)
-                    .icon(IconName::Close)
-                    .name(format!("Remove filter {label}"))
-                    .on_click(move |_, window, cx| {
-                        let _ = weak.update(cx, |this, cx| this.remove_facet(&facet, window, cx));
-                    }),
-            );
-        }
-        if !facets.is_empty() {
-            line = line.child(
-                Button::new("streams-clear-filters", "Clear")
-                    .variant(ButtonVariant::Ghost)
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.clear_stream_filters(window, cx)),
-                    ),
-            );
-        }
         let mut notes = Vec::new();
         if prefs.account_only
             && self
@@ -1317,6 +1539,14 @@ impl Detail {
                 prefs.quality.label()
             ));
         }
+        if notes.is_empty() {
+            return None;
+        }
+        let mut line = Cluster::new(s::S12)
+            .row_gap(s::S6)
+            .align(Align::Center)
+            .w_full()
+            .pb(s::S8);
         for note in notes {
             line = line.child(
                 div()
@@ -1329,7 +1559,7 @@ impl Detail {
                     .child(note),
             );
         }
-        line.into_any_element()
+        Some(line.into_any_element())
     }
 
     /// Every stream hidden by filters: say what was found and offer the way out.
@@ -1667,6 +1897,46 @@ impl Detail {
     }
 }
 
+/// Filter folds that can be open.
+const FOLD_PICTURE: &str = "picture";
+const FOLD_SOUND: &str = "sound";
+const FOLD_LANGUAGE: &str = "language";
+/// Language chips shown before "Show all".
+const LANGUAGES_SHOWN: usize = 6;
+
+/// Rows of one quality, counting every other filter.
+fn quality_count(list: &StreamList, q: Quality) -> usize {
+    match q.tier() {
+        None => list.unfiltered_tier,
+        Some(t) => list.tier_counts.get(&t).copied().unwrap_or(0),
+    }
+}
+
+/// Languages by how many releases name them (most first, then by name),
+/// trimmed to the first `shown` plus any selected beyond them; also returns
+/// how many were trimmed.
+pub(super) fn language_order(
+    languages: &[String],
+    count: impl Fn(&str) -> usize,
+    selected: &[String],
+    shown: usize,
+) -> (Vec<(String, usize)>, usize) {
+    let mut ranked: Vec<(String, usize)> = languages
+        .iter()
+        .map(|code| (code.clone(), count(code)))
+        .collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let all = ranked.len();
+    let kept: Vec<(String, usize)> = ranked
+        .into_iter()
+        .enumerate()
+        .filter(|(i, (code, _))| *i < shown || selected.contains(code))
+        .map(|(_, row)| row)
+        .collect();
+    let hidden = all - kept.len();
+    (kept, hidden)
+}
+
 pub(super) fn other_indexer(kind: IndexerKind) -> IndexerKind {
     match kind {
         IndexerKind::Torrentio => IndexerKind::Peerflix,
@@ -1676,6 +1946,42 @@ pub(super) fn other_indexer(kind: IndexerKind) -> IndexerKind {
 
 pub(super) fn plural(n: usize, one: &'static str, many: &'static str) -> &'static str {
     if n == 1 { one } else { many }
+}
+
+#[cfg(test)]
+mod filter_tests {
+    use super::language_order;
+    fn codes(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+    fn count(code: &str) -> usize {
+        match code {
+            "en" => 41,
+            "ru" => 12,
+            "fr" | "de" => 5,
+            _ => 1,
+        }
+    }
+
+    #[test]
+    fn languages_rank_by_count_then_name_and_trim() {
+        let all = codes(&["sv", "fr", "en", "de", "ru", "it"]);
+        let (shown, hidden) = language_order(&all, count, &[], 3);
+        let names: Vec<_> = shown.iter().map(|(c, n)| (c.as_str(), *n)).collect();
+        assert_eq!(names, [("en", 41), ("ru", 12), ("de", 5)]);
+        assert_eq!(hidden, 3);
+    }
+
+    #[test]
+    fn a_selected_language_is_never_hidden() {
+        let all = codes(&["sv", "fr", "en", "de", "ru", "it"]);
+        let (shown, hidden) = language_order(&all, count, &codes(&["sv"]), 2);
+        let names: Vec<_> = shown.iter().map(|(c, _)| c.as_str()).collect();
+        assert_eq!(names, ["en", "ru", "sv"]);
+        assert_eq!(hidden, 3);
+        let (shown, hidden) = language_order(&all, count, &[], usize::MAX);
+        assert_eq!((shown.len(), hidden), (6, 0));
+    }
 }
 
 #[cfg(test)]
@@ -1689,15 +1995,10 @@ mod account_presence_tests {
         let lower = InfoHash::new("abcdef0123456789abcdef0123456789abcdef01")?;
         let present = AccountPresence::Known(HashSet::from([lower]));
         assert!(present.contains(&upper));
-        assert_eq!(present.label(&upper), "In your account");
         let absent = AccountPresence::Known(HashSet::new());
         assert!(!absent.contains(&upper));
-        assert_eq!(absent.label(&upper), "Not in your account");
-        assert_eq!(
-            AccountPresence::Unknown.label(&upper),
-            "Couldn\u{2019}t check"
-        );
-        assert_eq!(AccountPresence::Checking.label(&upper), "Checking");
+        assert!(!AccountPresence::Unknown.contains(&upper));
+        assert!(!AccountPresence::Checking.contains(&upper));
         Ok(())
     }
     #[test]

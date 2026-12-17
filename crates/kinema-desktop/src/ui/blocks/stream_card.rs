@@ -1,11 +1,11 @@
 //! Stream card: one release as a raised card. Left to right: the quality
-//! plate, the parsed title (source · codec) with fact chips and the raw name in
-//! mono, account presence, size with bitrate, seeder health, and a play disc
+//! plate, the parsed title (source · codec) with fact chips and the raw release
+//! name, account presence, size with bitrate, seeder health, and a play disc
 //! that appears on hover and selection.
 //!
 //! Lamp: cards are `surface_1` with a rim on the canvas, one tone up on hover;
-//! the selected card is `surface_3` with `rim_strong`, a lift and the glowing
-//! lamp marker, so selection never relies on color alone. Health pairs the
+//! the selected card is `surface_3` with `rim_strong` and a lift, and its
+//! quality plate is lit (the lamp), so selection never relies on color alone. Health pairs the
 //! meter with a word, and warnings (cam copies) with a glyph.
 //!
 //! Compact (narrow lists) stacks size, bitrate and health under the title and
@@ -16,7 +16,6 @@
 //! menu; the play disc calls [`StreamCard::on_play`].
 use std::rc::Rc;
 
-use crate::ui::theme::layout::controls::{LIST_MARKER, LIST_MARKER_INSET};
 use crate::ui::theme::layout::streams::{
     ACCOUNT_WIDTH, HEALTH_BAR_GAP, HEALTH_BAR_HEIGHTS, HEALTH_BAR_WIDTH, HEALTH_WIDTH, PLAY_DISC,
     SIZE_WIDTH,
@@ -407,7 +406,7 @@ impl StreamCard {
         } else if let Some(raw) = self.raw {
             main = main.child(
                 div()
-                    .text(TextRole::Mono)
+                    .text(TextRole::BodySm)
                     .text_color(p.ink_3)
                     .clamp_lines(1)
                     .child(raw),
@@ -440,24 +439,12 @@ impl StreamCard {
             .when(self.dimmed && !selected, |el| {
                 el.opacity(crate::ui::theme::opacity::INK_SOFT)
             })
-            .when(selected, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(LIST_MARKER_INSET)
-                        .bottom(LIST_MARKER_INSET)
-                        .w(LIST_MARKER)
-                        .rounded(radius::PILL)
-                        .bg(p.accent)
-                        .shadow(lighting::marker(&p)),
-                )
-            })
             .child(
                 QualityTile::new(self.resolution)
                     .dynamic_range(self.range)
                     .emphasized(self.emphasized)
                     .raised(raised)
+                    .lit(selected)
                     .compact(self.compact),
             )
             .child(main);

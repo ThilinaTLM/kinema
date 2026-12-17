@@ -3,8 +3,9 @@
 //! (`DV`, `HDR10+`, `HDR`) sits under it in wide capitals.
 //!
 //! Width is constant so titles align down a list. 4K is the brightest plate
-//! (`ink_1` on `surface_4`); nothing uses the lamp, which stays for selection
-//! and the primary action. An unknown resolution is an em dash, never a guess.
+//! (`ink_1` on `surface_4`). A *lit* plate (the selected stream card) is the
+//! lamp: `accent` with `accent_ink` and its glow, so the selection reads from
+//! the plate itself. An unknown resolution is an em dash, never a guess.
 use crate::ui::theme::layout::streams::{
     PLATE_HEIGHT, PLATE_HEIGHT_COMPACT, PLATE_WIDTH, PLATE_WIDTH_COMPACT,
 };
@@ -21,6 +22,7 @@ pub struct QualityTile {
     emphasized: bool,
     compact: bool,
     raised: bool,
+    lit: bool,
 }
 
 impl QualityTile {
@@ -32,6 +34,7 @@ impl QualityTile {
             emphasized: false,
             compact: false,
             raised: false,
+            lit: false,
         }
     }
     /// HDR / DV line under the resolution.
@@ -54,17 +57,32 @@ impl QualityTile {
         self.raised = raised;
         self
     }
+    /// The lamp plate of the selected stream card.
+    pub fn lit(mut self, lit: bool) -> Self {
+        self.lit = lit;
+        self
+    }
 }
 
 impl RenderOnce for QualityTile {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
-        let fill = if self.raised || self.emphasized {
-            p.surface_4
+        let (fill, ink, range_ink) = if self.lit {
+            (p.accent, p.accent_ink, p.accent_ink)
+        } else if self.raised || self.emphasized {
+            (
+                p.surface_4,
+                if self.emphasized { p.ink_1 } else { p.ink_2 },
+                p.ink_2,
+            )
         } else {
-            p.surface_3
+            (p.surface_3, p.ink_2, p.ink_2)
         };
-        let ink = if self.emphasized { p.ink_1 } else { p.ink_2 };
+        let light = if self.lit {
+            lighting::marker(&p)
+        } else {
+            lighting::rim(&p)
+        };
         let (w, h) = if self.compact {
             (PLATE_WIDTH_COMPACT, PLATE_HEIGHT_COMPACT)
         } else {
@@ -80,7 +98,7 @@ impl RenderOnce for QualityTile {
             .justify_center()
             .rounded(radius::CONTROL)
             .bg(fill)
-            .shadow(lighting::rim(&p))
+            .shadow(light)
             .child(
                 div()
                     .text(TextRole::Title)
@@ -92,7 +110,7 @@ impl RenderOnce for QualityTile {
             .children(self.dynamic_range.map(|range| {
                 div()
                     .text(TextRole::Overline)
-                    .text_color(p.ink_2)
+                    .text_color(range_ink)
                     .child(caps(range))
             }))
     }

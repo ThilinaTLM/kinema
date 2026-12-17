@@ -222,11 +222,25 @@ impl MainWindow {
                 }),
             )
             .child(
-                Button::icon_button("overflow", IconName::MoreHorizontal, "More").on_click(
-                    cx.listener(|this, event: &ClickEvent, window, cx| {
-                        this.overflow(!event.is_keyboard(), window, cx)
+                // The app menu hangs off its button, end-aligned, like the
+                // Transfers and notification panels beside it.
+                div()
+                    .relative()
+                    .child(
+                        Button::icon_button("overflow", IconName::MoreHorizontal, "More").on_click(
+                            cx.listener(|this, event: &ClickEvent, window, cx| {
+                                this.overflow(!event.is_keyboard(), window, cx)
+                            }),
+                        ),
+                    )
+                    .when_some(self.menu.clone(), |el, menu| {
+                        el.child(
+                            Anchored::parent("overflow-menu")
+                                .placement(Placement::BOTTOM_END)
+                                .presentation(menu.read(cx).presentation())
+                                .child(menu),
+                        )
                     }),
-                ),
             )
     }
 }

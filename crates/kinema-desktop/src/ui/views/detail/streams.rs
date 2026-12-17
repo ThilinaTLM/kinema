@@ -10,11 +10,11 @@
 use super::streams_page::{AccountPresence, StreamList, plural, service_name};
 use super::*;
 use crate::controllers::play_session::{button_slot, player_label};
-use crate::ui::blocks::stream_card::{CardAccount, CardChip, HealthMeter, StreamCard, health_ink};
+use crate::ui::blocks::stream_card::{CardAccount, CardChip, StreamCard, health_ink};
 use crate::ui::theme::layout::detail::{
     STREAMS_BANNER_WIDTH, STREAMS_DOCK_CLEARANCE, STREAMS_DOCK_SESSION_WIDTH,
 };
-use crate::ui::theme::layout::streams::{CARD_GAP, CARDS_PAGE, FACT_KEY_WIDTH, PLATE_HEIGHT};
+use crate::ui::theme::layout::streams::{CARD_GAP, CARDS_PAGE, PLATE_HEIGHT};
 use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 use crate::{ui::blocks::quality_tile::QualityTile, ui::primitives::segmented::Segmented};
 use kinema_core::release::{ReleaseFacts, Tier};
@@ -621,37 +621,56 @@ impl Detail {
         let Some(i) = self.selected else {
             return footer;
         };
-        footer = footer.children(self.other_session_banner(cx)).child(
-            div()
-                .w_full()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(s::S12)
-                .child(
-                    div()
-                        .text(TextRole::Caption)
-                        .weight(Weight::Semibold)
-                        .text_color(p.ink_3)
-                        .child("Play with"),
-                )
-                .child(self.service_choice(cx)),
-        );
-        footer = footer.child(self.ready_actions(i, cx));
-        if let Some(player) = player_label(self.coordinator.read(cx).settings.as_ref()) {
+        footer = footer.children(self.other_session_banner(cx));
+        let service = self
+            .stream_page
+            .play_service
+            .unwrap_or_else(|| self.saved_service(cx));
+        let choose = self.stream_page.accounts.len() > 1;
+        if choose {
             footer = footer.child(
                 div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(s::S12)
+                    .child(
+                        div()
+                            .text(TextRole::Caption)
+                            .weight(Weight::Semibold)
+                            .text_color(p.ink_3)
+                            .child("Play with"),
+                    )
+                    .child(self.service_choice(cx)),
+            );
+        }
+        footer = footer.child(self.ready_actions(i, cx));
+        // One quiet line: the service (unless chosen above) and the player.
+        let player = player_label(self.coordinator.read(cx).settings.as_ref());
+        let via: Vec<String> = (!choose)
+            .then(|| format!("with {}", service_name(service)))
+            .into_iter()
+            .chain(player.map(|player| format!("in {player}")))
+            .collect();
+        if !via.is_empty() {
+            footer = footer.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .justify_center()
                     .text(TextRole::Caption)
                     .weight(Weight::Semibold)
                     .text_color(p.ink_3)
-                    .child(format!("Opens in {player}")),
+                    .child(via.join(" \u{b7} ")),
             );
         }
         footer
     }
 
-    /// Wide-window inspector: identity, the suggestion's reasons, the facts
-    /// list, account presence, the release name, then the play footer.
+    /// Wide-window inspector, read top to bottom: what the release is, why it
+    /// is suggested, three fact tiles (size, seeders, the account), the
+    /// release name, then the play footer. Nothing repeats the title.
     pub(super) fn stream_inspector(
         &self,
         i: usize,
@@ -676,6 +695,7 @@ impl Detail {
             .iter()
             .map(|s| (*s).to_owned())
             .chain(facts.audio_label())
+            .chain((!facts.languages.is_empty()).then(|| facts.languages.join(", ")))
             .collect();
         let identity = div()
             .flex()
@@ -749,222 +769,92 @@ impl Detail {
             );
         }
 
-        // Facts list: key and value; unknown values say so.
-        let unknown = |text: &str| {
-            div()
-                .text_color(p.ink_3)
-                .child(text.to_owned())
-                .into_any_element()
-        };
+        // Three facts as tiles: size, seeders, and the account.
         let runtime = self.stream_runtime(cx);
-        let mut rows: Vec<(&'static str, AnyElement)> = Vec::new();
-        rows.push((
-            "Size",
-            match size_label(candidate.size) {
-                Some(size) => div()
-                    .flex()
-                    .gap(s::S6)
-                    .child(size)
-                    .children(
-                        size_note(facts, candidate.size, runtime)
-                            .map(|note| div().text_color(p.ink_3).child(note)),
-                    )
-                    .into_any_element(),
-                None => unknown("Not stated"),
-            },
-        ));
         let health = Health::of(candidate.seeders);
-        rows.push((
-            "Health",
-            div()
-                .flex()
-                .items_center()
-                .gap(s::S6)
-                .child(HealthMeter::new(candidate.seeders))
-                .child(match candidate.seeders {
-                    Some(n) => format!(
-                        "{} {}",
-                        crate::ui::blocks::stream_card::group_thousands(n),
-                        plural(n as usize, "seeder", "seeders")
-                    ),
-                    None => "Unknown".to_owned(),
-                })
-                .child(
-                    div()
-                        .text_color(health_ink(health, cx))
-                        .child(format!("\u{b7} {}", health.label())),
-                )
-                .into_any_element(),
+        let mut tiles = div().w_full().flex().gap(s::S8).child(fact_tile(
+            "Size",
+            size_label(candidate.size).unwrap_or_else(|| "Unknown".to_owned()),
+            p.ink_1,
+            size_note(facts, candidate.size, runtime).map(|n| (n, p.ink_3)),
+            &p,
         ));
-        let video: Vec<String> = facts
-            .traits
-            .resolution
-            .map(|r| r.label().to_owned())
-            .into_iter()
-            .chain(facts.codec_label().map(str::to_owned))
-            .chain((!facts.range_names().is_empty()).then(|| facts.range_names().join(", ")))
-            .collect();
-        rows.push((
-            "Video",
-            if video.is_empty() {
-                unknown("Not stated")
-            } else {
-                div().child(video.join(" \u{b7} ")).into_any_element()
-            },
+        tiles = tiles.child(fact_tile(
+            "Seeders",
+            candidate.seeders.map_or_else(
+                || "Unknown".to_owned(),
+                crate::ui::blocks::stream_card::group_thousands,
+            ),
+            p.ink_1,
+            Some((health.label().to_owned(), health_ink(health, cx))),
+            &p,
         ));
-        rows.push((
-            "Audio",
-            match facts.audio_name() {
-                Some(audio) => div().child(audio).into_any_element(),
-                None => unknown("Not stated"),
-            },
-        ));
-        if !facts.languages.is_empty() {
-            rows.push((
-                "Languages",
-                div()
-                    .child(format!(
-                        "{} (named in the release)",
-                        facts.languages.join(", ")
-                    ))
-                    .into_any_element(),
-            ));
-        }
-        if let Some(source) = facts.source_label() {
-            rows.push(("Source", div().child(source).into_any_element()));
-        }
-        if let Some(group) = facts.group_label() {
-            rows.push(("Group", div().child(group).into_any_element()));
-        }
-        rows.push((
-            "Found on",
-            div()
-                .flex()
-                .gap(s::S6)
-                .child(provider)
-                .children(
-                    facts
-                        .tracker
-                        .clone()
-                        .map(|t| div().text_color(p.ink_3).child(format!("\u{b7} {t}"))),
-                )
-                .into_any_element(),
-        ));
-        let mut facts_list = div().w_full().flex().flex_col().gap(s::S8);
-        for (key, value) in rows {
-            facts_list = facts_list.child(
-                div()
-                    .w_full()
-                    .flex()
-                    .items_start()
-                    .gap(s::S8)
-                    .text(TextRole::BodySm)
-                    .child(
-                        div()
-                            .w(FACT_KEY_WIDTH)
-                            .flex_none()
-                            .text_color(p.ink_3)
-                            .child(key),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_color(p.ink_1)
-                            .tabular()
-                            .child(value),
-                    ),
-            );
-        }
-        details = details.child(facts_list);
-
-        // Account presence only; never readiness or availability.
         if !self.stream_page.accounts.is_empty() {
-            let mut accounts = div()
-                .flex()
-                .flex_col()
-                .gap(s::S4)
-                .child(section("Debrid accounts"));
-            for (kind, state) in &self.stream_page.accounts {
-                let hash = &candidate.torrent.hash;
-                let mark = match state {
-                    AccountPresence::Known(_) if state.contains(hash) => {
-                        Badge::new(state.label(hash))
-                            .tone(BadgeTone::Success)
-                            .icon(IconName::Zap)
-                            .into_any_element()
+            let hash = &candidate.torrent.hash;
+            let label = match self.stream_page.accounts.as_slice() {
+                [(kind, _)] => service_name(*kind),
+                _ => "Debrid",
+            };
+            let holder = self
+                .stream_page
+                .accounts
+                .iter()
+                .find(|(_, state)| state.contains(hash));
+            let (value, ink) =
+                match super::streams_page::presence_of(&self.stream_page.accounts, hash) {
+                    kinema_core::stream_choice::Presence::In => ("In account", p.ok),
+                    kinema_core::stream_choice::Presence::NotIn => ("Not in account", p.ink_2),
+                    kinema_core::stream_choice::Presence::Unknown => {
+                        if self
+                            .stream_page
+                            .accounts
+                            .iter()
+                            .any(|(_, state)| matches!(state, AccountPresence::Checking))
+                        {
+                            ("Checking\u{2026}", p.ink_3)
+                        } else {
+                            ("Couldn\u{2019}t check", p.ink_3)
+                        }
                     }
-                    AccountPresence::Checking => div()
-                        .flex()
-                        .items_center()
-                        .gap(s::S6)
-                        .text(TextRole::BodySm)
-                        .text_color(p.ink_3)
-                        .child(
-                            crate::ui::primitives::Spinner::new(("account-check", *kind as usize))
-                                .size(s::S12)
-                                .decorative(true),
-                        )
-                        .child("Checking")
-                        .into_any_element(),
-                    _ => div()
-                        .text(TextRole::BodySm)
-                        .text_color(p.ink_3)
-                        .child(state.label(hash))
-                        .into_any_element(),
                 };
-                accounts = accounts.child(
-                    div()
-                        .h(m.control(theme::ControlSize::Sm))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(s::S8)
-                        .text(TextRole::Body)
-                        .text_color(p.ink_1)
-                        .child(service_name(*kind))
-                        .child(mark),
-                );
-            }
-            details = details.child(
-                accounts.child(
-                    div()
-                        .text(TextRole::Caption)
-                        .text_color(p.ink_3)
-                        .child("Presence only, not a readiness check."),
-                ),
-            );
+            let note = match (holder, self.stream_page.accounts.len()) {
+                (Some((kind, _)), n) if n > 1 => Some((service_name(*kind).to_owned(), p.ink_3)),
+                _ => None,
+            };
+            tiles = tiles.child(fact_tile(label, value.to_owned(), ink, note, &p));
         }
+        details = details.child(tiles);
 
-        // The release name (copyable), then the file name on demand.
+        // The release name (copyable), where it was found, the file on demand.
         let release = facts.name.clone();
+        let found: Vec<String> = std::iter::once(format!("Found on {provider}"))
+            .chain(facts.tracker.clone())
+            .chain(facts.group_label().map(|g| format!("Group {g}")))
+            .collect();
         let mut release_block = div()
             .flex()
             .flex_col()
             .gap(s::S6)
-            .child(section("Release"))
             .child(
                 div()
                     .w_full()
                     .flex()
-                    .items_start()
-                    .gap(s::S6)
-                    .pl(s::S12 - s::S2)
-                    .pr(s::S4)
-                    .py(s::S6)
-                    .rounded(radius::CONTROL)
-                    .bg(p.well)
-                    .shadow(theme::lighting::field(&p))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .pt(s::S2)
-                            .text(TextRole::Mono)
-                            .text_color(p.ink_2)
-                            .child(release.clone()),
-                    )
-                    .child(CopyButton::new("streams-copy-release", release)),
+                    .items_center()
+                    .justify_between()
+                    .child(section("Release"))
+                    .child(CopyButton::new("streams-copy-release", release.clone())),
+            )
+            .child(
+                div()
+                    .text(TextRole::Body)
+                    .text_color(p.ink_2)
+                    .child(release),
+            )
+            .child(
+                div()
+                    .text(TextRole::Caption)
+                    .text_color(p.ink_3)
+                    .child(found.join(" \u{b7} ")),
             );
         if let Some(file) = &candidate.torrent.filename {
             let open = self.stream_page.file_detail_open;
@@ -997,7 +887,7 @@ impl Detail {
                         .py(s::S8)
                         .rounded(radius::CONTROL)
                         .bg(p.surface_2)
-                        .text(TextRole::Mono)
+                        .text(TextRole::BodySm)
                         .text_color(p.ink_2)
                         .child(file.clone()),
                 );
@@ -1221,6 +1111,49 @@ pub(super) fn dock_clearance(narrow: bool) -> Pixels {
     } else {
         s::S24
     }
+}
+
+/// One fact tile of the inspector: a caption, the value, and a quiet line.
+fn fact_tile(
+    label: &'static str,
+    value: String,
+    ink: Hsla,
+    note: Option<(String, Hsla)>,
+    p: &theme::Palette,
+) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .px(s::S12)
+        .py(s::S8)
+        .rounded(radius::CONTROL)
+        .bg(p.surface_2)
+        .shadow(theme::lighting::rim(p))
+        .flex()
+        .flex_col()
+        .gap(s::S2)
+        .child(
+            div()
+                .text(TextRole::Caption)
+                .text_color(p.ink_3)
+                .child(label),
+        )
+        .child(
+            div()
+                .text(TextRole::Body)
+                .weight(Weight::Semibold)
+                .tabular()
+                .text_color(ink)
+                .clamp_lines(1)
+                .child(value),
+        )
+        .children(note.map(|(note, ink)| {
+            div()
+                .text(TextRole::Caption)
+                .text_color(ink)
+                .clamp_lines(1)
+                .child(note)
+        }))
 }
 
 #[cfg(test)]

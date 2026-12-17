@@ -110,6 +110,7 @@ pub(crate) fn panel(host: Entity<ToastHost>, cx: &mut App) -> AnyElement {
     let clear = host.downgrade();
     div()
         .w(size::POPOVER_WIDTH)
+        .max_w_full()
         .flex_none()
         .p(s::S4)
         .flex()

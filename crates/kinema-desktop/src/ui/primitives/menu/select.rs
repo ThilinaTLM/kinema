@@ -179,7 +179,6 @@ impl<T: Clone + PartialEq + 'static> Render for Select<T> {
             .when_some(self.menu.clone(), |el, menu| {
                 el.child(
                     Anchored::parent("select-menu")
-                        .offset(Pixels::ZERO)
                         .presentation(menu.read(cx).presentation())
                         .child(menu),
                 )

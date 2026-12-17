@@ -34,6 +34,9 @@ pub mod thresholds {
     /// Content-frame width from which the Streams inspector sits beside the
     /// list; narrower frames show the play dock instead (`detail/streams_page.rs`).
     pub const STREAMS_INSPECTOR_MIN_FRAME: Pixels = px(1040.);
+    /// Content-frame width from which the Streams quality tabs sit in the
+    /// filter row; narrower frames move quality into Filters.
+    pub const STREAMS_QUALITY_TABS_MIN_FRAME: Pixels = px(720.);
 }
 
 /// Width class of a window or container.
@@ -311,6 +314,9 @@ pub mod controls {
     pub const CAROUSEL_EDGE_SLOP: Pixels = px(1.0);
     /// Scrollbar hit area while hovered (rest is `space::S6`).
     pub const SCROLLBAR_HOVER_WIDTH: Pixels = px(10.);
+    /// End gutter of a scroll column beside other content: the hovered
+    /// scrollbar plus air, so the thumb never touches the content.
+    pub const SCROLLBAR_LANE: Pixels = px(16.);
     /// Mouse-wheel travel per reported line: 100 px for a usual three-line
     /// notch, independent of the scroller's text line height.
     pub const WHEEL_LINE: Pixels = px(100. / 3.);
@@ -414,8 +420,13 @@ pub mod overlay {
     /// Smallest distance between an anchored overlay and the window edge; an
     /// overlay's largest size is the window minus this on each side.
     pub const MARGIN: Pixels = space::S8;
-    /// Default distance between a trigger and its popover.
+    /// Distance between a trigger and the overlay it opens (popover, menu,
+    /// select, header panels): the same for every trigger.
     pub const GAP: Pixels = space::S6;
+    /// An overlay longer than the room on its preferred side moves to the
+    /// opposite side only when that side has at least this many times the
+    /// room; otherwise it stays, capped to the room, and scrolls.
+    pub const FLIP_ROOM_RATIO: f32 = 1.5;
     /// Space a bottom sheet always leaves above it, so the scrim stays
     /// visible and tappable on short windows.
     pub const SHEET_TOP_CLEARANCE: Pixels = space::S48;

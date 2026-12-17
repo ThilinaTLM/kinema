@@ -438,18 +438,6 @@ impl Render for MainWindow {
                     .right(right)
                     .child(self.toasts.clone())
             })
-            .when_some(self.menu.clone(), |el, menu| {
-                el.child(
-                    Anchored::point("overflow-menu", {
-                        let frame = window_frame::content_bounds(window, cx);
-                        point(frame.right() - inset, frame.top() + m.toolbar_height())
-                    })
-                    .placement(Placement::BOTTOM_END)
-                    .offset(s::S8)
-                    .presentation(menu.read(cx).presentation())
-                    .child(menu),
-                )
-            })
             .when_some(self.welcome.clone(), |el, welcome| el.child(welcome))
             .when(confirmation, |el| {
                 el.child(super::quit::confirmation_for_close(

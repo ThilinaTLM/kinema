@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kinema · Streams polish (mockup)</title>
+<style>
+@font-face { font-family: "Mona Sans"; src: url("assets/fonts/MonaSans.woff2") format("woff2"); font-weight: 200 900; font-stretch: 75% 125%; }
+@font-face { font-family: "Archivo"; src: url("assets/fonts/Archivo.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; }
+@font-face { font-family: "JetBrains Mono"; src: url("assets/fonts/JetBrainsMono.woff2") format("woff2"); font-weight: 100 800; }
+:root {
+  --canvas:#07080A; --surface-1:#0E0F12; --surface-2:#14151A; --surface-3:#1B1C22; --surface-4:#24262D; --surface-5:#2E3038;
+  --well:rgba(0,0,0,.38);
+  --ink-1:#F3F3F5; --ink-2:#A9ACB4; --ink-3:#70737C; --ink-4:#4A4D55;
+  --accent:#FF7A45; --accent-text:#FF9B72; --accent-ink:#1C0D06; --accent-glow:rgba(255,122,69,.42); --accent-wash:rgba(255,122,69,.12);
+  --ok:#3ED08A; --warn:#F4A62A;
+  --rim: inset 0 1px 0 rgba(255,255,255,.055); --rim-strong: inset 0 1px 0 rgba(255,255,255,.10);
+  --lift-1: 0 1px 2px rgba(0,0,0,.40), 0 4px 12px rgba(0,0,0,.28);
+  --ui:"Mona Sans",system-ui,sans-serif; --display:"Archivo","Mona Sans",sans-serif; --mono:"JetBrains Mono",ui-monospace,monospace;
+  --name: var(--ui);
+}
+body.mono { --name: var(--mono); }
+* { box-sizing: border-box; }
+body { margin:0; background:#000; color:var(--ink-1); font:500 13px/18px var(--ui); }
+.note { max-width:1440px; margin:0 auto; padding:16px 24px; color:var(--ink-2); display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+.note b { color:var(--ink-1); }
+.note label { display:inline-flex; gap:6px; align-items:center; cursor:pointer; }
+.win { width:1440px; margin:0 auto 24px; background:var(--canvas); border-radius:10px; overflow:hidden; }
+.head { position:relative; padding:28px 24px 20px; display:flex; gap:20px; align-items:flex-end; background:
+  linear-gradient(90deg, rgba(7,8,10,.96), rgba(7,8,10,.7) 55%, rgba(7,8,10,.5)), linear-gradient(120deg,#3b3a22,#0b1622 60%,#2d2a12); }
+.poster { width:104px; aspect-ratio:2/3; border-radius:8px; background:linear-gradient(160deg,#5d5a3a,#141a10 80%); box-shadow:var(--lift-1); }
+.over { font:700 11px/14px var(--ui); letter-spacing:.08em; text-transform:uppercase; color:var(--accent-text); }
+.title { font:850 38px/40px var(--display); font-stretch:75%; margin:6px 0 10px; }
+.sub { display:flex; gap:8px; align-items:center; color:var(--ink-2); }
+.sub b { color:var(--ink-1); font-size:15px; }
+.tag { padding:2px 6px; border-radius:5px; background:var(--surface-3); font:700 10.5px/14px var(--ui); color:var(--ink-2); letter-spacing:.04em; }
+
+/* Toolbar: quality, the count, then Sort and Filters */
+.bar { display:flex; gap:12px; align-items:center; padding:0 24px 14px; }
+.sp { flex:1; }
+.seg { display:inline-flex; padding:3px; gap:2px; background:var(--well); border-radius:9px; box-shadow:inset 0 1px 2px rgba(0,0,0,.4); }
+.seg button { all:unset; height:28px; padding:0 10px; border-radius:6px; font:600 12.5px/28px var(--ui); color:var(--ink-2); }
+.seg button .n { color:var(--ink-4); font-weight:500; margin-left:5px; }
+.seg button.on { background:var(--surface-4); color:var(--ink-1); box-shadow:var(--rim-strong); }
+.seg button.on .n { color:var(--ink-3); }
+.count { color:var(--ink-3); font-variant-numeric:tabular-nums; }
+.count b { color:var(--ink-1); font-weight:600; }
+.chip { height:32px; display:inline-flex; align-items:center; gap:8px; padding:0 10px; border-radius:8px; background:var(--surface-3); box-shadow:var(--rim); color:var(--ink-2); font:600 12.5px/1 var(--ui); }
+.chip b { color:var(--ink-1); font-weight:600; }
+.fchip { height:26px; display:inline-flex; align-items:center; gap:6px; padding:0 6px 0 9px; border-radius:8px; background:var(--surface-2); font:600 12px/1 var(--ui); }
+.fchip i { color:var(--ink-3); font-style:normal; }
+
+.body { display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:24px; padding:0 24px 24px; align-items:start; }
+/* List with its own scrollbar lane */
+.list { position:relative; padding-right:16px; height:620px; overflow:hidden; }
+.track { position:absolute; right:3px; top:0; bottom:0; width:6px; }
+.thumb { position:absolute; right:0; top:0; width:6px; height:180px; border-radius:3px; background:var(--surface-5); }
+.sc { position:relative; display:grid; grid-template-columns:56px minmax(0,1fr) auto 92px 68px 28px; align-items:center; gap:14px; padding:9px 10px; border-radius:12px; background:var(--surface-1); box-shadow:var(--rim); }
+.sc + .sc { margin-top:6px; }
+.sc.sel { background:var(--surface-3); box-shadow:var(--rim-strong), var(--lift-1); }
+.sc.sel::before { content:""; position:absolute; left:0; top:12px; bottom:12px; width:3px; border-radius:3px; background:var(--accent); box-shadow:0 0 10px var(--accent-glow); }
+.qp { width:56px; height:44px; border-radius:8px; background:var(--surface-3); display:grid; place-items:center; font:850 19px/1 var(--display); font-stretch:75%; color:var(--ink-2); }
+.sc.sel .qp { background:var(--surface-4); }
+.m { min-width:0; display:flex; flex-direction:column; gap:3px; }
+.h { display:flex; gap:8px; align-items:center; white-space:nowrap; }
+.h b { font:600 14px/18px var(--ui); } .h b i { font-style:normal; color:var(--ink-3); font-weight:500; }
+.ca { height:18px; padding:0 6px; border-radius:5px; background:var(--surface-3); color:var(--ink-2); font:600 11px/18px var(--ui); }
+.raw { font:400 12px/16px var(--name); color:var(--ink-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+body.mono .raw { font-size:11px; }
+.in { height:20px; padding:0 7px; border-radius:5px; background:rgba(62,208,138,.12); color:var(--ok); font:700 10.5px/20px var(--ui); letter-spacing:.05em; text-transform:uppercase; white-space:nowrap; }
+.num { text-align:right; font-variant-numeric:tabular-nums; }
+.num b { display:block; font:600 13px/17px var(--ui); }
+.num span { display:block; font:500 11px/14px var(--ui); color:var(--ink-3); }
+.num span.ok { color:var(--ok); } .num span.warn { color:var(--warn); }
+.go { width:28px; height:28px; border-radius:50%; display:grid; place-items:center; background:var(--surface-5); font-size:10px; opacity:0; }
+.sc.sel .go { opacity:1; }
+.hm { display:inline-flex; align-items:flex-end; gap:2px; height:12px; margin-right:5px; vertical-align:-1px; }
+.hm i { width:3px; border-radius:1px; background:var(--surface-5); }
+.hm i:nth-child(1){height:4px}.hm i:nth-child(2){height:7px}.hm i:nth-child(3){height:10px}.hm i:nth-child(4){height:12px}
+.hm.ok i.on { background:var(--ok); } .hm.mid i.on { background:var(--ink-2); } .hm.warn i.on { background:var(--warn); }
+
+/* Inspector: what it is, three facts, the name, then Play */
+.si { background:var(--surface-1); border-radius:14px; box-shadow:var(--rim), var(--lift-1); overflow:hidden; }
+.si .pad { padding:20px; display:flex; flex-direction:column; gap:18px; }
+.id { display:flex; gap:12px; align-items:center; }
+.id .qp { width:64px; height:52px; font-size:25px; background:var(--surface-3); }
+.id b { display:block; font:650 17px/22px var(--ui); }
+.id span { color:var(--ink-3); }
+.why { padding:8px 10px; border-radius:8px; background:var(--accent-wash); color:var(--ink-1); font-size:12.5px; display:flex; gap:8px; }
+.why em { font-style:normal; color:var(--accent-text); }
+.stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.stat { padding:10px 12px; border-radius:10px; background:var(--surface-2); box-shadow:var(--rim); }
+.stat small { display:block; font:600 11px/14px var(--ui); color:var(--ink-3); margin-bottom:4px; }
+.stat b { display:block; font:650 15px/20px var(--ui); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.stat span { display:block; font:500 11.5px/15px var(--ui); color:var(--ink-3); }
+.stat span.ok { color:var(--ok); } .stat b.ok { color:var(--ok); }
+.rel small { display:flex; justify-content:space-between; font:600 11px/14px var(--ui); color:var(--ink-3); margin-bottom:6px; }
+.rel small a { color:var(--ink-2); }
+.rel p { margin:0; font:400 13px/19px var(--name); color:var(--ink-2); word-break:break-word; }
+body.mono .rel p { font-size:12px; }
+.rel .more { margin-top:8px; color:var(--ink-3); font-size:12px; }
+.foot { padding:16px 20px 20px; background:var(--surface-2); display:flex; flex-direction:column; gap:10px; }
+.play { height:44px; border-radius:10px; background:var(--accent); color:var(--accent-ink); display:grid; place-items:center; font:700 15px/1 var(--ui); box-shadow:0 0 18px var(--accent-glow); }
+.via { display:flex; justify-content:center; gap:6px; color:var(--ink-3); font-size:12px; }
+.via b { color:var(--ink-2); font-weight:600; }
+
+.ann { max-width:1440px; margin:0 auto 32px; padding:0 24px; display:grid; grid-template-columns:repeat(4,1fr); gap:16px; color:var(--ink-2); }
+.ann div { background:var(--surface-1); border-radius:10px; padding:12px 14px; }
+.ann b { display:block; color:var(--ink-1); margin-bottom:4px; }
+
+/* v2 additions */
+.frame-t { max-width:1440px; margin:24px auto 8px; padding:0 24px; color:var(--ink-1); font:650 15px/20px var(--ui); }
+.frame-t span { color:var(--ink-3); font-weight:500; margin-left:8px; }
+.win { position:relative; }
+.qp.sel { background:var(--accent) !important; color:var(--accent-ink); box-shadow:0 0 14px var(--accent-glow); }
+.sc.sel::before { display:none; }
+.chip.on { background:var(--surface-4); color:var(--ink-1); }
+.chip .n { min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:var(--accent); color:var(--accent-ink); font:700 11px/18px var(--ui); text-align:center; }
+.chip.sel { padding:0 8px 0 10px; }
+.fchip.clr { background:none; color:var(--ink-3); padding:0 6px; }
+.search { height:32px; width:220px; display:inline-flex; align-items:center; gap:8px; padding:0 10px; border-radius:8px; background:var(--well); box-shadow:inset 0 1px 2px rgba(0,0,0,.4); color:var(--ink-3); font:500 12.5px/1 var(--ui); }
+.right { display:flex; align-items:center; gap:12px; }
+/* Popover: one 6 px gap from every trigger */
+.pop { position:absolute; z-index:5; width:392px; background:var(--surface-3); border-radius:14px; box-shadow:var(--rim-strong), 0 4px 10px rgba(0,0,0,.5), 0 28px 64px rgba(0,0,0,.6); overflow:hidden; }
+.pop .ph { display:flex; justify-content:space-between; align-items:center; padding:14px 16px 6px; font:650 14px/20px var(--ui); }
+.pop .ph a { color:var(--ink-2); font:600 12px/1 var(--ui); }
+.grp { padding:10px 16px; }
+.grp + .grp { box-shadow:inset 0 1px 0 rgba(255,255,255,.045); }
+.lab { font:700 10.5px/14px var(--ui); letter-spacing:.07em; text-transform:uppercase; color:var(--ink-3); margin-bottom:8px; display:flex; justify-content:space-between; }
+.lab i { font-style:normal; text-transform:none; letter-spacing:0; font-weight:500; }
+.row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.cc { height:28px; display:inline-flex; align-items:center; gap:6px; padding:0 10px; border-radius:7px; background:var(--surface-4); color:var(--ink-2); font:600 12px/1 var(--ui); }
+.cc .n { color:var(--ink-4); font-weight:500; }
+.cc.on { background:var(--accent-wash); color:var(--accent-text); }
+.cc.on .n { color:var(--accent-text); opacity:.7; }
+.sw { display:flex; align-items:center; gap:10px; padding:6px 0; color:var(--ink-1); font:500 13px/18px var(--ui); }
+.sw .t { flex:1; } .sw .t small { display:block; color:var(--ink-3); font-size:11.5px; line-height:15px; }
+.sw .n { color:var(--ink-3); font-variant-numeric:tabular-nums; }
+.tog { width:32px; height:18px; border-radius:9px; background:var(--surface-5); position:relative; flex:none; }
+.tog::after { content:""; position:absolute; left:2px; top:2px; width:14px; height:14px; border-radius:50%; background:var(--ink-2); }
+.tog.on { background:var(--accent); } .tog.on::after { left:16px; background:var(--accent-ink); }
+.exp { display:flex; align-items:center; gap:8px; height:32px; color:var(--ink-1); font:600 13px/1 var(--ui); }
+.exp .chev { width:14px; color:var(--ink-3); }
+.exp .v { margin-left:auto; color:var(--ink-3); font-weight:500; }
+.exp .v.on { color:var(--accent-text); }
+.sub2 { padding:2px 0 8px 22px; display:flex; flex-direction:column; gap:10px; }
+.sub2 .k { font:600 11.5px/14px var(--ui); color:var(--ink-3); margin-bottom:6px; }
+.more { color:var(--ink-2); font:600 12px/28px var(--ui); padding:0 6px; }
+.pf { padding:10px 16px 14px; color:var(--ink-3); font-size:11.5px; line-height:15px; }
+.fsearch { height:32px; display:flex; align-items:center; gap:8px; padding:0 10px; border-radius:8px; background:var(--well); color:var(--ink-3); font-size:12.5px; }
+.smallwin { margin:0 auto 24px; background:var(--canvas); border-radius:10px; overflow:hidden; position:relative; }
+.sel-sm { height:32px; display:inline-flex; align-items:center; gap:8px; padding:0 10px; border-radius:8px; background:var(--surface-3); box-shadow:var(--rim); font:600 12.5px/1 var(--ui); color:var(--ink-1); }
+.sel-sm i { font-style:normal; color:var(--ink-3); }
+.ico { width:32px; height:32px; display:inline-grid; place-items:center; border-radius:8px; background:var(--surface-3); box-shadow:var(--rim); color:var(--ink-2); }
+.spec { max-width:1440px; margin:0 auto 24px; padding:0 24px; display:flex; gap:24px; align-items:flex-start; }
+.spec .demo { position:relative; width:260px; height:170px; background:var(--canvas); border-radius:10px; padding:14px; }
+.spec .demo .m2 { position:absolute; left:14px; top:52px; width:200px; background:var(--surface-3); border-radius:10px; padding:4px; box-shadow:var(--rim-strong), var(--lift-1); }
+.spec .demo .m2 div { height:28px; padding:0 10px; border-radius:6px; font:500 12.5px/28px var(--ui); color:var(--ink-1); }
+.gapmark { position:absolute; left:120px; top:46px; height:6px; width:1px; background:var(--accent); }
+.gaplab { position:absolute; left:126px; top:42px; font:600 10px/12px var(--ui); color:var(--accent-text); }
+.sheet { position:absolute; left:0; right:0; bottom:0; background:var(--surface-3); border-radius:20px 20px 0 0; box-shadow:var(--rim-strong), 0 -20px 50px rgba(0,0,0,.6); }
+.handle { width:36px; height:4px; border-radius:2px; background:var(--surface-5); margin:8px auto 0; }
+.scrim { position:absolute; inset:0; background:rgba(0,0,0,.55); }
+</style>
+</head>
+<body>
+<div class="note"><b>Streams polish · mockup v2</b>
+  <span>Release names use Mona Sans. Filters on the left, sorting on the right; the selected card lights its quality tile.</span>
+</div>
+
+<div class="frame-t">1 · Desktop, Filters open <span>1440 px · quality tabs, Filters and active-filter chips on the left; the count and Sort on the right</span></div>
+<div class="win" style="overflow:visible; padding-bottom:140px">
+  <div class="head">
+    <div class="poster"></div>
+    <div><div class="over">Choose a stream</div><div class="title">The Walking Dead</div>
+      <div class="sub"><span class="tag">S05E01</span><b>No Sanctuary</b><span class="tag">44 MIN</span><span class="tag">2010</span></div></div>
+  </div>
+
+  <div class="bar">
+    <div class="seg"><button>All<span class="n">231</span></button><button class="on">1080p<span class="n">57</span></button><button>720p<span class="n">56</span></button><button>Other<span class="n">118</span></button></div>
+    <span class="chip on sel">☰ Filters <span class="n">2</span> ▴</span>
+    <span class="fchip">HEVC <i>✕</i></span><span class="fchip">In AllDebrid <i>✕</i></span><span class="fchip clr">Clear</span>
+    <div class="sp"></div>
+    <div class="right"><span class="count"><b>2</b> of 231 streams</span><span class="chip">⇅ Sort <b>Most seeders</b> ▾</span></div>
+  </div>
+
+  <div class="pop" style="left:330px; top:244px">
+    <div class="ph">Filters <a>Reset</a></div>
+    <div class="grp"><div class="lab">Source</div>
+      <div class="row"><div class="seg"><button class="on">Torrentio<span class="n">231</span></button><button>Peerflix<span class="n">88</span></button></div><span class="ico">↻</span></div></div>
+    <div class="grp">
+      <div class="sw"><span class="t">Only releases in AllDebrid<small>Already in your account · not a readiness check</small></span><span class="n">2</span><span class="tog on"></span></div>
+      <div class="sw"><span class="t">Hide season packs<small>When an episode release exists</small></span><span class="tog"></span></div></div>
+    <div class="grp"><div class="lab">Name <i>this visit</i></div><div class="fsearch">⌕ Group, tracker or any word</div></div>
+    <div class="grp"><div class="lab">Size</div>
+      <div class="row"><span class="cc on">Any</span><span class="cc">Up to 2 GiB</span><span class="cc">Up to 5 GiB</span><span class="cc">Up to 15 GiB</span></div></div>
+    <div class="grp">
+      <div class="exp"><span class="chev">▾</span>Picture <span class="v on">HEVC</span></div>
+      <div class="sub2">
+        <div><div class="k">Codec</div><div class="row"><span class="cc on">HEVC <span class="n">34</span></span><span class="cc">AVC <span class="n">21</span></span><span class="cc">AV1 <span class="n">2</span></span></div></div>
+        <div><div class="k">Dynamic range</div><div class="row"><span class="cc">Dolby Vision <span class="n">0</span></span><span class="cc">HDR10 / HDR10+ <span class="n">3</span></span></div></div>
+      </div>
+      <div class="exp"><span class="chev">▸</span>Sound <span class="v">Any</span></div>
+      <div class="exp"><span class="chev">▸</span>Language <span class="v">Any · 9 named</span></div>
+    </div>
+    <div class="pf">Name and language are for this visit; everything else is remembered.</div>
+  </div>
+
+  <div class="body">
+    <div class="list" style="height:520px">
+      <div class="track"><div class="thumb"></div></div>
+      <div class="sc sel"><div class="qp sel">1080p</div><div class="m"><div class="h"><b>Blu-ray <i>· HEVC</i></b><span class="ca">AAC 5.1</span></div><div class="raw">The Walking Dead Season 5 S05 (1080p Bluray x265 HEVC AAC 5.1 Joy) The Walking Dead S05E01 No Sanctuary (1080p x265 Joy).mkv</div></div><span class="in">⚡ In AllDebrid</span><div class="num"><b>494.6 MiB</b><span>≈ 2 Mb/s</span></div><div class="num"><b>163</b><span class="ok">Healthy</span></div><div class="go">▶</div></div>
+      <div class="sc"><div class="qp">1080p</div><div class="m"><div class="h"><b>WEB-DL <i>· HEVC</i></b><span class="ca">DDP 5.1</span></div><div class="raw">The.Walking.Dead.S05E01.No.Sanctuary.1080p.AMZN.WEB-DL.DDP5.1.H.265-NTb</div></div><span class="in">⚡ In AllDebrid</span><div class="num"><b>1.4 GiB</b><span>≈ 4 Mb/s</span></div><div class="num"><b>41</b><span>Fair</span></div><div class="go">▶</div></div>
+    </div>
+    <aside class="si">
+      <div class="pad">
+        <div class="id"><div class="qp">1080p</div><div><b>Blu-ray · HEVC</b><span>AAC 5.1 · English</span></div></div>
+        <div class="why">✦ <span><em>Suggested</em> · most seeders at 1080p, already in your AllDebrid</span></div>
+        <div class="stats">
+          <div class="stat"><small>Size</small><b>494.6 MiB</b><span>≈ 2 Mb/s</span></div>
+          <div class="stat"><small>Seeders</small><b>163</b><span class="ok">Healthy</span></div>
+          <div class="stat"><small>AllDebrid</small><b class="ok">⚡ In account</b><span>Torrentio</span></div>
+        </div>
+        <div class="rel"><small><span>Release</span><a>Copy</a></small>
+          <p>The Walking Dead Season 5 S05 (1080p Bluray x265 HEVC AAC 5.1 Joy) The Walking Dead S05E01 No Sanctuary (1080p x265 Joy).mkv</p>
+          <div class="more">▾ Show file</div></div>
+      </div>
+      <div class="foot"><div class="play">▶&nbsp; Play</div><div class="via">with <b>AllDebrid</b> · in <b>Embedded mpv</b></div></div>
+    </aside>
+  </div>
+</div>
+
+<div class="frame-t">2 · Language expanded <span>languages sit in their own group, most common first; the rest behind “Show all”</span></div>
+<div class="spec">
+  <div class="pop" style="position:relative">
+    <div class="ph">Filters <a>Reset</a></div>
+    <div class="grp">
+      <div class="exp"><span class="chev">▸</span>Picture <span class="v">Any</span></div>
+      <div class="exp"><span class="chev">▸</span>Sound <span class="v">Any</span></div>
+      <div class="exp"><span class="chev">▾</span>Language <span class="v on">English, Russian</span></div>
+      <div class="sub2"><div class="row">
+        <span class="cc on">English <span class="n">41</span></span><span class="cc on">Russian <span class="n">12</span></span><span class="cc">French <span class="n">6</span></span><span class="cc">Spanish <span class="n">5</span></span><span class="cc">German <span class="n">3</span></span><span class="cc">Swedish <span class="n">2</span></span><span class="more">Show all 9</span></div></div>
+    </div>
+  </div>
+  <div style="max-width:520px; color:var(--ink-2)">
+    <p><b style="color:var(--ink-1)">Order inside Filters:</b> what decides <i>whether</i> you can play first (source, your account, packs), then what decides <i>which</i> one (size), then the fine detail (picture, sound, language), folded with a summary of what is selected so you never open a group to see its state.</p>
+    <p><b style="color:var(--ink-1)">Popover, not dialog:</b> the facets are small (3 codecs, 2 ranges, 2 sound options); only languages grow, and they are folded. At phone size the same content opens as a bottom sheet.</p>
+  </div>
+</div>
+
+<div class="frame-t">3 · Medium window <span>960 px · quality tabs become a select</span></div>
+<div class="smallwin" style="width:960px">
+  <div class="bar" style="padding-top:16px">
+    <span class="sel-sm"><i>Quality</i> 1080p ▾</span>
+    <span class="chip on sel">☰ Filters <span class="n">2</span> ▾</span>
+    <span class="fchip">HEVC <i>✕</i></span><span class="fchip">In AllDebrid <i>✕</i></span>
+    <div class="sp"></div>
+    <div class="right"><span class="count"><b>2</b> of 231</span><span class="chip">⇅ <b>Most seeders</b> ▾</span></div>
+  </div>
+</div>
+
+<div class="frame-t">4 · Phone <span>390 px · one Filters button (quality inside, first), Sort as an icon; the count sits on its own line. Filters opens as a sheet.</span></div>
+<div class="spec">
+  <div class="smallwin" style="width:390px; margin:0">
+    <div class="bar" style="padding:16px 16px 6px">
+      <span class="chip on sel">☰ Filters <span class="n">3</span></span>
+      <div class="sp"></div>
+      <span class="ico">⇅</span>
+    </div>
+    <div style="padding:0 16px 14px" class="count"><b>2</b> of 231 streams · 1080p, HEVC, In AllDebrid</div>
+  </div>
+  <div class="smallwin" style="width:390px; height:520px; margin:0">
+    <div class="scrim"></div>
+    <div class="sheet"><div class="handle"></div>
+      <div class="ph" style="display:flex;justify-content:space-between;padding:12px 16px 6px;font:650 15px/20px var(--ui)">Filters <a style="color:var(--ink-2);font-size:12px">Reset</a></div>
+      <div class="grp"><div class="lab">Quality</div><div class="row"><span class="cc">All <span class="n">231</span></span><span class="cc">4K <span class="n">0</span></span><span class="cc on">1080p <span class="n">57</span></span><span class="cc">720p <span class="n">56</span></span><span class="cc">Other <span class="n">118</span></span></div></div>
+      <div class="grp"><div class="lab">Source</div><div class="row"><div class="seg"><button class="on">Torrentio<span class="n">231</span></button><button>Peerflix<span class="n">88</span></button></div></div></div>
+      <div class="grp"><div class="sw"><span class="t">Only releases in AllDebrid</span><span class="n">2</span><span class="tog on"></span></div></div>
+      <div class="grp"><div class="fsearch">⌕ Group, tracker or any word</div></div>
+      <div class="grp"><div class="exp"><span class="chev">▸</span>Size, picture, sound, language <span class="v on">HEVC</span></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="frame-t">5 · One gap for every popover <span>Sort, Filters, the ⋯ menu and Transfers all open 6 px from their trigger, aligned to its nearer edge</span></div>
+<div class="spec">
+  <div class="demo"><span class="chip">⇅ Sort <b>Most seeders</b> ▾</span><span class="gapmark"></span><span class="gaplab">6 px</span>
+    <div class="m2"><div>Suggested</div><div>Quality</div><div style="background:var(--surface-4)">✓ Most seeders</div><div>Largest</div></div></div>
+  <div class="demo"><span class="ico" style="margin-left:180px">⋯</span><span class="gapmark" style="left:200px"></span>
+    <div class="m2" style="left:auto;right:14px;width:170px"><div>Open local file</div><div>Refresh</div><div>About Kinema</div><div>Quit</div></div></div>
+</div>
+</body>
+</html>

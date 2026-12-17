@@ -10,6 +10,8 @@
 //! - **The anchor** is the parent element ([`Anchored::parent`], its bounds in
 //!   the same frame, with no measuring lag) or a window point
 //!   ([`Anchored::point`]: a pointer position or a corner of the chrome).
+//!   A trigger anchors its overlay as the parent, and every such overlay
+//!   opens `layout::overlay::GAP` away from it.
 //! - **Layers.** The overlay is deferred: it paints and hit-tests above the
 //!   window content, popovers below menus ([`Layer`]), so a select inside a
 //!   popover opens above it.
@@ -111,14 +113,21 @@ impl Placement {
 pub struct Placed {
     pub origin: Point<Pixels>,
     pub side: Side,
+    /// The content's size, capped to the room it got: its own size when it
+    /// fits, otherwise the space on its side (main axis) or inside the limits
+    /// (cross axis). Content shrinks to it and scrolls.
+    pub size: Size<Pixels>,
 }
 
 /// Place `content` against `anchor` inside `limits` (window coordinates).
 ///
-/// The content sits `offset` away from the anchor on `placement.side`. If it
-/// does not fit there but fits on the opposite side, it flips. It is then
-/// clamped into `limits` on both axes; content larger than the limits keeps
-/// its start (left or top) edge inside.
+/// The content sits `offset` away from the anchor on `placement.side`, so it
+/// never covers its trigger. When it is longer than the room on that side, it
+/// moves to the opposite side only when that side has clearly more room
+/// (`layout::overlay::FLIP_ROOM_RATIO` times as much); on the side it takes,
+/// its length is capped to the room there. Across the side, it is capped to
+/// the limits, a `Start` or `End` alignment that does not fit swaps to the
+/// anchor's other edge when that fits, and it is then clamped into `limits`.
 pub fn place(
     anchor: Bounds<Pixels>,
     content: Size<Pixels>,
@@ -126,49 +135,100 @@ pub fn place(
     placement: Placement,
     offset: Pixels,
 ) -> Placed {
-    let main = |side: Side| match side {
-        Side::Bottom => anchor.bottom() + offset,
-        Side::Top => anchor.top() - offset - content.height,
-        Side::End => anchor.right() + offset,
-        Side::Start => anchor.left() - offset - content.width,
-    };
-    let fits = |side: Side| {
-        let start = main(side);
+    let room = |side: Side| {
         match side {
-            Side::Bottom => start + content.height <= limits.bottom(),
-            Side::Top => start >= limits.top(),
-            Side::End => start + content.width <= limits.right(),
-            Side::Start => start >= limits.left(),
+            Side::Bottom => limits.bottom() - anchor.bottom() - offset,
+            Side::Top => anchor.top() - offset - limits.top(),
+            Side::End => limits.right() - anchor.right() - offset,
+            Side::Start => anchor.left() - offset - limits.left(),
+        }
+        .max(Pixels::ZERO)
+    };
+    let length = |size: Size<Pixels>, side: Side| {
+        if side.is_vertical() {
+            size.height
+        } else {
+            size.width
         }
     };
-    let side = placement.side;
-    let side = if !fits(side) && fits(side.opposite()) {
-        side.opposite()
+    let preferred = placement.side;
+    let side = if length(content, preferred) > room(preferred)
+        && room(preferred.opposite()) >= room(preferred) * layout::overlay::FLIP_ROOM_RATIO
+    {
+        preferred.opposite()
     } else {
-        side
+        preferred
     };
-    let along = |start: Pixels, end: Pixels, length: Pixels| match placement.align {
-        Alignment::Start => start,
-        Alignment::Center => start + (end - start - length) / 2.,
-        Alignment::End => end - length,
+    let fitted = if side.is_vertical() {
+        size(
+            content.width.min(limits.size.width),
+            content.height.min(room(side)),
+        )
+    } else {
+        size(
+            content.width.min(room(side)),
+            content.height.min(limits.size.height),
+        )
+    };
+    let main = match side {
+        Side::Bottom => anchor.bottom() + offset,
+        Side::Top => anchor.top() - offset - fitted.height,
+        Side::End => anchor.right() + offset,
+        Side::Start => anchor.left() - offset - fitted.width,
+    };
+    // Along the side: a Start or End alignment that would leave the limits
+    // swaps to the anchor's other edge when that one fits, so the content
+    // still lines up with an edge of its trigger instead of being clamped
+    // to a position that matches neither.
+    let along = |start: Pixels, end: Pixels, length: Pixels, low: Pixels, high: Pixels| {
+        let at = |align: Alignment| match align {
+            Alignment::Start => start,
+            Alignment::Center => start + (end - start - length) / 2.,
+            Alignment::End => end - length,
+        };
+        let fits = |position: Pixels| position >= low && position + length <= high;
+        let preferred = at(placement.align);
+        let other = match placement.align {
+            Alignment::Start => at(Alignment::End),
+            Alignment::End => at(Alignment::Start),
+            Alignment::Center => preferred,
+        };
+        if !fits(preferred) && fits(other) {
+            other
+        } else {
+            preferred
+        }
     };
     let (x, y) = if side.is_vertical() {
         (
-            along(anchor.left(), anchor.right(), content.width),
-            main(side),
+            along(
+                anchor.left(),
+                anchor.right(),
+                fitted.width,
+                limits.left(),
+                limits.right(),
+            ),
+            main,
         )
     } else {
         (
-            main(side),
-            along(anchor.top(), anchor.bottom(), content.height),
+            main,
+            along(
+                anchor.top(),
+                anchor.bottom(),
+                fitted.height,
+                limits.top(),
+                limits.bottom(),
+            ),
         )
     };
     Placed {
         origin: point(
-            clamp_span(x, content.width, limits.left(), limits.right()),
-            clamp_span(y, content.height, limits.top(), limits.bottom()),
+            clamp_span(x, fitted.width, limits.left(), limits.right()),
+            clamp_span(y, fitted.height, limits.top(), limits.bottom()),
         ),
         side,
+        size: fitted,
     }
 }
 
@@ -334,8 +394,16 @@ impl Anchored {
         self
     }
 
-    /// Distance from the anchor (default `layout::overlay::GAP`).
+    /// Distance from a point anchor (default `layout::overlay::GAP`), for
+    /// an overlay that does not hang off a trigger: zero at the pointer, or
+    /// a clearance from a corner of the chrome. Overlays anchored to their
+    /// trigger ([`Anchored::parent`]) always keep `GAP`, so every trigger
+    /// opens its overlay at the same distance.
     pub fn offset(mut self, offset: Pixels) -> Self {
+        debug_assert!(
+            matches!(self.anchor, AnchorTo::Point(_)),
+            "a trigger-anchored overlay keeps layout::overlay::GAP"
+        );
         self.offset = offset;
         self
     }
@@ -362,19 +430,29 @@ impl ParentElement for Anchored {
 
 impl RenderOnce for Anchored {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let layer = match self.presentation {
-            Presentation::Anchored => AnchoredLayer {
-                target: Target::Anchor(self.anchor),
-                placement: self.placement,
-                offset: self.offset,
-                children: self.children,
-            },
-            Presentation::BottomSheet => AnchoredLayer {
-                target: Target::Window,
-                placement: self.placement,
-                offset: Pixels::ZERO,
-                children: vec![sheet_frame(self.id, self.children, window, cx).into_any_element()],
-            },
+        let (target, offset, children) = match self.presentation {
+            Presentation::Anchored => (Target::Anchor(self.anchor), self.offset, self.children),
+            Presentation::BottomSheet => (
+                Target::Window,
+                Pixels::ZERO,
+                vec![sheet_frame(self.id, self.children, window, cx).into_any_element()],
+            ),
+        };
+        // The content's frame: as large as its content, never larger than
+        // the size it is laid out in (the room `place` gave it), so a
+        // scrolling child shrinks to the room instead of overflowing it.
+        let content = div()
+            .flex()
+            .flex_col()
+            .max_w(relative(1.))
+            .max_h(relative(1.))
+            .children(children)
+            .into_any_element();
+        let layer = AnchoredLayer {
+            target,
+            placement: self.placement,
+            offset,
+            content,
         };
         deferred(layer).priority(self.layer.priority())
     }
@@ -495,19 +573,16 @@ enum Target {
     Window,
 }
 
-/// The element behind [`Anchored`]: lays its children out at their own size,
-/// then moves them to the placed origin in prepaint.
+/// The element behind [`Anchored`]: takes no space where it is declared,
+/// then in prepaint lays its content out on its own at its natural size,
+/// [`place`]s it against the anchor (whose bounds are known by then), lays it
+/// out again in the capped size when it got less room, and prepaints it at
+/// the placed origin.
 struct AnchoredLayer {
     target: Target,
     placement: Placement,
     offset: Pixels,
-    children: Vec<AnyElement>,
-}
-
-struct LayerLayout {
-    /// The node the children are laid out in.
-    layer: LayoutId,
-    children: Vec<LayoutId>,
+    content: AnyElement,
 }
 
 impl IntoElement for AnchoredLayer {
@@ -518,7 +593,7 @@ impl IntoElement for AnchoredLayer {
 }
 
 impl Element for AnchoredLayer {
-    type RequestLayoutState = LayerLayout;
+    type RequestLayoutState = ();
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
@@ -535,49 +610,21 @@ impl Element for AnchoredLayer {
         _: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (LayoutId, LayerLayout) {
-        let children = self
-            .children
-            .iter_mut()
-            .map(|child| child.request_layout(window, cx))
-            .collect::<Vec<_>>();
-        // Like GPUI's `anchored`: an absolute flex node that takes no space.
-        let layer = window.request_layout(
-            Style {
+    ) -> (LayoutId, ()) {
+        let style = match self.target {
+            // A frame that fills the parent: its bounds are the anchor.
+            Target::Anchor(AnchorTo::Parent) => Style {
                 position: Position::Absolute,
-                display: Display::Flex,
+                inset: Edges::all(Pixels::ZERO.into()),
                 ..Style::default()
             },
-            children.iter().copied(),
-            cx,
-        );
-        let root = match self.target {
-            Target::Anchor(AnchorTo::Parent) => {
-                // The layer sits in an empty box, so the content sizes as if
-                // nothing were around it; that box sits in a frame that fills
-                // the parent, whose bounds are the anchor.
-                let empty = window.request_layout(
-                    Style {
-                        position: Position::Absolute,
-                        size: size(Pixels::ZERO.into(), Pixels::ZERO.into()),
-                        ..Style::default()
-                    },
-                    [layer],
-                    cx,
-                );
-                window.request_layout(
-                    Style {
-                        position: Position::Absolute,
-                        inset: Edges::all(Pixels::ZERO.into()),
-                        ..Style::default()
-                    },
-                    [empty],
-                    cx,
-                )
-            }
-            Target::Anchor(AnchorTo::Point(_)) | Target::Window => layer,
+            Target::Anchor(AnchorTo::Point(_)) | Target::Window => Style {
+                position: Position::Absolute,
+                size: size(Pixels::ZERO.into(), Pixels::ZERO.into()),
+                ..Style::default()
+            },
         };
-        (root, LayerLayout { layer, children })
+        (window.request_layout(style, [], cx), ())
     }
 
     fn prepaint(
@@ -585,20 +632,17 @@ impl Element for AnchoredLayer {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        layout: &mut LayerLayout,
+        _: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
-        let Some(content) = layout
-            .children
-            .iter()
-            .map(|id| window.layout_bounds(*id))
-            .reduce(|all, child| all.union(&child))
-        else {
-            return;
-        };
-        let origin = match self.target {
-            Target::Window => Point::default(),
+        let natural = self.content.layout_as_root(
+            size(AvailableSpace::MaxContent, AvailableSpace::MaxContent),
+            window,
+            cx,
+        );
+        let (origin, fitted) = match self.target {
+            Target::Window => (Point::default(), natural),
             Target::Anchor(anchor) => {
                 let anchor = match anchor {
                     AnchorTo::Parent => bounds,
@@ -608,16 +652,22 @@ impl Element for AnchoredLayer {
                     window.viewport_size(),
                     window.client_inset().unwrap_or(Pixels::ZERO),
                 );
-                place(anchor, content.size, limits, self.placement, self.offset).origin
+                let placed = place(anchor, natural, limits, self.placement, self.offset);
+                (placed.origin, placed.size)
             }
         };
-        let offset = origin - window.layout_bounds(layout.layer).origin;
-        let offset = point(offset.x.round(), offset.y.round());
-        window.with_element_offset(offset, |window| {
-            for child in &mut self.children {
-                child.prepaint(window, cx);
-            }
-        });
+        if fitted != natural {
+            self.content.layout_as_root(
+                size(
+                    AvailableSpace::Definite(fitted.width),
+                    AvailableSpace::Definite(fitted.height),
+                ),
+                window,
+                cx,
+            );
+        }
+        let origin = point(origin.x.round(), origin.y.round());
+        self.content.prepaint_at(origin, window, cx);
     }
 
     fn paint(
@@ -625,14 +675,12 @@ impl Element for AnchoredLayer {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         _: Bounds<Pixels>,
-        _: &mut LayerLayout,
+        _: &mut (),
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
-        for child in &mut self.children {
-            child.paint(window, cx);
-        }
+        self.content.paint(window, cx);
     }
 }
 
@@ -674,14 +722,22 @@ mod tests {
                 Placement::new(side, align),
                 px(6.),
             );
-            assert_eq!(placed, Placed { origin, side }, "{side:?} {align:?}");
+            assert_eq!(
+                placed,
+                Placed {
+                    origin,
+                    side,
+                    size: content
+                },
+                "{side:?} {align:?}"
+            );
         }
     }
 
     #[test]
-    fn flips_to_the_opposite_side_only_when_that_fits() {
+    fn flips_only_to_a_side_with_clearly_more_room() {
         let content = size(px(200.), px(150.));
-        // Near the bottom: below does not fit, above does.
+        // Near the bottom: 56 px below, 486 above.
         let low = rect(100., 500., 80., 30.);
         let placed = place(
             low,
@@ -692,6 +748,7 @@ mod tests {
         );
         assert_eq!(placed.side, Side::Top);
         assert_eq!(placed.origin, at(100., 344.));
+        assert_eq!(placed.size, content);
         // Near the right edge: End flips to Start.
         let right = rect(700., 100., 40., 40.);
         let placed = place(
@@ -703,7 +760,12 @@ mod tests {
         );
         assert_eq!(placed.side, Side::Start);
         assert_eq!(placed.origin.x, px(494.));
-        // Fits on neither side: stays and is clamped inside the margin.
+    }
+
+    #[test]
+    fn caps_to_the_room_below_instead_of_covering_the_trigger() {
+        // 306 px below, 236 above: stays below, GAP under the trigger, and
+        // is cut to the room (it scrolls).
         let tall = size(px(200.), px(400.));
         let middle = rect(100., 250., 80., 30.);
         let placed = place(
@@ -714,13 +776,56 @@ mod tests {
             px(6.),
         );
         assert_eq!(placed.side, Side::Bottom);
-        assert_eq!(placed.origin, at(100., 192.));
+        assert_eq!(placed.origin, at(100., 286.));
+        assert_eq!(placed.size, size(px(200.), px(306.)));
+        // Somewhat more room above is not enough to flip: 240 below, 320 above.
+        let trigger = rect(100., 334., 80., 12.);
+        let placed = place(
+            trigger,
+            size(px(200.), px(500.)),
+            window_limits(),
+            Placement::BOTTOM_START,
+            px(6.),
+        );
+        assert_eq!(placed.side, Side::Bottom);
+        assert_eq!(placed.size.height, px(240.));
+        // Wider than the window: capped to the limits.
+        let placed = place(
+            middle,
+            size(px(1000.), px(100.)),
+            window_limits(),
+            Placement::BOTTOM_START,
+            px(6.),
+        );
+        assert_eq!(placed.size.width, px(WINDOW.0) - MARGIN * 2.);
+        assert_eq!(placed.origin.x, MARGIN);
     }
 
     #[test]
-    fn clamps_the_cross_axis_into_the_margin() {
+    fn swaps_to_the_other_edge_of_the_anchor_when_that_fits() {
         let content = size(px(300.), px(100.));
-        // A point anchor near the right edge (a pointer): slide left.
+        // A start-aligned select near the right edge lines up with its
+        // right edge instead of sliding to a position matching neither.
+        let right = rect(600., 100., 160., 32.);
+        let placed = place(
+            right,
+            content,
+            window_limits(),
+            Placement::BOTTOM_START,
+            px(6.),
+        );
+        assert_eq!(placed.origin, at(460., 138.));
+        // End-aligned to a trigger near the left edge: its left edge.
+        let left = rect(10., 100., 40., 30.);
+        let placed = place(
+            left,
+            content,
+            window_limits(),
+            Placement::BOTTOM_END,
+            px(6.),
+        );
+        assert_eq!(placed.origin.x, px(10.));
+        // A pointer near the right edge: the menu opens to its left.
         let pointer = Bounds::new(at(700., 100.), Size::default());
         let placed = place(
             pointer,
@@ -729,9 +834,28 @@ mod tests {
             Placement::BOTTOM_START,
             Pixels::ZERO,
         );
-        assert_eq!(placed.origin, at(492., 100.));
-        // End-aligned to a trigger near the left edge: slide right.
-        let trigger = rect(10., 100., 40., 30.);
+        assert_eq!(placed.origin, at(400., 100.));
+    }
+
+    #[test]
+    fn clamps_the_cross_axis_into_the_margin() {
+        let content = size(px(300.), px(100.));
+        // Neither edge fits (a pointer near both window edges): slide in.
+        let narrow = Bounds {
+            origin: point(MARGIN, MARGIN),
+            size: size(px(400.), px(584.)),
+        };
+        let pointer = Bounds::new(at(200., 100.), Size::default());
+        let placed = place(
+            pointer,
+            content,
+            narrow,
+            Placement::BOTTOM_START,
+            Pixels::ZERO,
+        );
+        assert_eq!(placed.origin, at(108., 100.));
+        // End-aligned to a trigger at the left edge: slide right.
+        let trigger = rect(2., 100., 40., 30.);
         let placed = place(
             trigger,
             content,
@@ -791,6 +915,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn every_anchor_defaults_to_the_overlay_gap() {
+        assert_eq!(Anchored::parent("a").offset, layout::overlay::GAP);
+        assert_eq!(
+            Anchored::point("b", point(px(1.), px(1.))).offset,
+            layout::overlay::GAP
+        );
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "keeps layout::overlay::GAP")]
+    fn a_trigger_anchored_overlay_cannot_pick_its_own_gap() {
+        let _ = Anchored::parent("a").offset(Pixels::ZERO);
     }
 }
 
@@ -892,13 +1032,101 @@ mod interaction_tests {
     }
 
     #[gpui::test]
-    fn point_anchor_is_clamped_into_the_margin(cx: &mut TestAppContext) {
+    fn point_anchor_near_the_right_edge_opens_to_its_left(cx: &mut TestAppContext) {
         let window = open(
             cx,
             Bounds::new(point(px(100.), px(100.)), size(px(80.), px(30.))),
         );
         let panel = bounds(cx, window, "point-panel");
-        assert_eq!(panel.origin, point(px(800.) - MARGIN - px(300.), px(100.)));
+        assert_eq!(panel.origin, point(px(700.) - px(300.), px(100.)));
+    }
+
+    /// A trigger in the middle of the window with a scrolling panel taller
+    /// than the room below it.
+    struct TallFixture;
+    impl Render for TallFixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(
+                div()
+                    .absolute()
+                    .left(px(100.))
+                    .top(px(250.))
+                    .w(px(80.))
+                    .h(px(30.))
+                    .child(
+                        Anchored::parent("tall").child(
+                            div()
+                                .id("tall-panel")
+                                .debug_selector(|| "tall-panel".into())
+                                .overflow_y_scroll()
+                                .child(div().w(px(200.)).h(px(400.))),
+                        ),
+                    ),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn a_tall_panel_stays_below_its_trigger_and_scrolls(cx: &mut TestAppContext) {
+        cx.update(theme::init);
+        let window = cx.add_window(|_, _| TallFixture);
+        cx.simulate_window_resize(window.into(), size(px(800.), px(600.)));
+        cx.run_until_parked();
+        let panel = VisualTestContext::from_window(window.into(), cx)
+            .debug_bounds("tall-panel")
+            .expect("panel bounds");
+        assert_eq!(panel.origin, point(px(100.), px(286.)), "GAP below");
+        assert_eq!(
+            panel.size,
+            size(px(200.), px(600.) - MARGIN - px(286.)),
+            "capped to the room below"
+        );
+    }
+
+    /// A 380 px wide content (`max_w_full`) in a padded panel, in a window
+    /// narrower than that.
+    struct WideFixture;
+    impl Render for WideFixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(
+                div()
+                    .absolute()
+                    .left(px(20.))
+                    .top(px(100.))
+                    .w(px(80.))
+                    .h(px(30.))
+                    .child(
+                        Anchored::parent("wide").child(
+                            div()
+                                .id("wide-panel")
+                                .debug_selector(|| "wide-panel".into())
+                                .overflow_y_scroll()
+                                .p(px(12.))
+                                .child(
+                                    div()
+                                        .debug_selector(|| "wide-content".into())
+                                        .w(px(380.))
+                                        .max_w_full()
+                                        .h(px(40.)),
+                                ),
+                        ),
+                    ),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn a_wide_panel_fits_the_window_width(cx: &mut TestAppContext) {
+        cx.update(theme::init);
+        let window = cx.add_window(|_, _| WideFixture);
+        cx.simulate_window_resize(window.into(), size(px(390.), px(600.)));
+        cx.run_until_parked();
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
+        let panel = visual.debug_bounds("wide-panel").expect("panel bounds");
+        assert_eq!(panel.origin.x, MARGIN);
+        assert_eq!(panel.size.width, px(390.) - MARGIN * 2.);
+        let content = visual.debug_bounds("wide-content").expect("content bounds");
+        assert_eq!(content.size.width, px(390.) - MARGIN * 2. - px(24.));
     }
 
     struct SheetFixture;

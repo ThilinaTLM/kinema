@@ -372,7 +372,7 @@ are not allowed. Write derived values as arithmetic of other tokens, for example
 | `layout::settings`, `layout::transfers` | Window and popover sizes; Settings form control and list widths |
 | `layout::player` | Window, dock, top bar, timeline, volume, help and diagnostics metrics |
 | `layout::controls` | Primitive metrics that are not component sizes (choice tile, carousel slop, scrollbar, menu min width, indicator, toast width, accent, visible and log limits, count badge, switch track, notification list height) |
-| `layout::overlay` | Overlay placement: `MARGIN` 8 (window edge clearance), `GAP` 6 (trigger to popover), `SHEET_TOP_CLEARANCE` 48 |
+| `layout::overlay` | Overlay placement: `MARGIN` 8 (window edge clearance), `GAP` 6 (every trigger to its popover, menu or select), `SHEET_TOP_CLEARANCE` 48 |
 | `layout::streams` | Stream cards: `CARD_GAP`, column widths (`ACCOUNT_WIDTH`, `SIZE_WIDTH`, `HEALTH_WIDTH`), the quality plate (`PLATE_*`), the hover `PLAY_DISC`, health bars (`HEALTH_BAR_*`), the inspector `FACT_KEY_WIDTH`, `CARD_COMPACT_BELOW` 620 (list width) and `CARDS_PAGE` 60 (cards before "Show more") |
 
 **Size classes.** `SizeClass { width, compact_height }` is the pure class of a
@@ -621,16 +621,35 @@ div().relative().child(trigger).child(
 
 - **Anchor:** `Anchored::parent(id)` uses the bounds of the element it is a
   child of, in the same frame; `Anchored::point(id, p)` a window point (the
-  pointer, a corner of the chrome).
+  pointer, a corner of the chrome). An overlay that opens from a trigger
+  (popover, select, the header's Transfers, notifications and ⋯ menus) is a
+  child of a wrapper that hugs the trigger and anchors to it as the parent,
+  never to a point computed from the chrome.
+- **One gap:** every trigger opens its overlay `layout::overlay::GAP` (6 px)
+  away. `.offset(..)` exists only for point anchors (zero at the pointer, a
+  clearance from a chrome corner) and debug-asserts on a parent anchor.
 - **Placement** is logical: `Placement { side: Top/Bottom/Start/End, align:
   Start/Center/End }` (`BOTTOM_START` by default; `Start` is left, as GPUI has
-  no right-to-left layout). `.offset(..)` is the distance from the anchor
-  (`layout::overlay::GAP` by default).
-- **One rule, `overlay::place`** (pure, tested): the content goes on the
-  preferred side, moves to the opposite side when only that side fits, and is
-  clamped inside the window minus `layout::overlay::MARGIN` (plus the
-  client-decoration inset). Content limits itself to `overlay::max_size` (the
-  window minus the margin on each side) and scrolls beyond it.
+  no right-to-left layout). Triggers near the right edge (header panels and
+  menus) use `BOTTOM_END`.
+- **One rule, `overlay::place`** (pure, tested), inside the window minus
+  `layout::overlay::MARGIN` (plus the client-decoration inset):
+  - The content goes on the preferred side and never covers its trigger.
+    When it is longer than the room there, it moves to the opposite side only
+    if that side has `layout::overlay::FLIP_ROOM_RATIO` (1.5) times the room;
+    otherwise it stays, `GAP` from the trigger, capped to the room.
+  - Across the side it is capped to the window width (height for side
+    placements) minus the margins.
+  - A `Start` or `End` alignment that does not fit swaps to the anchor's
+    other edge when that one fits (a start-aligned select at the right edge
+    lines up with the select's right edge); only then is it clamped.
+- **Fitting:** `Anchored` lays its content out on its own in prepaint, places
+  it, and when it got less than its natural size lays it out again in the
+  capped size. Content that can be cut scrolls inside (`overflow_y_scroll`
+  with an id, as `Popover` and `Menu` do), and a fixed-width body inside a
+  panel adds `.max_w_full()` so it narrows with the panel on small windows.
+  Content may still limit itself to `overlay::max_size` (the window minus the
+  margin on each side).
 - **Layers:** the overlay is deferred; `Layer::Popover` paints below
   `Layer::Menu` so a select inside a popover opens above it.
 - The content keeps its own size (laid out as if nothing were around it), so

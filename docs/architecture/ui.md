@@ -225,11 +225,26 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   match** / **Close match**, and selects the first. Sort preferences do not apply
   while it is ranked. Back or Esc from a player window's list returns that
   window's control to Enabled; picking a stream there plays into that window.
-- **Layout.** A compact hero, then one primary control row: quality tabs with
-  counts, an "In my account" toggle (only with a connected debrid service),
-  Sort and a **Filters** popover. The list is a column of `StreamCard`s. Each
-  card has a quality plate, a source · codec headline with audio, language and
-  cam/pack chips, the release name, an account badge, size, and a health meter.
+- **Layout.** A compact hero, then one filter row: **filters on the left**
+  (quality tabs with counts, the **Filters** popover, the active filters as
+  removable chips, and Clear when there are several), **the count and Sort on
+  the right** ("57 of 231 streams", or "231 streams · Torrentio" unfiltered).
+  The list and the inspector start on the same line under it. Below a
+  720 px frame (`thresholds::STREAMS_QUALITY_TABS_MIN_FRAME`) quality moves into
+  Filters as its first section and shows as a chip when set. The list is a
+  column of `StreamCard`s. Each card has a quality plate, a source · codec
+  headline with audio, language and cam/pack chips, the release name (in the
+  UI face, not mono), an account badge, size, and a health meter. The selected
+  card is raised and its **quality plate is lit** (the lamp), with no side
+  marker. Scroll columns keep `controls::SCROLLBAR_LANE` so the thumb never
+  touches a card.
+- **Inspector**, top to bottom: what the release is (plate, source · codec;
+  range, audio and named languages), why it is suggested, three fact tiles
+  (Size with bitrate, Seeders with the health word, and the account: "In
+  account" / "Not in account" / "Checking…"), the release name with Copy and
+  "Found on <provider> · tracker · Group", Show file, then the play footer:
+  Play/Resume and one line "with <service> · in <player>" (a service switch
+  appears above Play only with two accounts). Nothing repeats the title.
 - **Facts come from one parser**, `kinema_core::release::ReleaseFacts`. A fact
   the release name doesn't state stays unknown and shows as unknown (an em
   dash, "size unknown", "seeders unknown"). A filter never matches an unknown
@@ -243,12 +258,17 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   account, healthy, quality, source, range). Cams, packs when episode releases
   exist, and dead releases outside an account are never suggested. A ranked
   list shows no pin.
-- **Filters popover:** provider (Search on, with refresh), name search, size
-  cap, dynamic range, video codec, audio, packs (episodes) and language. The
-  language facet offers only languages named in the loaded releases, labelled
-  "named in the release": a release that names none is unknown, never "not that
-  language". Active facets show as removable chips with Clear filters.
-- **Remembered vs per visit.** Provider, quality, sort, "in my account" and the
+- **Filters popover**, by weight: Quality (narrow frames only), **Source**
+  (provider with counts and refresh), **Show** (the switches that decide what
+  can play: "Only releases in <service>", with how many are in the account and
+  "Not a readiness check"; "Hide season packs" for episodes), Name, Size, then
+  three folds — **Picture** (codec, dynamic range), **Sound** and
+  **Language** — each showing its selection ("HEVC", "Any · 9 named") while
+  folded. Languages are only those named in the loaded releases, most common
+  first, six shown and the rest behind "Show all"; a release that names none is
+  unknown, never "not that language". At touch phone size the popover is a
+  bottom sheet.
+- **Remembered vs per visit.** Provider, quality, sort, the account filter and the
   Filters facets (range, codec, audio, size cap, hide packs) are remembered in
   settings ([data](data.md#settings-file)). The name search and language last
   for one visit.
