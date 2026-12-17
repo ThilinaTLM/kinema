@@ -49,12 +49,6 @@ impl Default for SimilarGrid {
     }
 }
 impl SimilarGrid {
-    /// Forget loaded titles (refresh); the revealed row count is kept.
-    pub(super) fn reset(&mut self) {
-        self.titles.clear();
-        self.loaded_page = 0;
-        self.total_pages = 0;
-    }
     /// Fold in a page: page 1 replaces, the page after the last loaded one
     /// appends (deduplicated); stale or repeated pages are ignored.
     pub(super) fn merge(&mut self, page: &TmdbPage) {
@@ -343,12 +337,16 @@ mod tests {
     }
 
     #[test]
-    fn reset_keeps_revealed_rows() {
+    fn refreshed_first_page_replaces_loaded_pages_and_keeps_revealed_rows() {
         let mut grid = SimilarGrid::default();
-        grid.merge(&page(1, 1, 0..30));
+        grid.merge(&page(1, 3, 0..20));
+        grid.merge(&page(2, 3, 20..40));
         grid.show_more(6);
-        grid.reset();
-        assert!(grid.is_empty());
+        // Refresh reloads page 1; until then the shown titles stay.
+        grid.merge(&page(1, 2, 100..110));
+        assert_eq!(grid.titles.len(), 10);
+        assert_eq!(grid.titles[0].id, 100);
+        assert_eq!(grid.next_page(), Some(2));
         assert_eq!(grid.rows, INITIAL_ROWS + ROWS_STEP);
     }
 

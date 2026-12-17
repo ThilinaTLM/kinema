@@ -442,6 +442,20 @@ impl AppCoordinator {
         }
     }
     /// The read found no stored row for these coordinates (not a read failure).
+    /// A storage read of this title's personal state, or of its episodes by
+    /// coordinates, is still in flight (writes are reported by `pending`).
+    pub(crate) fn personal_read_in_flight(&self, title: &BrowseTitle) -> bool {
+        let reference = title_ref(title);
+        self.personal_state.requests.values().any(|operation| {
+            match operation {
+                LibraryOperation::ReadTitles(refs) => refs.contains(&reference),
+                LibraryOperation::ReadEpisodes(refs) => refs.iter().any(|episode| {
+                    matches!(episode, EpisodeRef::Coordinates { title, .. } if *title == reference)
+                }),
+                _ => false,
+            }
+        })
+    }
     pub(crate) fn episode_has_no_row(&self, episode: &EpisodeRef) -> bool {
         self.personal_state
             .episode_unmapped
@@ -1046,16 +1060,27 @@ impl AppCoordinator {
         }
         cx.notify();
     }
-    pub(crate) fn load_local_details(&mut self, id: TitleId, cx: &mut Context<Self>) {
+    /// Read the saved detail projection. `refresh` keeps this title's shown
+    /// projection visible until the re-read lands (a failure keeps it too).
+    pub(crate) fn load_local_details(
+        &mut self,
+        id: TitleId,
+        refresh: bool,
+        cx: &mut Context<Self>,
+    ) {
         let reference = self
             .personal_state
             .local_refs
             .get(&id)
             .cloned()
             .unwrap_or(TitleRef::Canonical(id));
+        let same = self
+            .local_details
+            .value()
+            .is_some_and(|detail| detail.metadata.id == id.get());
         self.cancel_details();
         self.personal_state.local_detail_ref = Some(reference.clone());
-        let generation = self.local_details.begin(true);
+        let generation = self.local_details.begin(!(refresh && same));
         if let Err(error) = self.submit_personal(LibraryOperation::Detail(reference), generation) {
             self.local_details.failed(generation, error);
         }

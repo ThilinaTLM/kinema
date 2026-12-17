@@ -38,9 +38,11 @@ mod continuity_tests;
 mod episodes;
 mod facts;
 #[cfg(feature = "ui-probe")]
+pub(crate) mod fixture_store;
+#[cfg(feature = "ui-probe")]
 mod fixtures;
 #[cfg(feature = "ui-probe")]
-pub(crate) use fixtures::local_fixture_title;
+pub(crate) use fixtures::{fixture_records, local_fixture_title};
 mod hero;
 #[cfg(all(test, feature = "ui-probe-test"))]
 mod interaction_tests;
@@ -50,6 +52,8 @@ mod local;
 mod personal;
 mod progress;
 mod recommendations;
+#[cfg(all(test, feature = "ui-probe-test"))]
+mod refresh_tests;
 #[cfg(all(test, feature = "ui-probe-test"))]
 mod scroll_cost_tests;
 mod snapshot;
@@ -723,23 +727,70 @@ impl Detail {
         episodes.sort_by_key(|e| e.number);
         episodes
     }
+    /// The one explicit reload of the whole page: the hero Refresh, the header
+    /// menu's Refresh and every metadata Retry. Provider data bypasses cache
+    /// freshness (details with cast/credits, the open season's episodes, page 1
+    /// of similar titles, the open stream list); personal state (Library,
+    /// watched marks, season tallies, progress) and a Local title's saved
+    /// projection are re-read from storage; artwork misses are retried. Each
+    /// loader cancels its obsolete request and rejects late replies by
+    /// generation; shown values stay until their replacement or failure lands.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         self.title.log_navigation("detail_refresh");
+        // Read before the reloads below: a refresh never forgets who we are.
+        let title_id = self.title_id(cx);
         artwork::refresh_misses("v3-detail", cx);
         self.art_generation = artwork::begin_title_generation("v3-detail", &self.title.key(), cx);
         self.coordinator
             .update(cx, |c, cx| c.title_details(&self.title, true, cx));
         self.ensure_season(true, cx);
+        // Page 1 replaces the grid when it lands; the shown titles stay meanwhile.
         if let Some((kind, id)) = self.similar_source(cx) {
-            self.similar.reset();
             self.coordinator
                 .update(cx, |c, cx| c.load_similar(kind, id, 1, true, cx));
+        }
+        // Episodes first: their read needs the show identity the title read
+        // may replace (a failed title read would leave episodes unread).
+        self.episode_personal_requested.clear();
+        self.ensure_episode_personal(cx);
+        self.ensure_personal(cx);
+        // Reloading details abandons a bulk season change's snapshot read;
+        // ask again so the change completes (or fails visibly).
+        if let Some(request) = self.season_confirm.clone().filter(|r| r.failure.is_none()) {
+            match title_id {
+                Some(id) => self
+                    .coordinator
+                    .update(cx, |c, cx| c.load_season_snapshot(id, request.season, cx)),
+                None => {
+                    self.series_queue.clear();
+                    self.season_confirm = Some(personal::SeasonConfirm {
+                        failure: Some(personal::TRACKING_UNAVAILABLE.to_owned()),
+                        ..request
+                    });
+                }
+            }
         }
         if let (Page::Streams, Some(target)) = (self.page, self.target.clone()) {
             let indexer = *self.indexer.read(cx).value();
             self.coordinator
                 .update(cx, |c, cx| c.refresh_sources(indexer, target, cx));
         }
+        cx.notify();
+    }
+    /// True while any load [`Self::refresh`] (or opening the page) started for
+    /// this title is in flight: the hero Refresh button shows it as busy.
+    pub(crate) fn refresh_busy(&self, cx: &App) -> bool {
+        let c = self.coordinator.read(cx);
+        let season_owned = match &self.title {
+            BrowseTitle::Tmdb(_) => true,
+            BrowseTitle::Local(_) => self.local_tmdb(cx).is_some(),
+            BrowseTitle::Cinemeta(_) => false,
+        };
+        self.meta_status(cx).busy
+            || (season_owned && c.tmdb_season.busy())
+            || (self.similar_source(cx).is_some() && c.similar.busy())
+            || (self.page == Page::Streams && c.sources.busy())
+            || c.personal_read_in_flight(&self.title)
     }
     /// Movies: open the Streams page for the movie.
     fn open_streams(&mut self, cx: &mut Context<Self>) {
@@ -989,10 +1040,10 @@ impl Detail {
         self.pending_return_focus = true;
         cx.notify();
     }
+    /// Retry of a metadata or episode failure: the same whole-page reload as
+    /// Refresh, so the two can never drift apart.
     fn retry_metadata(&mut self, cx: &mut Context<Self>) {
-        self.coordinator
-            .update(cx, |c, cx| c.title_details(&self.title, true, cx));
-        self.ensure_season(true, cx);
+        self.refresh(cx);
     }
     fn retry_streams(&mut self, cx: &mut Context<Self>) {
         if let Some(target) = self.target.clone() {

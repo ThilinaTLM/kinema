@@ -379,8 +379,9 @@ pub struct AppCoordinator {
     pub(crate) fixture_similar: std::collections::HashMap<(u64, u32), crate::tmdb::TmdbPage>,
 }
 impl AppCoordinator {
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        let poll = cx.spawn(async move |this, cx| {
+    /// Owner of the worker polling loop; it ends with the coordinator.
+    fn poll_workers(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(80))
@@ -389,7 +390,18 @@ impl AppCoordinator {
                     break;
                 }
             }
-        });
+        })
+    }
+    /// Design lab only: back this fixture's personal records with a real
+    /// catalog worker over a throwaway store (see `detail::fixture_store`),
+    /// so reads, writes and Refresh go through the production local queue.
+    #[cfg(feature = "ui-probe")]
+    pub(crate) fn fixture_attach_store(&mut self, worker: CatalogWorker, cx: &mut Context<Self>) {
+        self.worker = Ok(worker);
+        self._poll = Self::poll_workers(cx);
+    }
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let poll = Self::poll_workers(cx);
         let mut this = Self {
             worker: CatalogWorker::spawn_default().map_err(|error| { tracing::error!(worker = "catalog", io_kind = ?error.kind(), "UI worker could not start"); error.to_string() }),
             app: AppWorker::spawn().map_err(|error| { tracing::error!(worker = "application", io_kind = ?error.kind(), "UI worker could not start"); error.to_string() }),
@@ -1978,7 +1990,7 @@ impl AppCoordinator {
                         // generation, so late replies still remain stale.
                         self.tmdb_season.begin(true);
                         self.tmdb_season.cancel();
-                        self.load_local_details(local.title_id, cx);
+                        self.load_local_details(local.title_id, refresh, cx);
                         return;
                     }
                 }
@@ -3305,6 +3317,52 @@ mod detail_request_tests {
             c.load_similar(MediaKind::Movie, 91, 2, true, cx);
             assert_eq!(c.similar.value().map(|p| p.page), Some(2));
             assert!(c.similar.error().is_some());
+        });
+    }
+    /// A saved title without a provider route is re-read from storage on
+    /// refresh; its projection stays shown, and a failed read is reported.
+    #[test]
+    fn saved_only_title_refresh_keeps_its_projection_and_reports_failure() {
+        use crate::catalog::library::{LocalDetail, PersonalTitle};
+        use crate::controllers::coordinator::LocalBrowseTitle;
+        use kinema_core::{catalog_normalized::CanonicalTitle, library::TitleId};
+        let canonical = |id: i64| CanonicalTitle {
+            id,
+            kind: MediaKind::Movie,
+            identifiers: vec![],
+            fields: Default::default(),
+            provenance: vec![],
+            ratings: vec![],
+            updated_at: 0,
+        };
+        let detail = |id: i64| LocalDetail {
+            metadata: canonical(id),
+            personal: PersonalTitle {
+                title_id: TitleId::new(id).unwrap_or_else(|| panic!("id")),
+                kind: MediaKind::Movie,
+                added_at: None,
+                has_resume: false,
+                playback_progress: None,
+                movie_watch: None,
+                show_summary: None,
+            },
+            seasons: vec![],
+            episodes: vec![],
+        };
+        let mut cx = TestAppContext::single();
+        let c = cx.new(|cx| AppCoordinator::fixture(vec![], None, cx));
+        c.update(&mut cx, |c, cx| {
+            let saved = BrowseTitle::Local(LocalBrowseTitle::new(canonical(5)));
+            c.title_details(&saved, false, cx);
+            let g = c.local_details.begin(true);
+            c.local_details.fetched(g, detail(5), 1);
+            c.title_details(&saved, true, cx);
+            assert_eq!(c.local_details.value().map(|d| d.metadata.id), Some(5));
+            assert!(c.local_details.error().is_some());
+            // Another title never inherits the shown projection.
+            let other = BrowseTitle::Local(LocalBrowseTitle::new(canonical(6)));
+            c.title_details(&other, true, cx);
+            assert!(c.local_details.value().is_none());
         });
     }
 }

@@ -9,15 +9,12 @@
 //! tooltip and accessible name. Exposed as a checkbox-like toggle whose state
 //! is `Mixed` for partial progress.
 //!
-//! `action_form` shows the same control as a plain verb button ("Mark Season 1
-//! as watched"), for places where the progress is already written next to it
-//! and a state pill would not read as clickable. Its glyph, like every watch
-//! mark, shows the *current* state (empty circle = not watched), never the
-//! result of the click, so all watched controls read the same way.
+//! Its glyph, like every watch mark, shows the *current* state (empty circle
+//! = not watched), never the result of the click; the tooltip names the click.
 use crate::{
     ui::blocks::watch_mark::{WatchMark, WatchMarkState},
     ui::primitives::ToggleState,
-    ui::primitives::button::{Button, ButtonSize, ButtonVariant},
+    ui::primitives::button::{Button, ButtonSize},
 };
 use gpui::{prelude::*, *};
 use kinema_core::watch_progress::{Tally, WatchedState};
@@ -167,7 +164,6 @@ pub struct WatchedToggle {
     compact: bool,
     size: ButtonSize,
     over_art: bool,
-    action_form: bool,
     on_change: Option<Change>,
 }
 
@@ -184,7 +180,6 @@ impl WatchedToggle {
             compact: false,
             size: ButtonSize::Md,
             over_art: false,
-            action_form: false,
             on_change: None,
         }
     }
@@ -227,12 +222,6 @@ impl WatchedToggle {
         self.compact = compact;
         self
     }
-    /// Plain action button labelled with the verb ("Mark Season 1 as
-    /// watched"), glyph showing the resulting state; no count or selected look.
-    pub fn action_form(mut self, action: bool) -> Self {
-        self.action_form = action;
-        self
-    }
     /// Receives the desired value (`true` = all watched).
     pub fn on_change(mut self, f: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(f));
@@ -250,21 +239,6 @@ impl RenderOnce for WatchedToggle {
             self.show_count,
         );
         let name = face.name.clone();
-        if self.action_form {
-            let mut button = Button::new(self.id, face.action.clone())
-                .size(ButtonSize::Sm)
-                .variant(ButtonVariant::Secondary)
-                .glyph(WatchMark::new(face.mark))
-                .busy(self.busy)
-                .name(name);
-            if let Some(reason) = face.blocked_reason.clone() {
-                button = button.disabled_because(reason);
-            }
-            if let (Some(change), Some(desired)) = (self.on_change, face.intent) {
-                button = button.on_click(move |_, window, cx| change(desired, window, cx));
-            }
-            return button;
-        }
         let mut button = Button::new(self.id, face.word.clone())
             .size(self.size)
             .over_art(self.over_art)

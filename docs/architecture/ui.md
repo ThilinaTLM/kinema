@@ -183,9 +183,11 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   in the hero) → About → Cast → Similar.
 - **Season header:** the season tabs' labels and lamp underline sit on the
   content's left edge (the tab padding hangs into the gutter). Under them
-  the season overview across the full content width, clamped to two lines
-  with More/Less. Then one action row: on the left **Mark watched** /
-  **Mark unwatched** and **IMDb** (the season's IMDb episode list; not for
+  the season overview across the full content width, clamped to two lines;
+  **More/Less shows only when the text really wraps past two lines**
+  (measured with `typography::wrapped_lines` at the content width). Then one
+  action row: on the left the same watched toggle as the hero (**Mark
+  watched** / **Watched**) and **IMDb** (the season's IMDb episode list; not for
   Specials or titles without an IMDb id); on the right the meta line
   (`2014–2015 · 16 episodes · 3 of 16 watched`). On narrow widths the meta
   line wraps below the buttons.
@@ -214,6 +216,20 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   remembered like any other.
 - Enrichment arrives asynchronously, is checked by generation, and never moves
   focus.
+- **Refresh reloads the whole page** (`Detail::refresh`, used by the hero
+  **Refresh**, the header menu's Refresh and every metadata/episodes
+  **Retry**, so they cannot drift). Provider data bypasses cache freshness:
+  title details (with cast and credits), the open season's episodes (TMDB
+  and Local), page 1 of similar titles and, on the Streams page, the stream
+  list. Personal state is re-read from storage: Library membership, watched
+  state, show and season tallies, the open season's episode marks and saved
+  progress, plus a Local title's saved projection. Artwork misses are
+  retried. Each loader cancels its obsolete request and rejects late replies
+  by generation; what is shown stays until its replacement lands. A failure
+  is reported (a toast beside the last good provider data, or a Failed
+  personal toggle), never shown as empty or as success. A bulk season change whose snapshot read the reload
+  abandoned is asked again. The Refresh button is busy while any of these
+  loads is in flight (`Detail::refresh_busy`).
 
 ### Streams
 
@@ -453,10 +469,11 @@ over it), aligned with the header's right edge, newest on top.
   hero has membership and watched toggles. The show hero has membership only.
   Episode stills have a top-right watched toggle. The series hero uses a
   tri-state `WatchedToggle` labelled **Mark watched** / **Watched**, with
-  the progress as a quiet caption beside it ("3 of 12 watched"); the season
-  header writes its progress in the meta line ("3 of 8 watched") and offers
-  an outlined verb button beside it (**Mark watched** / **Mark unwatched**;
-  named "Mark Season 1 as watched"). **Every watch glyph shows the current
+  the progress as a quiet caption at the end of the action row, after the
+  icon buttons ("3 of 12 watched"), because it is not a control. The season
+  header uses the same toggle at the small size (named "Mark Season 1 as
+  watched" / "Watched. Mark Season 1 as unwatched") and writes its progress
+  in the meta line ("3 of 8 watched"). **Every watch glyph shows the current
   state** (empty circle = not watched, arc = partly, check = watched), never
   the result of the click; the verb says what the click does. Both apply
   immediately. Tooltips and accessible names describe the *next* action.

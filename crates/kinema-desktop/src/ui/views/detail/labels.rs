@@ -113,20 +113,6 @@ pub(crate) fn mark(watched_now: bool) -> &'static str {
     }
 }
 
-/// The season action under the season tabs: `Mark watched` (or unwatched,
-/// once every episode is watched), named in full for assistive tech.
-pub(super) fn season_action(season: &str, all_watched: bool) -> ActionLabel {
-    let (label, verb) = if all_watched {
-        (MARK_UNWATCHED, "unwatched")
-    } else {
-        (MARK_WATCHED, "watched")
-    };
-    ActionLabel {
-        label: label.to_owned(),
-        name: format!("Mark {season} as {verb}"),
-    }
-}
-
 /// IMDb's episode list for one season of a series. Specials (season 0) have
 /// no stable IMDb season page, so they get none.
 pub(super) fn imdb_season_url(series: &str, season: u32) -> Option<String> {
@@ -189,8 +175,6 @@ mod tests {
                 at: "3:04".into(),
             })
             .label,
-            season_action("Season 1", false).label,
-            season_action("Season 1", true).label,
             mark(true).to_owned(),
             mark(false).to_owned(),
             HERO_WATCHED.none.to_owned(),
@@ -203,16 +187,6 @@ mod tests {
             assert!(!label.ends_with('\u{2026}') && !label.ends_with("..."));
             assert!(label.split_whitespace().count() <= 3, "{label}");
         }
-    }
-
-    #[test]
-    fn season_action_keeps_the_season_in_its_name() {
-        let watch = season_action("Season 1", false);
-        assert_eq!(watch.label, "Mark watched");
-        assert_eq!(watch.name, "Mark Season 1 as watched");
-        let unwatch = season_action("Specials", true);
-        assert_eq!(unwatch.label, "Mark unwatched");
-        assert_eq!(unwatch.name, "Mark Specials as unwatched");
     }
 
     #[test]

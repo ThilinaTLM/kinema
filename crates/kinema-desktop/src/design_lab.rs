@@ -2725,6 +2725,19 @@ impl ProductionScene {
             });
             cx.new(|cx| Transfers::new(coordinator.clone(), cx)).into()
         } else {
+            // Saved (Local) titles keep their personal records in a throwaway
+            // store behind the real catalog worker, so Refresh re-reads them.
+            // `-failed` scenes have no store: their read fails visibly.
+            if let Some(records) = crate::ui::views::detail::fixture_records(series, scene)
+                .filter(|_| matches!(title, BrowseTitle::Local(_)))
+            {
+                match crate::ui::views::detail::fixture_store::spawn(&title, records) {
+                    Ok(worker) => {
+                        coordinator.update(cx, |c, cx| c.fixture_attach_store(worker, cx))
+                    }
+                    Err(error) => tracing::warn!(%error, "Lab store unavailable"),
+                }
+            }
             let palette =
                 (scene != "detail-live-no-art").then_some(crate::artwork::ArtworkPalette {
                     primary: [27, 73, 102],

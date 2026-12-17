@@ -19,15 +19,11 @@ use crate::{
 };
 use kinema_core::watch_progress::{self, Tally, WatchedState};
 
-/// Longer overviews get a More/Less toggle; three lines hold roughly this much.
-const OVERVIEW_TOGGLE_CHARS: usize = 220;
+/// The season overview is clamped to this many lines; More/Less shows only
+/// when the text actually wraps past it.
+const OVERVIEW_LINES: usize = 2;
 const POSTER_RATIO: f32 = 2. / 3.;
 const STILL_RATIO: f32 = 16. / 9.;
-
-/// Whether an overview is long enough to need More/Less.
-pub(super) fn overview_needs_toggle(text: &str) -> bool {
-    text.chars().count() > OVERVIEW_TOGGLE_CHARS
-}
 
 /// `2008-10-14` -> `14 Oct 2008`; anything unparseable yields `None`.
 pub(super) fn display_date(iso: &str) -> Option<String> {
@@ -690,6 +686,7 @@ impl Detail {
     fn season_details(
         &mut self,
         season: u32,
+        width: Pixels,
         marks: &[watch_progress::EpisodeMark],
         cx: &mut Context<Self>,
     ) -> (AnyElement, Option<AnyElement>) {
@@ -757,7 +754,10 @@ impl Detail {
             )
             .into_any_element();
         let open = self.season_overview_open == Some(season);
-        let long = overview.as_deref().is_some_and(overview_needs_toggle);
+        let long = overview.as_deref().is_some_and(|text| {
+            crate::ui::theme::typography::wrapped_lines(cx, TextRole::Body, text, width)
+                > OVERVIEW_LINES
+        });
         let overview = overview.map(|text| {
             div()
                 .w_full()
@@ -769,7 +769,7 @@ impl Detail {
                         .w_full()
                         .text(TextRole::Body)
                         .text_color(p.ink_2)
-                        .when(!open, |el| el.clamp_lines(2))
+                        .when(!open, |el| el.clamp_lines(OVERVIEW_LINES))
                         .child(text),
                 )
                 .when(long, |el| {
@@ -808,8 +808,7 @@ impl Detail {
         pending: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        use crate::ui::blocks::watched_toggle::{WatchedLabels, face};
-        let subject = personal::season_label(season);
+        use crate::ui::blocks::watched_toggle::WatchedToggle;
         let unavailable = if !ready {
             Some(personal::TRACKING_UNAVAILABLE)
         } else if tally.is_none() {
@@ -821,28 +820,20 @@ impl Detail {
             watched: 0,
             total: count as usize,
         });
-        let face = face(tally, WatchedLabels::DEFAULT, &subject, unavailable, false);
-        let text = labels::season_action(
-            &subject,
-            tally.state() == Some(watch_progress::WatchedState::All),
-        );
-        let mut button = Button::new("season-watched", text.label)
+        let weak = cx.entity().downgrade();
+        let mut toggle = WatchedToggle::new("season-watched", tally)
+            .labels(labels::HERO_WATCHED)
+            .subject(personal::season_label(season))
+            .show_count(false)
             .size(ButtonSize::Sm)
-            .variant(ButtonVariant::Secondary)
-            .glyph(WatchMark::new(face.mark))
             .busy(pending)
-            .name(text.name.clone());
-        match face.blocked_reason {
-            Some(reason) => button = button.disabled_because(reason),
-            None => button = button.tooltip(text.name),
-        }
-        if let Some(desired) = face.intent {
-            let weak = cx.entity().downgrade();
-            button = button.on_click(move |_, _, cx| {
-                let _ = weak.update(cx, |d, cx| d.request_season(season, desired, cx));
+            .on_change(move |wanted, _, cx| {
+                let _ = weak.update(cx, |d, cx| d.request_season(season, wanted, cx));
             });
+        if let Some(reason) = unavailable {
+            toggle = toggle.unavailable(reason);
         }
-        button.into_any_element()
+        toggle.into_any_element()
     }
 
     /// Seasons as text tabs with the lamp underline when they fit on one
@@ -860,7 +851,7 @@ impl Detail {
     ) -> AnyElement {
         let order = tile_order(&self.season_options);
         let tabs_fit = SEASON_TAB_ESTIMATE * order.len() as f32 <= width;
-        let (facts, overview) = self.season_details(season, marks, cx);
+        let (facts, overview) = self.season_details(season, width, marks, cx);
         let selector = if tabs_fit {
             let weak = cx.entity().downgrade();
             div()
@@ -1307,12 +1298,6 @@ mod tests {
         );
         assert_eq!(display_date("2024-13-02"), None);
         assert_eq!(display_date("soon"), None);
-    }
-
-    #[test]
-    fn long_overviews_get_a_toggle() {
-        assert!(!overview_needs_toggle("Short."));
-        assert!(overview_needs_toggle(&"word ".repeat(80)));
     }
 
     #[test]

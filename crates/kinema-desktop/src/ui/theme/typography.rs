@@ -62,6 +62,27 @@ pub struct TypeSpec {
     pub weight: FontWeight,
 }
 
+/// Lines `text` wraps to at `width` in `role` (paragraph breaks count).
+/// For deciding whether a clamp hides anything, e.g. whether More/Less is
+/// needed; uses GPUI's own wrapper, so it matches the rendered text.
+pub fn wrapped_lines(cx: &gpui::App, role: TextRole, text: &str, width: Pixels) -> usize {
+    let spec = role.spec();
+    let font = gpui::Font {
+        family: spec.family.into(),
+        weight: spec.weight,
+        ..gpui::font(spec.family)
+    };
+    let mut wrapper = cx.text_system().line_wrapper(font, spec.size);
+    text.split('\n')
+        .map(|line| {
+            let fragments = [gpui::LineFragment::text(line)];
+            1 + wrapper
+                .wrap_line(&fragments, width, gpui::IndentAdjustment::NoIndent)
+                .count()
+        })
+        .sum()
+}
+
 /// How much one `Metrics::type_step` grows every role (TV couch distance).
 const STEP_SCALE: f32 = 1.25;
 

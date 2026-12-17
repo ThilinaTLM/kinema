@@ -102,7 +102,7 @@ impl Detail {
                     c.details.begin(true);c.details.cancel();c.tmdb_details.begin(true);c.tmdb_details.cancel();
                 }
                 BrowseTitle::Tmdb(t)=>{
-                    let raw=serde_json::json!({"id":t.id,"name":t.name,"title":t.name,"overview":t.overview,"poster_path":"/show-poster.jpg","backdrop_path":"/show-backdrop.jpg","first_air_date":"2024-03-02","release_date":"2024-10-11","external_ids":{"imdb_id":"tt1234567"},"genres":[{"name":"Drama"},{"name":"Mystery"}],"seasons":if series{serde_json::json!([{"season_number":0,"name":"Specials","episode_count":1},{"season_number":1,"name":"Announced","episode_count":0},{"season_number":2,"name":"Season 2","episode_count":8},{"season_number":3,"name":"Season 3","episode_count":3}])}else{serde_json::json!([])}}).to_string();
+                    let raw=serde_json::json!({"id":t.id,"name":t.name,"title":t.name,"overview":t.overview,"poster_path":"/show-poster.jpg","backdrop_path":"/show-backdrop.jpg","first_air_date":"2024-03-02","release_date":"2024-10-11","external_ids":{"imdb_id":"tt1234567"},"genres":[{"name":"Drama"},{"name":"Mystery"}],"seasons":if series{serde_json::json!([{"season_number":0,"name":"Specials","episode_count":1},{"season_number":1,"name":"Announced","episode_count":0},{"season_number":2,"name":"Season 2","episode_count":8,"overview":"The station goes dark for a winter. A synthetic season overview, long enough to wrap past two lines at desktop widths so the More and Less toggle has something to reveal: the crew rations power, the signal returns at the worst moment, and the harbor learns that some answers arrive only when nobody is left to listen."},{"season_number":3,"name":"Season 3","episode_count":3,"overview":"A short season overview."}])}else{serde_json::json!([])}}).to_string();
                     let TmdbData::Details(mut details)=crate::tmdb::decode_fixture_response(&TmdbQuery::Details{kind:t.kind,id:t.id},&raw).unwrap_or_else(|e|panic!("TMDB fixture DTO: {e}")) else{unreachable!()};
                     details.title.display=t.display.clone();
                     details.facts=full_facts(series);
@@ -297,7 +297,7 @@ fn fixture_streams(series: bool) -> Vec<SourceCandidate> {
 }
 
 #[cfg(feature = "ui-probe")]
-fn local_fixture_episodes() -> Vec<crate::catalog::library::LocalEpisode> {
+pub(super) fn local_fixture_episodes() -> Vec<crate::catalog::library::LocalEpisode> {
     use crate::catalog::library::{LocalEpisode, PersonalEpisode};
     use kinema_core::{
         catalog_normalized::{CanonicalChild, ChildKind, FieldValue},
@@ -321,7 +321,7 @@ fn local_fixture_episodes() -> Vec<crate::catalog::library::LocalEpisode> {
             );
             fields.insert("air_date".into(), FieldValue::Text("2024-03-02".into()));
             fields.insert("runtime_minutes".into(), FieldValue::Integer(48));
-            let id = 1000 + i64::from(season) * 100 + i64::from(n);
+            let id = fixture_episode_id(season, n);
             out.push(LocalEpisode {
                 season,
                 metadata: CanonicalChild {
@@ -353,6 +353,12 @@ fn local_fixture_episodes() -> Vec<crate::catalog::library::LocalEpisode> {
         }
     }
     out
+}
+
+/// Canonical id of a Local fixture episode (also its id in the lab store).
+#[cfg(feature = "ui-probe")]
+pub(crate) fn fixture_episode_id(season: u32, number: u32) -> i64 {
+    1000 + i64::from(season) * 100 + i64::from(number)
 }
 
 /// Offline canonical title for production-screen Local fixtures.
@@ -391,7 +397,9 @@ pub(crate) fn local_fixture_title(series: bool) -> BrowseTitle {
         FieldValue::Integer(2024),
     );
     if series {
-        fields.insert("season_count".into(), FieldValue::Integer(3));
+        // Regular seasons and their episodes (Specials are counted apart).
+        fields.insert("season_count".into(), FieldValue::Integer(2));
+        fields.insert("episode_count".into(), FieldValue::Integer(11));
     } else {
         fields.insert("runtime_minutes".into(), FieldValue::Integer(118));
     }
@@ -441,13 +449,70 @@ fn fixture_progress(
     }
 }
 
+/// What a Local lab scene has saved, as personal records. One source for both
+/// the coordinator snapshot (`Detail::seed_personal_fixture`) and the lab's
+/// throwaway store (`fixture_store`), so a re-read returns exactly this.
+#[cfg(feature = "ui-probe")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FixtureRecords {
+    pub(crate) added_at: Option<i64>,
+    /// Movie watch row, if stored.
+    pub(crate) movie_watched: Option<bool>,
+    /// Movie checkpoint `(position_ms, duration_ms)`.
+    pub(crate) movie_checkpoint: Option<(i64, Option<i64>)>,
+    /// Stored episode watch rows `(season, episode, watched)`.
+    pub(crate) episode_watch: Vec<(u32, u32, bool)>,
+    /// Episode checkpoint `(season, episode, position_ms, duration_ms)`.
+    pub(crate) episode_checkpoint: Option<(u32, u32, i64, Option<i64>)>,
+}
+
+/// `scene` suffixes: `-failed` has no records (the read visibly fails offline),
+/// `-unsaved` is not saved/unwatched, `-resume` adds unwatched checkpoints
+/// (movie 24:18 of 1:40:00; series E3, or E2 on `streams` scenes, at 12:05 of
+/// 45:00), otherwise saved with S1 E1, E2 and E5 watched.
+#[cfg(feature = "ui-probe")]
+pub(crate) fn fixture_records(series: bool, scene: &str) -> Option<FixtureRecords> {
+    if scene.ends_with("-failed") {
+        return None;
+    }
+    let unsaved = scene.ends_with("-unsaved");
+    let resume = scene.contains("-resume");
+    // The streams scene opens E02, so its checkpoint (and unwatched state) is E02.
+    let resume_episode = if scene.ends_with("streams") { 2 } else { 3 };
+    let episode_watch = if series {
+        local_fixture_episodes()
+            .iter()
+            .map(|e| {
+                let (season, number) = (e.season, e.metadata.number);
+                let on = !unsaved
+                    && matches!((season, number), (1, 1 | 2 | 5))
+                    && !(resume && number == resume_episode);
+                (season, number, on)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Some(FixtureRecords {
+        added_at: (!unsaved).then_some(1_700_000_000_000),
+        movie_watched: (!series && !unsaved).then_some(!resume),
+        movie_checkpoint: (!series && resume).then_some((1_458_000, Some(6_000_000))),
+        episode_watch,
+        episode_checkpoint: (series && resume).then_some((
+            1,
+            resume_episode,
+            725_000,
+            Some(2_700_000),
+        )),
+    })
+}
+
 #[cfg(feature = "ui-probe")]
 impl Detail {
-    /// Seed shared personal snapshots for a native fixture. This mirrors committed
-    /// state only for capture; nothing persists and no write is simulated.
-    /// `scene` suffixes: `-failed` seeds nothing (the read visibly fails offline),
-    /// `-unsaved` seeds not saved/unwatched, `-resume` adds unwatched checkpoints
-    /// (movie 24:18 of 1:40:00; series E3 at 12:05 of 45:00), otherwise saved with some watched.
+    /// Seed shared personal snapshots for a native fixture from
+    /// [`fixture_records`]. The design lab also writes the same records to its
+    /// throwaway store, so a Refresh re-read finds them there; tests without a
+    /// store see only this snapshot.
     /// `-resume-playing` (series) also shows the inline play panel resuming E3.
     pub(crate) fn seed_personal_fixture(&mut self, scene: &str, cx: &mut Context<Self>) {
         use crate::{
@@ -455,19 +520,12 @@ impl Detail {
             controllers::coordinator::EpisodeRef,
         };
         use kinema_core::library::{EpisodeId, ShowSummary, WatchState};
-        if scene.ends_with("-failed") {
-            return;
-        }
         let BrowseTitle::Local(local) = self.title.clone() else {
             return;
         };
-        let unsaved = scene.ends_with("-unsaved");
         let series = self.is_series();
-        let watched = |on: bool| {
-            Some(WatchState {
-                watched: on,
-                updated_at: 1,
-            })
+        let Some(records) = fixture_records(series, scene) else {
+            return;
         };
         let resume = scene.contains("-resume");
         if resume && scene.ends_with("streams") {
@@ -480,68 +538,61 @@ impl Detail {
         if resume && scene.ends_with("-clear") {
             self.clear_confirm = Some(series.then_some((1, 3)));
         }
-        let movie_watch = (!series && !unsaved).then_some(WatchState {
-            watched: !resume,
-            updated_at: 1,
-        });
-        let movie_checkpoint = (!series && resume).then_some((1_458_000, Some(6_000_000)));
+        let watched = |on: bool| {
+            Some(WatchState {
+                watched: on,
+                updated_at: 1,
+            })
+        };
+        let movie_watch = records.movie_watched.and_then(watched);
         let personal = PersonalTitle {
             title_id: local.title_id,
             kind: local.metadata.kind,
-            added_at: (!unsaved).then_some(1_700_000_000_000),
-            has_resume: resume,
+            added_at: records.added_at,
+            has_resume: records.episode_checkpoint.is_some()
+                || (records.movie_checkpoint.is_some() && records.movie_watched != Some(true)),
             playback_progress: (!series).then(|| {
                 fixture_progress(
                     kinema_core::watch_progress::PlaybackProgressTarget::Movie(local.title_id),
                     movie_watch,
-                    movie_checkpoint,
+                    records.movie_checkpoint,
                 )
             }),
             movie_watch,
-            show_summary: series.then_some(ShowSummary {
-                watched: if unsaved { 0 } else { 3 },
-                total: 12,
+            show_summary: series.then(|| ShowSummary {
+                watched: records.episode_watch.iter().filter(|e| e.2).count(),
+                total: records.episode_watch.len(),
                 complete: true,
             }),
         };
         let mut episodes = Vec::new();
-        if series {
-            for e in local_fixture_episodes() {
-                // The streams scene opens E02, so its checkpoint (and unwatched state) is E02.
-                let resume_episode = if scene.ends_with("streams") { 2 } else { 3 };
-                let on = !unsaved
-                    && matches!((e.season, e.metadata.number), (1, 1 | 2 | 5))
-                    && !(resume && e.metadata.number == resume_episode);
-                let reference = EpisodeRef::Coordinates {
-                    title: self.title.personal_ref(),
-                    season: e.season,
-                    episode: e.metadata.number,
-                };
-                self.episode_personal_requested.insert((
-                    local.title_id,
-                    e.season,
-                    e.metadata.number,
-                ));
-                let episode_id =
-                    EpisodeId::new(e.metadata.id).unwrap_or_else(|| panic!("fixture id"));
-                let checkpoint =
-                    (resume && !on && (e.season, e.metadata.number) == (1, resume_episode))
-                        .then_some((725_000, Some(2_700_000)));
-                episodes.push((
-                    reference,
-                    PersonalEpisode {
-                        episode_id,
-                        watch: watched(on),
-                        playback_progress: fixture_progress(
-                            kinema_core::watch_progress::PlaybackProgressTarget::Episode(
-                                episode_id,
-                            ),
-                            watched(on),
-                            checkpoint,
-                        ),
-                    },
-                ));
-            }
+        for (season, number, on) in &records.episode_watch {
+            let (season, number, on) = (*season, *number, *on);
+            let reference = EpisodeRef::Coordinates {
+                title: self.title.personal_ref(),
+                season,
+                episode: number,
+            };
+            self.episode_personal_requested
+                .insert((local.title_id, season, number));
+            let episode_id = EpisodeId::new(fixture_episode_id(season, number))
+                .unwrap_or_else(|| panic!("fixture id"));
+            let checkpoint = records
+                .episode_checkpoint
+                .filter(|(s, n, ..)| (*s, *n) == (season, number))
+                .map(|(.., position, duration)| (position, duration));
+            episodes.push((
+                reference,
+                PersonalEpisode {
+                    episode_id,
+                    watch: watched(on),
+                    playback_progress: fixture_progress(
+                        kinema_core::watch_progress::PlaybackProgressTarget::Episode(episode_id),
+                        watched(on),
+                        checkpoint,
+                    ),
+                },
+            ));
         }
         let title = self.title.clone();
         self.coordinator.update(cx, |c, cx| {

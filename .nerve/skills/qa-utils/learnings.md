@@ -56,6 +56,15 @@ that no longer matches what you see.
   Arrow keys move through the grid and scroll it. Test remote navigation with
   arrow keys, not Tab. (confirmed 2026-12-16)
 
+## `detail-live-local-*`
+
+- **Personal state lives in a throwaway SQLite store** behind the real catalog
+  worker (except `-failed` scenes, whose reads fail on purpose), so `click
+  button=Refresh` re-reads the same Library, watched and progress values: a
+  `diff` before and after shows only the focused Refresh button. Provider
+  metadata is offline, and these scenes show no toasts (the main window owns
+  them), so a refresh failure is not visible here. (confirmed 2026-12-17)
+
 ## Settings window
 
 - **The sidebar's page tabs have empty names** (`page tab ''`), so

@@ -214,7 +214,8 @@ impl Detail {
             title: title.name().to_owned().into(),
             over_art,
         });
-        // Action row: primary, Watch, Library | Refresh, IMDb. All share one
+        // Action row: primary, Watch, Library, Refresh, IMDb, then the
+        // watched progress as a caption. The buttons share one
         // Button face; Watch and Library collapse to icons when narrow.
         let compact = layout::compact_actions(viewport);
         // Continue and Resume play without the stream list; this is the way back to it.
@@ -230,7 +231,7 @@ impl Detail {
             );
         }
         // Watched: the state word or the action; progress is a quiet
-        // caption beside it, never part of the label.
+        // caption at the end of the row, never part of the label.
         let (watched, caption) = if self.is_series() {
             (
                 self.series_watched_toggle(cx),
@@ -247,17 +248,6 @@ impl Detail {
                 .size(ButtonSize::Lg)
                 .over_art(over_art),
         );
-        if let Some(caption) = caption.filter(|_| !compact) {
-            banner = banner.secondary(
-                div()
-                    .debug_selector(|| "detail-watched-caption".into())
-                    .text(TextRole::Label)
-                    .tabular()
-                    .text_color(p.ink_3)
-                    .pr(s::S8)
-                    .child(caption),
-            );
-        }
         // Library: "Add to Library" / "In Library"; a bookmark glyph when narrow.
         banner = banner.secondary(
             self.membership_toggle(cx)
@@ -271,6 +261,7 @@ impl Detail {
                 .square(true)
                 .icon(IconName::Refresh)
                 .over_art(over_art)
+                .busy(self.refresh_busy(cx))
                 .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
         );
         if let Some(id) = title.imdb() {
@@ -282,6 +273,19 @@ impl Detail {
                     .icon(IconName::ExternalLink)
                     .over_art(over_art)
                     .on_click(move |_, _, cx| cx.open_url(&url)),
+            );
+        }
+
+        // Progress is text, not a control: it ends the row.
+        if let Some(caption) = caption.filter(|_| !compact) {
+            banner = banner.secondary(
+                div()
+                    .debug_selector(|| "detail-watched-caption".into())
+                    .pl(s::S4)
+                    .text(TextRole::Label)
+                    .tabular()
+                    .text_color(p.ink_3)
+                    .child(caption),
             );
         }
 
