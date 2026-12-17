@@ -3,36 +3,9 @@
 //! the coordinator; the view keeps only each row's status.
 use super::*;
 use crate::{
-    app::{OpenSubtitlesAllowance, OpenSubtitlesEdit, OpenSubtitlesPart},
+    app::{CredentialFailure, CredentialTarget, OpenSubtitlesAllowance, VerifiedAccount},
     credentials::OpenSubtitlesStatus,
 };
-
-/// The coordinator action for a row operation; `None` for a save without a value.
-pub(super) fn action(
-    part: OpenSubtitlesPart,
-    operation: CredentialOperation,
-    value: Option<SecretString>,
-    username: Option<SecretString>,
-) -> Option<AppAction> {
-    Some(match (part, operation) {
-        (OpenSubtitlesPart::ApiKey, CredentialOperation::Save) => {
-            AppAction::EditOpenSubtitles(OpenSubtitlesEdit::ApiKey(value?))
-        }
-        (OpenSubtitlesPart::Login, CredentialOperation::Save) => {
-            AppAction::EditOpenSubtitles(OpenSubtitlesEdit::Login {
-                username: username?,
-                password: value?,
-            })
-        }
-        (OpenSubtitlesPart::ApiKey, CredentialOperation::Remove) => {
-            AppAction::EditOpenSubtitles(OpenSubtitlesEdit::RemoveApiKey)
-        }
-        (OpenSubtitlesPart::Login, CredentialOperation::Remove) => {
-            AppAction::EditOpenSubtitles(OpenSubtitlesEdit::RemoveLogin)
-        }
-        (part, CredentialOperation::Test) => AppAction::CheckOpenSubtitles(part),
-    })
-}
 
 fn stored(present: bool) -> AccountStatus {
     if present {
@@ -49,13 +22,13 @@ pub(super) fn success_status(
     outcome: &AppOutcome,
 ) -> AccountStatus {
     match (outcome, account.opensubtitles()) {
-        (AppOutcome::OpenSubtitles { status }, Some(OpenSubtitlesPart::ApiKey)) => {
+        (AppOutcome::OpenSubtitles { status }, Some(CredentialTarget::OpenSubtitlesKey)) => {
             stored(status.api_key)
         }
-        (AppOutcome::OpenSubtitles { status }, Some(OpenSubtitlesPart::Login)) => {
-            stored(status.login)
-        }
-        (AppOutcome::OpenSubtitlesChecked { .. }, _) => AccountStatus::Verified,
+        (AppOutcome::OpenSubtitles { status }, Some(_)) => stored(status.login),
+        (AppOutcome::CredentialSaved { .. }, _) => AccountStatus::Saved,
+        (AppOutcome::CredentialRemoved { .. }, _) => AccountStatus::Missing,
+        (AppOutcome::CredentialChecked { .. }, _) => AccountStatus::Verified,
         _ => match operation {
             CredentialOperation::Save => AccountStatus::Saved,
             CredentialOperation::Remove => AccountStatus::Missing,
@@ -123,16 +96,21 @@ impl SettingsWindow {
         account: Account,
         operation: CredentialOperation,
         event: &crate::app::AppEvent,
-        failure: Option<String>,
+        failure: Option<(AccountStatus, String)>,
     ) -> AccountStatus {
         self.os_note = None;
-        if let Some(message) = failure {
-            let mut status = AccountStatus::failure(&message);
+        if let Some((mut status, message)) = failure {
             // A rejected key found while testing the login belongs to the key row.
             if account == Account::OpenSubtitlesLogin
-                && message
-                    == crate::providers::opensubtitles::OpenSubtitlesError::ApiKeyRejected
-                        .to_string()
+                && matches!(
+                    event.outcome,
+                    AppOutcome::CredentialChecked {
+                        result: Err(CredentialFailure::Rejected(
+                            CredentialTarget::OpenSubtitlesKey
+                        )),
+                        ..
+                    }
+                )
             {
                 self.status
                     .insert(Account::OpenSubtitlesKey, AccountStatus::Rejected);
@@ -141,8 +119,12 @@ impl SettingsWindow {
             self.show_error(account.label(), message);
             return status;
         }
-        if let AppOutcome::OpenSubtitlesChecked {
-            allowance: Some(allowance),
+        if let AppOutcome::CredentialChecked {
+            result:
+                Ok(VerifiedAccount {
+                    allowance: Some(allowance),
+                    ..
+                }),
             ..
         } = &event.outcome
         {

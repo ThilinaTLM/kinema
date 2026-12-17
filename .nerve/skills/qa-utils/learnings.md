@@ -67,7 +67,9 @@ that no longer matches what you see.
 
 ## Settings window
 
-- **The sidebar's page tabs have empty names** (`page tab ''`), so
-  `page tab:Accounts` matches nothing. Use the ref from `tree -i`, or
-  `page tab --nth N` in the order General, Accounts, Playback, Keyboard &
-  Mouse, Storage, Appearance, About. (confirmed 2026-12-16)
+- **The `settings-*` scenes open their own 920×640 window**, so `--profile`
+  and `--size` at `start` do not size it; run `resize 360x780` (etc.) after
+  `start`. At phone width the page has a `button 'Back to Settings'` that
+  returns to the section list (`page tab:Storage` opens a section). There is
+  no drag command: drag a subtitle row with `xdotool mousedown`/`mousemove`/
+  `mouseup` on the session's display (`status` prints it). (confirmed 2026-12-17)

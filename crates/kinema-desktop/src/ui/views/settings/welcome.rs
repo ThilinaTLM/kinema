@@ -82,7 +82,7 @@ impl SettingsWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut view = Self::build(coordinator, Section::General, true, window, cx);
+        let mut view = Self::build(coordinator, Section::Services, true, window, cx);
         view.welcome = Some(Welcome {
             step: WelcomeStep::Metadata,
             primary: cx.focus_handle().tab_stop(true),

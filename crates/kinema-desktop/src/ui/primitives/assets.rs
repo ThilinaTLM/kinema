@@ -42,6 +42,7 @@ macro_rules! glyph {
 }
 
 glyphs! {
+    "appearance",
     "arrow-left",
     "arrow-up",
     "bell",
@@ -58,6 +59,7 @@ glyphs! {
     "cloud-download",
     "compass",
     "copy",
+    "database",
     "download",
     "error",
     "external-link",
@@ -69,6 +71,7 @@ glyphs! {
     "fullscreen",
     "fullscreen-exit",
     "grid",
+    "grip",
     "history",
     "info",
     "key",
@@ -81,6 +84,7 @@ glyphs! {
     "more",
     "pause",
     "play",
+    "plugs",
     "plus",
     "power",
     "refresh",

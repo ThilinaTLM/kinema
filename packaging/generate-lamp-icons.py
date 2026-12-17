@@ -108,6 +108,11 @@ GLYPHS = {
     # Client-side window controls (header title bar).
     "window-maximize": ("square", "Window control"),
     "window-restore": ("copy-simple", "Window control"),
+    # Settings sidebar and reorderable lists (docs/proposals/settings-redesign.md).
+    "appearance": ("circle-half", "Settings"),
+    "database": ("database", "Settings"),
+    "grip": ("dots-six-vertical", "Drag handle"),
+    "plugs": ("plugs-connected", "Settings"),
 }
 
 # IconName variant -> (Kinema glyph, style). Two variants become styles.
@@ -175,6 +180,10 @@ ICON_NAMES = {
     "User": ("user", "regular"),
     "WindowMaximize": ("window-maximize", "regular"),
     "WindowRestore": ("window-restore", "regular"),
+    "Appearance": ("appearance", "regular"),
+    "Database": ("database", "regular"),
+    "Grip": ("grip", "regular"),
+    "Plugs": ("plugs", "regular"),
 }
 
 TODO = [

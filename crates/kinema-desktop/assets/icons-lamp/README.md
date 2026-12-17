@@ -24,6 +24,7 @@ The Lamp fonts have no ★ (U+2605); draw ratings with the `star` glyph.
 
 | Kinema | Phosphor | Note |
 | --- | --- | --- |
+| `appearance` | [`circle-half`](https://phosphoricons.com/?q=circle-half) | Settings |
 | `arrow-left` | [`arrow-left`](https://phosphoricons.com/?q=arrow-left) |  |
 | `arrow-up` | [`arrow-up`](https://phosphoricons.com/?q=arrow-up) |  |
 | `bell` | [`bell`](https://phosphoricons.com/?q=bell) |  |
@@ -40,6 +41,7 @@ The Lamp fonts have no ★ (U+2605); draw ratings with the `star` glyph.
 | `cloud-download` | [`cloud-arrow-down`](https://phosphoricons.com/?q=cloud-arrow-down) | Board |
 | `compass` | [`compass`](https://phosphoricons.com/?q=compass) |  |
 | `copy` | [`copy`](https://phosphoricons.com/?q=copy) |  |
+| `database` | [`database`](https://phosphoricons.com/?q=database) | Settings |
 | `download` | [`download-simple`](https://phosphoricons.com/?q=download-simple) |  |
 | `error` | [`warning-circle`](https://phosphoricons.com/?q=warning-circle) |  |
 | `external-link` | [`arrow-square-out`](https://phosphoricons.com/?q=arrow-square-out) |  |
@@ -51,6 +53,7 @@ The Lamp fonts have no ★ (U+2605); draw ratings with the `star` glyph.
 | `fullscreen` | [`corners-out`](https://phosphoricons.com/?q=corners-out) |  |
 | `fullscreen-exit` | [`corners-in`](https://phosphoricons.com/?q=corners-in) |  |
 | `grid` | [`squares-four`](https://phosphoricons.com/?q=squares-four) | Board |
+| `grip` | [`dots-six-vertical`](https://phosphoricons.com/?q=dots-six-vertical) | Drag handle |
 | `history` | [`clock-counter-clockwise`](https://phosphoricons.com/?q=clock-counter-clockwise) | Board |
 | `info` | [`info`](https://phosphoricons.com/?q=info) |  |
 | `key` | [`key`](https://phosphoricons.com/?q=key) |  |
@@ -63,6 +66,7 @@ The Lamp fonts have no ★ (U+2605); draw ratings with the `star` glyph.
 | `more` | [`dots-three`](https://phosphoricons.com/?q=dots-three) |  |
 | `pause` | [`pause`](https://phosphoricons.com/?q=pause) |  |
 | `play` | [`play`](https://phosphoricons.com/?q=play) |  |
+| `plugs` | [`plugs-connected`](https://phosphoricons.com/?q=plugs-connected) | Settings |
 | `plus` | [`plus`](https://phosphoricons.com/?q=plus) |  |
 | `power` | [`power`](https://phosphoricons.com/?q=power) |  |
 | `refresh` | [`arrows-clockwise`](https://phosphoricons.com/?q=arrows-clockwise) |  |
@@ -160,6 +164,10 @@ Transport controls (play, pause, skip, stop) default to Fill, as on the board.
 | `IconName::User` | `user.regular.svg` |
 | `IconName::WindowMaximize` | `window-maximize.regular.svg` |
 | `IconName::WindowRestore` | `window-restore.regular.svg` |
+| `IconName::Appearance` | `appearance.regular.svg` |
+| `IconName::Database` | `database.regular.svg` |
+| `IconName::Grip` | `grip.regular.svg` |
+| `IconName::Plugs` | `plugs.regular.svg` |
 
 ## TODO: Kinema redraws
 

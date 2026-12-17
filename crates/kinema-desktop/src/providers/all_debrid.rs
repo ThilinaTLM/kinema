@@ -1,5 +1,7 @@
 //! AllDebrid v4 upload/files/unlock and v4.1 status; no deprecated instant lookup.
-use super::{DebridClient, DebridError, PreparedTorrent, ResolvedMedia, http, resolved};
+use super::{
+    AccountInfo, DebridClient, DebridError, PreparedTorrent, ResolvedMedia, account, http, resolved,
+};
 use kinema_core::sources::{RemoteFile, TorrentSource};
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
@@ -30,17 +32,42 @@ fn envelope(value: Value) -> Result<Value, DebridError> {
         _ => Err(DebridError::Malformed),
     }
 }
-pub(super) fn check_account(client: &DebridClient, cancel: &AtomicBool) -> Result<(), DebridError> {
+pub(super) fn check_account(
+    client: &DebridClient,
+    cancel: &AtomicBool,
+) -> Result<AccountInfo, DebridError> {
     let data = envelope(http::json(
         client.request(reqwest::Method::GET, &["v4", "user"])?,
         cancel,
     )?)?;
-    let account = data.get("user").ok_or(DebridError::Malformed)?;
-    http::text(account, "username")?;
-    if account.get("isPremium").and_then(Value::as_bool).is_none() {
-        return Err(DebridError::Malformed);
-    }
-    http::check(cancel)
+    http::check(cancel)?;
+    account_info(&data, account::now())
+}
+
+/// GET v4/user `data.user`: a nonempty `username` and boolean `isPremium` prove
+/// authentication. `premiumUntil` is a Unix timestamp, 0 when not premium (the
+/// docs' example sends it as a string, so both forms are accepted).
+pub(super) fn account_info(data: &Value, now: u64) -> Result<AccountInfo, DebridError> {
+    let user = data.get("user").ok_or(DebridError::Malformed)?;
+    let username = account::username(http::text(user, "username")?);
+    let premium = user
+        .get("isPremium")
+        .and_then(Value::as_bool)
+        .ok_or(DebridError::Malformed)?;
+    let premium_until = premium
+        .then(|| match user.get("premiumUntil") {
+            Some(Value::Number(n)) => n.as_u64(),
+            Some(Value::String(s)) if s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit()) => {
+                s.parse().ok()
+            }
+            _ => None,
+        })
+        .flatten()
+        .and_then(|until| account::premium_until(until, now));
+    Ok(AccountInfo {
+        username,
+        premium_until,
+    })
 }
 
 fn magnet<'a>(data: &'a Value, job: &str) -> Result<&'a Value, DebridError> {

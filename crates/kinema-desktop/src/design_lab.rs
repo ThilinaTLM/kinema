@@ -2462,14 +2462,14 @@ const SETTINGS_SCENES: [&str; 17] = [
     "welcome-playback-missing",
     "welcome-storage",
     "welcome-keyring-unavailable",
-    "settings-general",
-    "settings-accounts-no-token",
-    "settings-accounts",
-    "settings-accounts-no-subtitle-key",
-    "settings-accounts-login-entry",
+    "settings-services",
+    "settings-services-no-token",
+    "settings-services-no-subtitle-key",
+    "settings-services-login-entry",
     "settings-playback",
     "settings-playback-subtitles",
-    "settings-keyboard-mouse",
+    "settings-playback-custom",
+    "settings-shortcuts",
     "settings-storage",
     "settings-appearance",
     "settings-about",
@@ -2487,26 +2487,24 @@ fn open_settings_fixture(
     };
     use settings::{Section, SettingsWindow};
     let section = match scene {
-        "settings-accounts"
-        | "settings-accounts-no-token"
-        | "settings-accounts-no-subtitle-key"
-        | "settings-accounts-login-entry" => Section::Accounts,
-        "settings-playback" | "settings-playback-subtitles" => Section::Playback,
-        "settings-keyboard-mouse" => Section::KeyboardMouse,
+        "settings-playback" | "settings-playback-subtitles" | "settings-playback-custom" => {
+            Section::Playback
+        }
+        "settings-shortcuts" => Section::Shortcuts,
         "settings-storage" => Section::Storage,
         "settings-appearance" => Section::Appearance,
         "settings-about" => Section::About,
-        _ => Section::General,
+        _ => Section::Services,
     };
     options.window_bounds = Some(WindowBounds::Windowed(Bounds {
         origin: point(px(0.), px(0.)),
-        // The Accounts page is taller than the default capture.
+        // The Services page is taller than the default capture.
         size: size(
-            px(860.),
-            px(if section == Section::Accounts {
+            px(920.),
+            px(if section == Section::Services {
                 900.
             } else {
-                600.
+                640.
             }),
         ),
     }));
@@ -2531,12 +2529,19 @@ fn open_settings_fixture(
                     MotionChoice::System
                 },
                 metadata_priority: kinema_core::provider::ProviderPriority::new(
-                    if scene == "settings-accounts-no-token" {
+                    if scene == "settings-services-no-token" {
                         [kinema_core::provider::ProviderId::Tmdb]
                     } else {
                         [kinema_core::provider::ProviderId::Cinemeta]
                     },
                 ),
+                player: if scene == "settings-playback-custom" {
+                    crate::player::PlayerChoice::Custom(std::path::PathBuf::from(
+                        "/opt/players/mplayer",
+                    ))
+                } else {
+                    Default::default()
+                },
                 subtitle_languages: if scene == "settings-playback-subtitles" {
                     kinema_core::subtitle_languages::SubtitleLanguages::new(["en", "pt", "es"])
                         .unwrap_or_default()
@@ -2574,8 +2579,8 @@ fn open_settings_fixture(
             });
             return cx.new(|_| LabHost(welcome.into()));
         }
-        let no_token = scene == "settings-accounts-no-token";
-        let no_subtitle_key = scene == "settings-accounts-no-subtitle-key";
+        let no_token = scene == "settings-services-no-token";
+        let no_subtitle_key = scene == "settings-services-no-subtitle-key";
         let view = cx.new(|cx| {
             let mut view = SettingsWindow::fixture(coordinator, section, window, cx);
             if no_token {
@@ -2584,7 +2589,7 @@ fn open_settings_fixture(
             if no_subtitle_key {
                 view.fixture_opensubtitles_missing();
             }
-            if scene == "settings-accounts-login-entry" {
+            if scene == "settings-services-login-entry" {
                 view.fixture_login_entry(cx);
             }
             view

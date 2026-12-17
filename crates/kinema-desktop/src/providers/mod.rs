@@ -1,4 +1,5 @@
 //! Credentialed provider adapters. No upstream error payloads escape this module.
+pub mod account;
 mod all_debrid;
 mod cache;
 pub(crate) mod http;
@@ -8,6 +9,7 @@ mod real_debrid;
 pub(crate) mod test_logging;
 
 use crate::credentials::SecretString;
+pub use account::AccountInfo;
 pub(crate) use cache::{CachedDebrid, DebridCaches};
 use kinema_core::sources::{DebridKind, InfoHash, MediaIdentity, RemoteFile, TorrentSource};
 use reqwest::{Url, blocking::Client};
@@ -27,7 +29,7 @@ pub(crate) trait DebridApi: Send + Sync {
         file_id: &str,
         cancel: &AtomicBool,
     ) -> Result<ResolvedMedia, DebridError>;
-    fn check_account(&self, cancel: &AtomicBool) -> Result<(), DebridError>;
+    fn check_account(&self, cancel: &AtomicBool) -> Result<AccountInfo, DebridError>;
     /// Stops reusing the URL of this file, for example before a renewal.
     fn forget_file(&self, _identity: &MediaIdentity) {}
     /// Stops reusing this torrent's job and file list, and its URLs.
@@ -49,7 +51,7 @@ impl DebridApi for DebridClient {
     ) -> Result<ResolvedMedia, DebridError> {
         DebridClient::resolve_file(self, prepared, file_id, cancel)
     }
-    fn check_account(&self, cancel: &AtomicBool) -> Result<(), DebridError> {
+    fn check_account(&self, cancel: &AtomicBool) -> Result<AccountInfo, DebridError> {
         DebridClient::check_account(self, cancel)
     }
 }
@@ -186,9 +188,11 @@ impl DebridClient {
             polls: http::POLLS,
         })
     }
-    /// Verifies authentication only, not premium entitlement or playback readiness.
-    /// Account details are validated and discarded. Call from an owned background worker.
-    pub fn check_account(&self, cancel: &AtomicBool) -> Result<(), DebridError> {
+    /// Verifies authentication, not premium entitlement or playback readiness, and
+    /// returns the validated account details (username, premium end). Free and
+    /// expired accounts authenticate with `premium_until: None`. The details are
+    /// personal: never log them. Call from an owned background worker.
+    pub fn check_account(&self, cancel: &AtomicBool) -> Result<AccountInfo, DebridError> {
         let _span =
             tracing::info_span!("debrid", operation = "check_account", provider = ?self.kind)
                 .entered();

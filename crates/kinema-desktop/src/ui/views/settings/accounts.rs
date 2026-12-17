@@ -1,6 +1,6 @@
 //! Accounts section: credentials, provider order and TMDB status.
 use super::*;
-use crate::app::OpenSubtitlesPart;
+use crate::app::{CredentialFailure, CredentialSecret, CredentialTarget};
 use crate::providers::opensubtitles::OpenSubtitlesError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -29,11 +29,16 @@ impl Account {
             Self::OpenSubtitlesLogin => "OpenSubtitles login",
         }
     }
-    pub(super) fn opensubtitles(self) -> Option<OpenSubtitlesPart> {
+    pub(super) fn opensubtitles(self) -> Option<CredentialTarget> {
+        matches!(self, Self::OpenSubtitlesKey | Self::OpenSubtitlesLogin).then(|| self.target())
+    }
+    pub(super) fn target(self) -> CredentialTarget {
         match self {
-            Self::OpenSubtitlesKey => Some(OpenSubtitlesPart::ApiKey),
-            Self::OpenSubtitlesLogin => Some(OpenSubtitlesPart::Login),
-            _ => None,
+            Self::Tmdb => CredentialTarget::Tmdb,
+            Self::RealDebrid => CredentialTarget::Debrid(DebridKind::RealDebrid),
+            Self::AllDebrid => CredentialTarget::Debrid(DebridKind::AllDebrid),
+            Self::OpenSubtitlesKey => CredentialTarget::OpenSubtitlesKey,
+            Self::OpenSubtitlesLogin => CredentialTarget::OpenSubtitlesLogin,
         }
     }
     /// Entry-card text: field label, placeholder and the store button.
@@ -104,6 +109,16 @@ impl AccountStatus {
             Some(CredentialState::Unavailable(_)) => Self::Unavailable,
         }
     }
+    pub(super) fn from_failure(failure: CredentialFailure) -> Self {
+        match failure {
+            CredentialFailure::Rejected(_) => Self::Rejected,
+            CredentialFailure::Missing => Self::Missing,
+            CredentialFailure::Storage(_) => Self::Unavailable,
+            CredentialFailure::Unreachable
+            | CredentialFailure::Cancelled
+            | CredentialFailure::Other => Self::ServiceFailure,
+        }
+    }
     pub(super) fn failure(message: &str) -> Self {
         // The gateway currently returns text errors, not typed credential failures.
         // Compare exact public adapter messages; unknown errors remain failures.
@@ -155,29 +170,8 @@ impl SettingsWindow {
             cx.notify();
             return;
         }
-        let action = if let Some(part) = account.opensubtitles() {
-            let Some(action) = opensubtitles::action(part, operation, value, username) else {
-                return;
-            };
-            action
-        } else {
-            match (account.provider(), operation, value) {
-                (Some(provider), CredentialOperation::Save, Some(value)) => {
-                    AppAction::SetCredential { provider, value }
-                }
-                (None, CredentialOperation::Save, Some(value)) => {
-                    AppAction::SetTmdbCredential { value }
-                }
-                (_, CredentialOperation::Save, None) => return,
-                (Some(provider), CredentialOperation::Remove, _) => {
-                    AppAction::DeleteCredential(provider)
-                }
-                (None, CredentialOperation::Remove, _) => AppAction::DeleteTmdbCredential,
-                (Some(provider), CredentialOperation::Test, _) => {
-                    AppAction::TestCredential(provider)
-                }
-                (None, CredentialOperation::Test, _) => AppAction::TestTmdbCredential,
-            }
+        let Some(action) = credential_action(account, operation, value, username) else {
+            return;
         };
         self.errors.remove(account.label());
         if let Some(g) = self
@@ -258,6 +252,14 @@ impl SettingsWindow {
                     return;
                 }
                 self.latest_account.remove(&account);
+                let failure = match &event.outcome {
+                    AppOutcome::CredentialFailed { failure, .. }
+                    | AppOutcome::CredentialChecked {
+                        result: Err(failure),
+                        ..
+                    } => Some((AccountStatus::from_failure(*failure), failure.to_string())),
+                    _ => failure.map(|message| (AccountStatus::failure(&message), message)),
+                };
                 if account.opensubtitles().is_some() {
                     let status = self.opensubtitles_result(account, operation, event, failure);
                     self.status.insert(account, status);
@@ -275,8 +277,7 @@ impl SettingsWindow {
                     state.tmdb_credential.clone()
                 };
                 self.snapshots.insert(account, snapshot);
-                let status = if let Some(message) = failure {
-                    let status = AccountStatus::failure(&message);
+                let status = if let Some((status, message)) = failure {
                     self.show_error(account.label(), message);
                     status
                 } else {
@@ -553,6 +554,39 @@ pub(super) fn unavailable_text(reason: &str) -> String {
         "{reason}. Kinema keeps keys only in the OS keyring (Secret Service, Keychain or \
          Credential Manager) and never in a file, so they cannot be saved until it is available."
     )
+}
+/// The application action for a row operation; `None` for a save without a value
+/// (or, for the login, without a username). Saves store without checking.
+pub(super) fn credential_action(
+    account: Account,
+    operation: CredentialOperation,
+    value: Option<SecretString>,
+    username: Option<SecretString>,
+) -> Option<AppAction> {
+    let target = account.target();
+    Some(match operation {
+        CredentialOperation::Save => {
+            let value = value?;
+            let secret = match target {
+                CredentialTarget::Debrid(provider) => CredentialSecret::Debrid {
+                    provider,
+                    token: value,
+                },
+                CredentialTarget::Tmdb => CredentialSecret::Tmdb(value),
+                CredentialTarget::OpenSubtitlesKey => CredentialSecret::OpenSubtitlesKey(value),
+                CredentialTarget::OpenSubtitlesLogin => CredentialSecret::OpenSubtitlesLogin {
+                    username: username?,
+                    password: value,
+                },
+            };
+            AppAction::SaveCredential {
+                secret,
+                verify: false,
+            }
+        }
+        CredentialOperation::Remove => AppAction::DeleteCredential(target),
+        CredentialOperation::Test => AppAction::CheckCredential(target),
+    })
 }
 pub(super) fn take_secret(input: &mut TextInput, cx: &mut Context<TextInput>) -> SecretString {
     let value = SecretString::new(input.text().to_owned());

@@ -11,9 +11,14 @@ use std::{
 
 #[cfg(test)]
 pub(crate) static METADATA_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Held by tests that change the AllDebrid generation or need it stable while
+/// they run (generations are process-wide).
+#[cfg(test)]
+pub(crate) static GENERATION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 static METADATA_GENERATION: AtomicU64 = AtomicU64::new(0);
 static OPENSUBTITLES_GENERATION: AtomicU64 = AtomicU64::new(0);
+static DEBRID_GENERATION: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// Advances whenever an OpenSubtitles credential is saved or removed; cached sessions
 /// and in-flight searches made with older credentials are stale.
 #[allow(dead_code, reason = "consumed by the subtitle search session")]
@@ -22,6 +27,122 @@ pub(crate) fn opensubtitles_generation() -> u64 {
 }
 pub(crate) fn metadata_generation() -> u64 {
     METADATA_GENERATION.load(Ordering::Acquire)
+}
+
+/// One stored credential, as the Services page names it.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum CredentialTarget {
+    Debrid(DebridKind),
+    Tmdb,
+    /// The user's own OpenSubtitles API key.
+    OpenSubtitlesKey,
+    /// The optional OpenSubtitles username and password (used with the key).
+    OpenSubtitlesLogin,
+}
+impl CredentialTarget {
+    pub const ALL: [Self; 5] = [
+        Self::Debrid(DebridKind::RealDebrid),
+        Self::Debrid(DebridKind::AllDebrid),
+        Self::Tmdb,
+        Self::OpenSubtitlesKey,
+        Self::OpenSubtitlesLogin,
+    ];
+    /// Static diagnostics label; never a credential value.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Debrid(kind) => debrid_account(kind),
+            Self::Tmdb => "tmdb",
+            Self::OpenSubtitlesKey => "opensubtitles-api-key",
+            Self::OpenSubtitlesLogin => "opensubtitles-login",
+        }
+    }
+    /// Whether a change to `self` also changes `other`'s generation (the two
+    /// OpenSubtitles parts share one, since a login is only used with the key).
+    pub fn shares_generation(self, other: Self) -> bool {
+        self == other || (self.is_opensubtitles() && other.is_opensubtitles())
+    }
+    fn is_opensubtitles(self) -> bool {
+        matches!(self, Self::OpenSubtitlesKey | Self::OpenSubtitlesLogin)
+    }
+}
+
+/// Process-wide counter that advances every time `target` is saved or removed (in
+/// this process). A check result made at an older generation is stale.
+pub fn credential_generation(target: CredentialTarget) -> u64 {
+    match target {
+        CredentialTarget::Debrid(kind) => {
+            DEBRID_GENERATION[debrid_index(kind)].load(Ordering::Acquire)
+        }
+        CredentialTarget::Tmdb => metadata_generation(),
+        CredentialTarget::OpenSubtitlesKey | CredentialTarget::OpenSubtitlesLogin => {
+            OPENSUBTITLES_GENERATION.load(Ordering::Acquire)
+        }
+    }
+}
+fn debrid_index(kind: DebridKind) -> usize {
+    match kind {
+        DebridKind::RealDebrid => 0,
+        DebridKind::AllDebrid => 1,
+    }
+}
+
+/// A credential as pasted by the user. Values are secrets: `Debug` shows only the
+/// target, and the values are zeroized on drop.
+pub enum CredentialSecret {
+    Debrid {
+        provider: DebridKind,
+        token: SecretString,
+    },
+    Tmdb(SecretString),
+    OpenSubtitlesKey(SecretString),
+    OpenSubtitlesLogin {
+        username: SecretString,
+        password: SecretString,
+    },
+}
+impl CredentialSecret {
+    pub fn target(&self) -> CredentialTarget {
+        match self {
+            Self::Debrid { provider, .. } => CredentialTarget::Debrid(*provider),
+            Self::Tmdb(_) => CredentialTarget::Tmdb,
+            Self::OpenSubtitlesKey(_) => CredentialTarget::OpenSubtitlesKey,
+            Self::OpenSubtitlesLogin { .. } => CredentialTarget::OpenSubtitlesLogin,
+        }
+    }
+    /// Trims surrounding whitespace (a pasted token often carries a newline) from
+    /// tokens, keys and usernames; passwords are kept exactly. `None` when a
+    /// required part is blank.
+    pub fn normalized(self) -> Option<Self> {
+        let trim = |secret: SecretString| {
+            let trimmed = secret.expose().trim();
+            (!trimmed.is_empty()).then(|| SecretString::new(trimmed.to_owned()))
+        };
+        Some(match self {
+            Self::Debrid { provider, token } => Self::Debrid {
+                provider,
+                token: trim(token)?,
+            },
+            Self::Tmdb(token) => Self::Tmdb(trim(token)?),
+            Self::OpenSubtitlesKey(key) => Self::OpenSubtitlesKey(trim(key)?),
+            Self::OpenSubtitlesLogin { username, password } => {
+                if password.expose().is_empty() {
+                    return None;
+                }
+                Self::OpenSubtitlesLogin {
+                    username: trim(username)?,
+                    password,
+                }
+            }
+        })
+    }
+}
+impl fmt::Debug for CredentialSecret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("CredentialSecret")
+            .field(&self.target())
+            .field(&"[REDACTED]")
+            .finish()
+    }
 }
 use zeroize::Zeroizing;
 
@@ -145,14 +266,26 @@ impl CredentialStore {
             debrid_account(kind),
             CredentialOperation::Set,
             self.vault.set(debrid_account(kind), secret),
-        )
+        )?;
+        Self::mutated(kind);
+        Ok(())
     }
     pub fn delete(&self, kind: DebridKind) -> Result<(), CredentialError> {
         diagnose(
             debrid_account(kind),
             CredentialOperation::Delete,
             self.vault.delete(debrid_account(kind)),
-        )
+        )?;
+        Self::mutated(kind);
+        Ok(())
+    }
+    fn mutated(kind: DebridKind) {
+        DEBRID_GENERATION[debrid_index(kind)].fetch_add(1, Ordering::AcqRel);
+        tracing::debug!(
+            provider = debrid_account(kind),
+            reason = "credential_mutation",
+            "Debrid credential generation advanced"
+        );
     }
     /// Checks optional presence without exposing a token to the UI; any temporary is zeroized.
     /// Missing is expected absence, but secure-storage service failures remain errors.
@@ -397,6 +530,78 @@ impl OpenSubtitlesCredentialStore {
         );
     }
 }
+/// Every Kinema credential, addressed by [`CredentialTarget`]. Blocking: call only
+/// from an owned background worker.
+pub struct Credentials {
+    debrid: CredentialStore,
+    metadata: MetadataCredentialStore,
+    opensubtitles: OpenSubtitlesCredentialStore,
+}
+impl Default for Credentials {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl Credentials {
+    /// Does not contact the OS until a method is called.
+    pub fn new() -> Self {
+        Self {
+            debrid: CredentialStore::new(),
+            metadata: MetadataCredentialStore::new(),
+            opensubtitles: OpenSubtitlesCredentialStore::new(),
+        }
+    }
+    /// Stores `secret` as is (callers verify and normalize first).
+    pub fn store(&self, secret: CredentialSecret) -> Result<(), CredentialError> {
+        match secret {
+            CredentialSecret::Debrid { provider, token } => self.debrid.set(provider, token),
+            CredentialSecret::Tmdb(token) => self.metadata.set(token),
+            CredentialSecret::OpenSubtitlesKey(key) => self.opensubtitles.set_api_key(key),
+            CredentialSecret::OpenSubtitlesLogin { username, password } => {
+                self.opensubtitles.set_login(username, password)
+            }
+        }
+    }
+    /// Removing a credential that is already absent is success: the goal holds.
+    pub fn delete(&self, target: CredentialTarget) -> Result<(), CredentialError> {
+        let result = match target {
+            CredentialTarget::Debrid(kind) => self.debrid.delete(kind),
+            CredentialTarget::Tmdb => self.metadata.delete(),
+            CredentialTarget::OpenSubtitlesKey => self.opensubtitles.delete_api_key(),
+            CredentialTarget::OpenSubtitlesLogin => self.opensubtitles.delete_login(),
+        };
+        match result {
+            Err(CredentialError::Missing) => Ok(()),
+            other => other,
+        }
+    }
+    /// The saved credential for `target`; `Missing` when it is not stored (for the
+    /// login: unless both username and password are).
+    pub fn read(&self, target: CredentialTarget) -> Result<CredentialSecret, CredentialError> {
+        Ok(match target {
+            CredentialTarget::Debrid(provider) => CredentialSecret::Debrid {
+                provider,
+                token: self.debrid.get(provider)?,
+            },
+            CredentialTarget::Tmdb => CredentialSecret::Tmdb(self.metadata.get()?),
+            CredentialTarget::OpenSubtitlesKey => {
+                CredentialSecret::OpenSubtitlesKey(self.opensubtitles.credentials()?.api_key)
+            }
+            CredentialTarget::OpenSubtitlesLogin => {
+                let (username, password) = self
+                    .opensubtitles
+                    .credentials()?
+                    .login
+                    .ok_or(CredentialError::Missing)?;
+                CredentialSecret::OpenSubtitlesLogin { username, password }
+            }
+        })
+    }
+    /// The saved OpenSubtitles API key, which every OpenSubtitles request needs.
+    pub fn opensubtitles_key(&self) -> Result<SecretString, CredentialError> {
+        Ok(self.opensubtitles.credentials()?.api_key)
+    }
+}
 fn debrid_account(kind: DebridKind) -> &'static str {
     match kind {
         DebridKind::RealDebrid => "real-debrid",
@@ -445,10 +650,20 @@ pub(crate) fn test_metadata_store() -> MetadataCredentialStore {
     }
 }
 
+/// An in-memory credential set for tests; `failure` makes every vault call fail.
 #[cfg(test)]
-pub(crate) fn test_opensubtitles_store() -> OpenSubtitlesCredentialStore {
-    OpenSubtitlesCredentialStore {
-        vault: Box::<tests::FakeVault>::default(),
+pub(crate) fn test_credentials(failure: Option<CredentialError>) -> Credentials {
+    let vault = tests::FakeVault::default();
+    let boxed = || -> Box<dyn Vault> {
+        match failure {
+            Some(category) => Box::new(tests::FailedVault(category)),
+            None => Box::new(vault.clone()),
+        }
+    };
+    Credentials {
+        debrid: CredentialStore { vault: boxed() },
+        metadata: MetadataCredentialStore { vault: boxed() },
+        opensubtitles: OpenSubtitlesCredentialStore { vault: boxed() },
     }
 }
 
@@ -542,7 +757,7 @@ mod tests {
         Ok(())
     }
 
-    struct FailedVault(CredentialError);
+    pub(super) struct FailedVault(pub(super) CredentialError);
     impl Vault for FailedVault {
         fn get(&self, _: &'static str) -> Result<SecretString, CredentialError> {
             Err(self.0)
@@ -785,6 +1000,114 @@ mod tests {
         };
         assert_eq!(missing.status()?, OpenSubtitlesStatus::default());
         Ok(())
+    }
+
+    #[test]
+    fn every_target_stores_reads_and_deletes_in_its_own_namespace() -> Result<(), CredentialError> {
+        let _guard = GENERATION_TEST_LOCK
+            .lock()
+            .map_err(|_| CredentialError::Unavailable)?;
+        let store = test_credentials(None);
+        let value = |s: &str| SecretString::new(s.into());
+        for target in CredentialTarget::ALL {
+            assert_eq!(store.read(target).err(), Some(CredentialError::Missing));
+            // Removing what is absent already satisfies the request.
+            assert_eq!(store.delete(target), Ok(()));
+        }
+        let ad = CredentialTarget::Debrid(DebridKind::AllDebrid);
+        let before = credential_generation(ad);
+        store.store(CredentialSecret::Debrid {
+            provider: DebridKind::AllDebrid,
+            token: value("ad-token"),
+        })?;
+        assert!(credential_generation(ad) > before);
+        store.store(CredentialSecret::OpenSubtitlesKey(value("key")))?;
+        store.store(CredentialSecret::OpenSubtitlesLogin {
+            username: value("alice"),
+            password: value("pw"),
+        })?;
+        assert!(matches!(
+            store.read(ad)?,
+            CredentialSecret::Debrid { provider: DebridKind::AllDebrid, token } if token.expose() == "ad-token"
+        ));
+        assert_eq!(
+            store
+                .read(CredentialTarget::Debrid(DebridKind::RealDebrid))
+                .err(),
+            Some(CredentialError::Missing)
+        );
+        assert!(matches!(
+            store.read(CredentialTarget::OpenSubtitlesLogin)?,
+            CredentialSecret::OpenSubtitlesLogin { username, password }
+                if username.expose() == "alice" && password.expose() == "pw"
+        ));
+        assert_eq!(store.opensubtitles_key()?.expose(), "key");
+        let before = credential_generation(ad);
+        store.delete(ad)?;
+        assert!(credential_generation(ad) > before);
+        assert_eq!(store.read(ad).err(), Some(CredentialError::Missing));
+        // A failed removal is not success, and leaves the generation alone.
+        let before = credential_generation(ad);
+        let failing = test_credentials(Some(CredentialError::AccessDenied));
+        assert_eq!(failing.delete(ad), Err(CredentialError::AccessDenied));
+        assert_eq!(credential_generation(ad), before);
+        Ok(())
+    }
+
+    #[test]
+    fn pasted_secrets_are_trimmed_redacted_and_blank_is_refused() {
+        let value = |s: &str| SecretString::new(s.into());
+        let pasted = CredentialSecret::Debrid {
+            provider: DebridKind::RealDebrid,
+            token: value("  token-secret\n"),
+        };
+        assert!(!format!("{pasted:?}").contains("token-secret"));
+        assert!(matches!(
+            pasted.normalized(),
+            Some(CredentialSecret::Debrid { token, .. }) if token.expose() == "token-secret"
+        ));
+        assert!(
+            CredentialSecret::Tmdb(value(" \t\n"))
+                .normalized()
+                .is_none()
+        );
+        assert!(
+            CredentialSecret::OpenSubtitlesKey(value(""))
+                .normalized()
+                .is_none()
+        );
+        // Passwords are kept exactly; usernames are trimmed.
+        assert!(matches!(
+            CredentialSecret::OpenSubtitlesLogin {
+                username: value(" alice "),
+                password: value(" pw "),
+            }
+            .normalized(),
+            Some(CredentialSecret::OpenSubtitlesLogin { username, password })
+                if username.expose() == "alice" && password.expose() == " pw "
+        ));
+        assert!(
+            CredentialSecret::OpenSubtitlesLogin {
+                username: value("alice"),
+                password: value(""),
+            }
+            .normalized()
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn only_the_opensubtitles_parts_share_a_generation() {
+        let key = CredentialTarget::OpenSubtitlesKey;
+        let login = CredentialTarget::OpenSubtitlesLogin;
+        assert!(key.shares_generation(login) && login.shares_generation(key));
+        assert!(CredentialTarget::Tmdb.shares_generation(CredentialTarget::Tmdb));
+        assert!(!CredentialTarget::Tmdb.shares_generation(key));
+        assert!(
+            !CredentialTarget::Debrid(DebridKind::RealDebrid)
+                .shares_generation(CredentialTarget::Debrid(DebridKind::AllDebrid))
+        );
+        assert_eq!(credential_generation(key), credential_generation(login));
     }
 
     #[test]

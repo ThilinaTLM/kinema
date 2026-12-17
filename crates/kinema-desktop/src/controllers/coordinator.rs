@@ -9,6 +9,7 @@
 //! owns both workers and its polling task; no blocking work runs on the UI thread.
 //! `needs_quit_confirmation` includes pending launches, not just active sessions.
 mod continuity;
+mod credentials;
 mod library_export;
 mod neighbours;
 mod personal;
@@ -18,6 +19,7 @@ mod search;
 pub(crate) use continuity::EpisodeLaunch;
 #[cfg(all(test, feature = "ui-probe-test"))]
 pub(crate) use continuity::{NeighbourEvent, SessionProbe, SwapError, SwapRequest, SwapStep};
+pub use credentials::CredentialCheck;
 pub(crate) use library_export::ExportStatus;
 pub use neighbours::DirectPlay;
 use neighbours::FlowStore;
@@ -219,6 +221,9 @@ pub enum CoordinatorEvent {
     /// A player window asked for an episode whose stream needs a choice: show
     /// [`AppCoordinator::stream_picker`] in the main window.
     OpenStreamPicker,
+    /// The cached check of this credential changed; read it with
+    /// [`AppCoordinator::credential_check`].
+    CredentialCheck(crate::app::CredentialTarget),
     /// The answer to [`AppCoordinator::play_episode_direct`].
     DirectPlay {
         ticket: u64,
@@ -311,6 +316,7 @@ pub struct AppCoordinator {
     accepted_settings: Option<Settings>,
     pub tmdb_credential: Option<CredentialState>,
     pub credentials: Vec<(kinema_core::sources::DebridKind, CredentialState)>,
+    credential_checks: credentials::CredentialChecks,
     pub usage: Option<crate::media::UsageSnapshot>,
     pub sessions: Vec<SessionSnapshot>,
     embedded_sessions: std::collections::HashSet<String>,
@@ -427,6 +433,7 @@ impl AppCoordinator {
             accepted_settings: None,
             tmdb_credential: None,
             credentials: Vec::new(),
+            credential_checks: Default::default(),
             usage: None,
             sessions: Vec::new(),
             embedded_sessions: Default::default(),
@@ -524,6 +531,7 @@ impl AppCoordinator {
             accepted_settings: Some(Settings::default()),
             tmdb_credential: None,
             credentials: Vec::new(),
+            credential_checks: Default::default(),
             usage: None,
             sessions: Vec::new(),
             embedded_sessions: Default::default(),
@@ -1048,6 +1056,9 @@ impl AppCoordinator {
             AppOutcome::Usage(_) | AppOutcome::SessionUpdates(_) | AppOutcome::Invalidated { .. }
         );
         let resolved = (!unsolicited).then(|| self.tracker.resolve(event.generation));
+        if !unsolicited {
+            self.apply_credential_outcome(&event, cx);
+        }
         self.embedded_replays.remove(&event.generation);
         // The preparation a start asked to keep, if any; claimed by its window below.
         let keep = self.take_keep_request(event.generation);
@@ -1332,9 +1343,6 @@ impl AppCoordinator {
                     self.reload_collection(cx);
                 }
                 self.refresh_detail_enrichment();
-            }
-            AppOutcome::MetadataCredential { status } => {
-                self.apply_credential_status(status.clone(), cx);
             }
             AppOutcome::Failed { message } => {
                 // Stream preparation/play failures show in the play panel and

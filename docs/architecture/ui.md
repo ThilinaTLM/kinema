@@ -314,24 +314,51 @@ The `ui::blocks::window_frame` block owns all of it; views only place
 - The **Transfers popover** lists sessions and the cache line. Copy is truthful:
   "Launch requested", never "Playing". Stop releases the session and does not
   kill the player. Cleanup reports freed and protected bytes.
-- The **Settings window** has the sections General (with **Run setup again**,
-  which reopens the [first-run sheet](#first-run)), Accounts, Playback,
-  Keyboard & Mouse, Storage, Appearance and About. Theme, poster size and motion
-  apply live. With "Reduce animations" off, motion follows the OS setting, and
-  the copy says when the OS currently asks for less motion. **General** holds
-  **Export library**: a native save prompt, then the outcome as a toast (and
-  inline under the button); see [data](data.md#portability-export).
-  **Playback** holds the ordered subtitle language list (add menu
-  offering only unchosen languages, move up/down, remove; the last one cannot be
-  removed) and **External players**: the mpv/VLC executable found (or "Not
-  found"), Rescan, Use this path, and a custom path field (rules in
-  [playback](playback.md#external-players)). **Accounts** lists OpenSubtitles API key and OpenSubtitles login as ordinary
-  credential rows (Add/Replace, Remove, Test) in the Credentials list; the login
-  entry card has a username and a password field, and fields clear as soon as
-  they are submitted. Test on the key row runs one fixed search; on the login row
-  it signs in and reports the remaining allowance. Design-lab scenes:
-  `settings-playback-subtitles`, `settings-accounts-no-subtitle-key`,
-  `settings-accounts-login-entry`.
+- The **Settings window** has a sidebar with an icon per section: Services
+  (default), Playback, Storage, Appearance, Shortcuts and About. At phone width
+  the sidebar is a full-width list and a section opens full width with Back
+  (in the title row). Opened from the menu it shows Services (the list on
+  phones); a destination (`SettingsDestination`) opens its section.
+- **Quiet rows.** Every list uses the row grid in `settings/rows.rs`: a 32 px
+  leading slot, a fixed-width name column, a status column (dot + words) and
+  one action flush right; a setting's control spans status and action. A row
+  is a name, a status and at most one action. Explanations live in tooltips
+  on the name, a card or an ⓘ, and the same text is the element's accessible
+  description. Only the status dot is coloured, except error text. Problems
+  show as a banner with one action and a warn/error dot on the Services
+  sidebar entry (`set_services_attention`); there is no "all fine" message.
+  No page intros, no "GiB", "PATH" or implementation words in the copy.
+- **Playback:** player cards Kinema, mpv, VLC and Other with a status
+  (`Ready`, `Found`, `Not found`, `Choose…`; Kinema says `Needs libmpv` when
+  libmpv does not load, details in the tooltip). Other opens the native file
+  picker and stores the program as the custom player (rules in
+  [playback](playback.md#external-players); a macOS `.app` bundle stores the
+  program inside it). The refresh button looks for players and libmpv again.
+  Subtitle languages are ordered rows (grip, rank, name, remove): drag a row
+  onto another, or Alt+Up/Down on a focused row, or its context menu; the last
+  one cannot be removed; **Add language** offers only unchosen languages.
+- **Storage:** a usage card (`8.0 of 20 GB`, a meter of downloaded and
+  reserved space, Clean up), Limit presets 10/20/50/100 GB plus Custom (a GB
+  field applied on Enter or blur), the media Folder with **Open** (the
+  platform opener, no shell), and **Export library**: a native save prompt,
+  then the outcome in the row and as a toast; see
+  [data](data.md#portability-export). An unreadable total says so; it is
+  never shown as an empty cache.
+- **Appearance:** theme cards with previews (Dark, Light, System), poster size
+  with a live preview strip, and Reduce animations; with it off, motion follows
+  the OS, and its ⓘ says what the OS currently asks for. All apply live.
+- **Shortcuts:** one keycap card per group of player shortcuts; the ⓘ says
+  they apply only to the Kinema player.
+- **About:** the mark, version and OS with **Copy**, Setup guide › **Run
+  again** (reopens the [first-run sheet](#first-run)), Licenses and the TMDB
+  attribution line with its logo.
+- **Services** still renders the credential rows (Add/Replace, Remove, Test for
+  TMDB, the debrid services and OpenSubtitles API key and login; fields clear as
+  soon as they are submitted) until the Services redesign lands.
+- Lab scenes: `settings-services`, `-services-no-token`,
+  `-services-no-subtitle-key`, `-services-login-entry`, `settings-playback`,
+  `-playback-subtitles`, `-playback-custom`, `settings-storage`,
+  `settings-appearance`, `settings-shortcuts`, `settings-about`.
 - The player's **subtitle search sheet** (subtitle menu → **Search online**) is a
   `Sheet` over the video: language filter, optional title field, ranked results
   with badges, the remaining allowance, and one distinct state per outcome
@@ -343,9 +370,9 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   focused first, and Esc cancels.
 - Credential rows whose status is **Secure storage unavailable** explain it under
   the row (the reason, and that keys are kept only in the OS keyring), unless a
-  field error already says so. **Playback** shows whether libmpv loads, and what
-  is missing, with **Check again**. **Storage** shows the resolved media folder.
-  Both facts are resolved on the background executor when the view opens.
+  field error already says so. Whether libmpv loads (the Kinema card) and the
+  media folder (Storage) are resolved on the background executor when the view
+  opens, and again from the Playback refresh button.
 
 ### First run
 
@@ -365,8 +392,8 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   predates the welcome and counts as already set up (`completed`), so existing
   users never see it unasked. Settings saved before the sheet closes keep it
   `pending`. **Done** stores `completed`, **Skip setup** or Esc stores
-  `skipped`; after that it opens only from Settings › General › **Run setup
-  again**. The state lives in the TOML settings, never in SQLite.
+  `skipped`; after that it opens only from Settings › About › Setup guide ›
+  **Run again**. The state lives in the TOML settings, never in SQLite.
 - **Done** stays open when the limit is invalid or the save cannot be
   submitted, with the error on the sheet. Skip always closes. Changing step
   drops a half-typed secret.

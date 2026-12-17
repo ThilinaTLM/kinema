@@ -66,6 +66,7 @@ macro_rules! icon_names {
 }
 
 icon_names! {
+    Appearance => "appearance";
     ArrowLeft => "arrow-left";
     ArrowUp => "arrow-up";
     Bell => "bell";
@@ -82,6 +83,7 @@ icon_names! {
     CloudDownload => "cloud-download";
     Compass => "compass";
     Copy => "copy";
+    Database => "database";
     Download => "download";
     Error => "error";
     ExternalLink => "external-link";
@@ -93,6 +95,7 @@ icon_names! {
     Fullscreen => "fullscreen";
     ExitFullscreen => "fullscreen-exit";
     Grid => "grid";
+    Grip => "grip";
     History => "history";
     Info => "info";
     Key => "key";
@@ -105,6 +108,7 @@ icon_names! {
     MoreHorizontal => "more";
     Pause => "pause", Fill;
     Play => "play", Fill;
+    Plugs => "plugs";
     Plus => "plus";
     Power => "power";
     Refresh => "refresh";

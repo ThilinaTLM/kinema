@@ -155,7 +155,7 @@ Personal records are Library membership, watched state and playback progress.
 
 ### Portability (export)
 
-**Settings → General → Export library** writes a versioned JSON file of the
+**Settings → Storage → Export library** writes a versioned JSON file of the
 personal records. The format is `kinema_core::library_export` (pure, tested);
 `catalog_library_export.rs` reads it and `library_export.rs` writes the file.
 

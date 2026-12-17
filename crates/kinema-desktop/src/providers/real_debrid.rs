@@ -1,21 +1,52 @@
 //! Real-Debrid REST 1.0: addMagnet → info → selectFiles → info → unrestrict.
-use super::{DebridClient, DebridError, PreparedTorrent, ResolvedMedia, http, resolved};
+use super::{
+    AccountInfo, DebridClient, DebridError, PreparedTorrent, ResolvedMedia, account, http, resolved,
+};
 use kinema_core::sources::{RemoteFile, TorrentSource};
 use reqwest::Method;
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
 
-pub(super) fn check_account(client: &DebridClient, cancel: &AtomicBool) -> Result<(), DebridError> {
-    let account = http::json(client.request(Method::GET, &["user"])?, cancel)?;
-    if account
+pub(super) fn check_account(
+    client: &DebridClient,
+    cancel: &AtomicBool,
+) -> Result<AccountInfo, DebridError> {
+    let user = http::json(client.request(Method::GET, &["user"])?, cancel)?;
+    http::check(cancel)?;
+    account_info(&user, account::now())
+}
+
+/// GET /user: `id` (positive) and a nonempty `username` prove authentication.
+/// `type` is "premium" or "free"; `expiration` is an ISO-8601 date and `premium`
+/// the seconds left. Unusable detail fields leave the detail unknown, not failed.
+pub(super) fn account_info(user: &Value, now: u64) -> Result<AccountInfo, DebridError> {
+    if user
         .get("id")
         .and_then(Value::as_u64)
         .is_none_or(|id| id == 0)
     {
         return Err(DebridError::Malformed);
     }
-    http::text(&account, "username")?;
-    http::check(cancel)
+    let username = account::username(http::text(user, "username")?);
+    let premium = user.get("type").and_then(Value::as_str) == Some("premium");
+    let premium_until = premium
+        .then(|| {
+            user.get("expiration")
+                .and_then(Value::as_str)
+                .and_then(account::parse_iso8601)
+                .or_else(|| {
+                    user.get("premium")
+                        .and_then(Value::as_u64)
+                        .filter(|left| *left > 0)
+                        .map(|left| now.saturating_add(left))
+                })
+        })
+        .flatten()
+        .and_then(|until| account::premium_until(until, now));
+    Ok(AccountInfo {
+        username,
+        premium_until,
+    })
 }
 
 fn info(client: &DebridClient, job: &str, cancel: &AtomicBool) -> Result<Value, DebridError> {

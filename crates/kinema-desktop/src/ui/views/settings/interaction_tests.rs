@@ -7,7 +7,7 @@ fn secret_is_cleared_on_submission_and_backpressure(cx: &mut TestAppContext) {
     cx.update(theme::init);
     let handle = cx.add_window(|window, cx| {
         let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
-        SettingsWindow::fixture(coordinator, Section::Accounts, window, cx)
+        SettingsWindow::fixture(coordinator, Section::Services, window, cx)
     });
     handle
         .update(cx, |view, _, cx| {
@@ -36,7 +36,7 @@ fn stale_credential_results_are_ignored(cx: &mut TestAppContext) {
     cx.update(theme::init);
     let handle = cx.add_window(|window, cx| {
         let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
-        SettingsWindow::fixture(coordinator, Section::Accounts, window, cx)
+        SettingsWindow::fixture(coordinator, Section::Services, window, cx)
     });
     handle
         .update(cx, |view, _, cx| {
@@ -60,7 +60,11 @@ fn stale_credential_results_are_ignored(cx: &mut TestAppContext) {
             view.outcome(
                 &crate::app::AppEvent {
                     generation: 11,
-                    outcome: AppOutcome::TmdbCredentialChecked,
+                    outcome: AppOutcome::CredentialChecked {
+                        target: crate::app::CredentialTarget::Tmdb,
+                        generation: 0,
+                        result: Ok(Default::default()),
+                    },
                 },
                 cx,
             );
@@ -108,7 +112,7 @@ fn settings_window_is_reused_and_closing_does_not_quit_main(cx: &mut TestAppCont
     let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
     cx.update(|cx| {
         install(&coordinator, cx);
-        open(coordinator.clone(), Section::Accounts, cx);
+        open(coordinator.clone(), Section::Services, cx);
         let first = cx.global::<SettingsWindows>().window.unwrap();
         open(coordinator.clone(), Section::About, cx);
         assert_eq!(first, cx.global::<SettingsWindows>().window.unwrap());
@@ -135,6 +139,114 @@ fn settings_window_is_reused_and_closing_does_not_quit_main(cx: &mut TestAppCont
     });
 }
 
+fn fixture_window(section: Section, cx: &mut TestAppContext) -> WindowHandle<SettingsWindow> {
+    cx.update(theme::init);
+    let handle = cx.add_window(move |window, cx| {
+        let coordinator = cx.new(|cx| {
+            let mut state = AppCoordinator::fixture(Vec::new(), None, cx);
+            state.settings = Some(Settings::default());
+            state
+        });
+        SettingsWindow::fixture(coordinator, section, window, cx)
+    });
+    cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+    handle
+}
+
+#[gpui::test]
+fn sections_open_and_phone_back_returns_to_the_list(cx: &mut TestAppContext) {
+    let handle = fixture_window(Section::Services, cx);
+    handle
+        .update(cx, |view, window, cx| {
+            assert_eq!(view.section, Section::Services);
+            view.back_to_sections(window, cx);
+            assert!(!view.page_open);
+            view.select_section(Section::Storage, cx);
+            assert_eq!(view.section, Section::Storage);
+            assert!(view.page_open);
+            // Only warn and error mark the sidebar.
+            view.set_services_attention(Some(Tone::Ok), cx);
+            assert_eq!(view.services_attention(), None);
+            view.set_services_attention(Some(Tone::Error), cx);
+            assert_eq!(view.services_attention(), Some(Tone::Error));
+            view.set_services_attention(None, cx);
+            assert_eq!(view.services_attention(), None);
+        })
+        .unwrap();
+    // Every section renders.
+    for section in Section::ALL {
+        handle
+            .update(cx, |view, _, cx| view.select_section(section, cx))
+            .unwrap();
+        cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+    }
+}
+
+#[gpui::test]
+fn limit_presets_apply_and_custom_keeps_the_field(cx: &mut TestAppContext) {
+    const GB: u64 = 1024 * 1024 * 1024;
+    let handle = fixture_window(Section::Storage, cx);
+    handle
+        .update(cx, |view, _, cx| {
+            assert!(!view.custom_limit, "the default is a preset");
+            view.choose_limit(Some(50), cx);
+            assert_eq!(view.settings.media_limit_bytes, 50 * GB);
+            assert_eq!(view.limit.read(cx).text(), "50");
+            view.choose_limit(None, cx);
+            assert!(view.custom_limit);
+            assert_eq!(
+                view.settings.media_limit_bytes,
+                50 * GB,
+                "Custom alone changes nothing"
+            );
+            view.limit.update(cx, |input, cx| input.set_text("35", cx));
+            view.apply_limit(cx);
+            assert_eq!(view.settings.media_limit_bytes, 35 * GB);
+            view.limit.update(cx, |input, cx| input.set_text("0", cx));
+            view.apply_limit(cx);
+            assert!(view.errors.contains_key("Cache limit"));
+            assert_eq!(view.settings.media_limit_bytes, 35 * GB);
+            view.choose_limit(Some(10), cx);
+            assert!(!view.custom_limit);
+            assert!(!view.errors.contains_key("Cache limit"));
+            assert_eq!(view.settings.media_limit_bytes, 10 * GB);
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn a_picked_player_is_stored_only_when_usable(cx: &mut TestAppContext) {
+    let handle = fixture_window(Section::Playback, cx);
+    handle
+        .update(cx, |view, _, cx| {
+            view.use_picked_player(std::path::Path::new("relative/mpv"), cx);
+            assert_eq!(view.settings.player, PlayerChoice::Embedded);
+            assert!(view.errors.contains_key("Player"));
+            let program = std::env::temp_dir().join("mplayer.exe");
+            view.use_picked_player(&program, cx);
+            assert_eq!(view.settings.player, PlayerChoice::Custom(program));
+            assert!(!view.errors.contains_key("Player"));
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn subtitle_moves_apply_and_the_list_redraws(cx: &mut TestAppContext) {
+    let handle = fixture_window(Section::Playback, cx);
+    handle
+        .update(cx, |view, _, cx| {
+            view.change("Subtitles", SettingChange::SubtitleAdd("es"), cx);
+            view.change("Subtitles", SettingChange::SubtitleAdd("pt"), cx);
+            view.change("Subtitles", SettingChange::SubtitleMove("pt", 0), cx);
+            assert_eq!(view.settings.subtitle_languages.codes(), ["pt", "en", "es"]);
+        })
+        .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+}
+
 fn os_event(generation: u64, outcome: AppOutcome) -> crate::app::AppEvent {
     crate::app::AppEvent {
         generation,
@@ -149,13 +261,14 @@ fn os_failed(error: impl ToString) -> AppOutcome {
 
 #[gpui::test]
 fn opensubtitles_test_results_set_each_rows_status(cx: &mut TestAppContext) {
-    use crate::app::{OpenSubtitlesAllowance, OpenSubtitlesPart};
+    use crate::app::{
+        CredentialFailure as F, CredentialTarget as T, OpenSubtitlesAllowance, VerifiedAccount,
+    };
     use crate::credentials::CredentialError;
-    use crate::providers::opensubtitles::OpenSubtitlesError as E;
     cx.update(theme::init);
     let handle = cx.add_window(|window, cx| {
         let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
-        SettingsWindow::fixture(coordinator, Section::Accounts, window, cx)
+        SettingsWindow::fixture(coordinator, Section::Services, window, cx)
     });
     handle
         .update(cx, |view, _, cx| {
@@ -174,7 +287,19 @@ fn opensubtitles_test_results_set_each_rows_status(cx: &mut TestAppContext) {
                 view.outcome(&os_event(generation, outcome), cx);
                 assert!(!view.latest_account.contains_key(&account));
             };
-            let checked = |part, allowance| AppOutcome::OpenSubtitlesChecked { part, allowance };
+            let checked = |target, allowance| AppOutcome::CredentialChecked {
+                target,
+                generation: 0,
+                result: Ok(VerifiedAccount {
+                    allowance,
+                    ..Default::default()
+                }),
+            };
+            let os_failed = |failure| AppOutcome::CredentialChecked {
+                target: T::OpenSubtitlesKey,
+                generation: 0,
+                result: Err(failure),
+            };
             view.status.insert(key, AccountStatus::Saved);
             view.status.insert(login, AccountStatus::Saved);
 
@@ -182,7 +307,7 @@ fn opensubtitles_test_results_set_each_rows_status(cx: &mut TestAppContext) {
                 view,
                 key,
                 CredentialOperation::Test,
-                checked(OpenSubtitlesPart::ApiKey, None),
+                checked(T::OpenSubtitlesKey, None),
                 cx,
             );
             assert_eq!(view.status[&key], AccountStatus::Verified);
@@ -196,7 +321,7 @@ fn opensubtitles_test_results_set_each_rows_status(cx: &mut TestAppContext) {
                 view,
                 login,
                 CredentialOperation::Test,
-                checked(OpenSubtitlesPart::Login, Some(allowance)),
+                checked(T::OpenSubtitlesLogin, Some(allowance)),
                 cx,
             );
             assert_eq!(view.status[&login], AccountStatus::Verified);
@@ -210,7 +335,7 @@ fn opensubtitles_test_results_set_each_rows_status(cx: &mut TestAppContext) {
                 view,
                 key,
                 CredentialOperation::Test,
-                os_failed(E::ApiKeyRejected),
+                os_failed(F::Rejected(T::OpenSubtitlesKey)),
                 cx,
             );
             assert_eq!(view.status[&key], AccountStatus::Rejected);
@@ -218,7 +343,7 @@ fn opensubtitles_test_results_set_each_rows_status(cx: &mut TestAppContext) {
                 view,
                 login,
                 CredentialOperation::Test,
-                os_failed(E::LoginRejected),
+                os_failed(F::Rejected(T::OpenSubtitlesLogin)),
                 cx,
             );
             assert_eq!(view.status[&login], AccountStatus::Rejected);
@@ -227,7 +352,7 @@ fn opensubtitles_test_results_set_each_rows_status(cx: &mut TestAppContext) {
                 view,
                 key,
                 CredentialOperation::Test,
-                os_failed(E::ServiceFailure),
+                os_failed(F::Other),
                 cx,
             );
             assert_eq!(view.status[&key], AccountStatus::ServiceFailure);
@@ -235,7 +360,7 @@ fn opensubtitles_test_results_set_each_rows_status(cx: &mut TestAppContext) {
                 view,
                 key,
                 CredentialOperation::Test,
-                os_failed(E::Network),
+                os_failed(F::Unreachable),
                 cx,
             );
             assert_eq!(view.status[&key], AccountStatus::ServiceFailure);
@@ -243,7 +368,7 @@ fn opensubtitles_test_results_set_each_rows_status(cx: &mut TestAppContext) {
                 view,
                 key,
                 CredentialOperation::Test,
-                os_failed(CredentialError::Missing),
+                os_failed(F::Missing),
                 cx,
             );
             assert_eq!(view.status[&key], AccountStatus::Missing);
@@ -251,7 +376,7 @@ fn opensubtitles_test_results_set_each_rows_status(cx: &mut TestAppContext) {
                 view,
                 key,
                 CredentialOperation::Test,
-                os_failed(CredentialError::Unavailable),
+                os_failed(F::Storage(CredentialError::Unavailable)),
                 cx,
             );
             assert_eq!(view.status[&key], AccountStatus::Unavailable);
@@ -263,7 +388,7 @@ fn opensubtitles_test_results_set_each_rows_status(cx: &mut TestAppContext) {
                 view,
                 login,
                 CredentialOperation::Test,
-                os_failed(E::ApiKeyRejected),
+                os_failed(F::Rejected(T::OpenSubtitlesKey)),
                 cx,
             );
             assert_eq!(view.status[&key], AccountStatus::Rejected);
@@ -278,7 +403,7 @@ fn opensubtitles_save_remove_and_load_results_follow_stored_parts(cx: &mut TestA
     cx.update(theme::init);
     let handle = cx.add_window(|window, cx| {
         let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
-        SettingsWindow::fixture(coordinator, Section::Accounts, window, cx)
+        SettingsWindow::fixture(coordinator, Section::Services, window, cx)
     });
     handle
         .update(cx, |view, _, cx| {
@@ -340,7 +465,7 @@ fn opensubtitles_login_entry_needs_both_fields_and_clears_them(cx: &mut TestAppC
     cx.update(theme::init);
     let handle = cx.add_window(|window, cx| {
         let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
-        SettingsWindow::fixture(coordinator, Section::Accounts, window, cx)
+        SettingsWindow::fixture(coordinator, Section::Services, window, cx)
     });
     handle
         .update(cx, |view, _, cx| {

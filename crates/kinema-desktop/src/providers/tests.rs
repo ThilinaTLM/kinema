@@ -435,24 +435,31 @@ fn http_body_cap_and_invalid_json() -> TestResult {
 }
 
 #[test]
-fn accounts_authenticate_without_returning_account_details() -> TestResult {
+fn accounts_authenticate_and_return_validated_details() -> TestResult {
     for (kind, account, route) in [
         (
             DebridKind::RealDebrid,
-            json!({"id":123,"username":"private-user","email":"private-email","type":"free"}),
+            json!({"id":123,"username":" private-user ","email":"private-email","type":"free","premium":0,"expiration":"2000-01-01T00:00:00.000Z"}),
             "/user",
         ),
         (
             DebridKind::AllDebrid,
             ad(
-                json!({"user":{"username":"private-user","isPremium":false,"email":"private-email"}}),
+                json!({"user":{"username":" private-user ","isPremium":false,"premiumUntil":0,"email":"private-email"}}),
             ),
             "/v4/user",
         ),
     ] {
         let (base, server) = fixture(vec![(200, account)])?;
         let result = client(kind, base)?.check_account(&AtomicBool::new(false));
-        assert_eq!(result, Ok(()));
+        // Free accounts authenticate; they just have no premium end.
+        assert_eq!(
+            result,
+            Ok(AccountInfo {
+                username: Some("private-user".into()),
+                premium_until: None
+            })
+        );
         let requests = server.join().map_err(|_| "fixture failed")?;
         assert!(requests[0].starts_with(&format!("GET {route} HTTP/1.1")));
         assert!(
@@ -468,7 +475,134 @@ fn accounts_authenticate_without_returning_account_details() -> TestResult {
                 .contains("private-token")
         );
     }
+    // A premium account reports its end date (the documented RD example).
+    let (base, server) = fixture(vec![(
+        200,
+        json!({"id":42,"username":"administrator","type":"premium","premium":666666,"expiration":"2032-06-06T04:42:42.000Z"}),
+    )])?;
+    let info = client(DebridKind::RealDebrid, base)?.check_account(&AtomicBool::new(false))?;
+    assert_eq!(info.username.as_deref(), Some("administrator"));
+    assert_eq!(info.premium_until, Some(1_970_109_762));
+    server.join().map_err(|_| "fixture failed")?;
     Ok(())
+}
+
+#[test]
+fn real_debrid_account_details_are_validated_and_bounded() {
+    let now = 1_800_000_000;
+    let info = |user: Value| real_debrid::account_info(&user, now);
+    let premium = |extra: Value| {
+        let mut user = json!({"id":1,"username":"tlm","type":"premium"});
+        if let (Some(user), Some(extra)) = (user.as_object_mut(), extra.as_object()) {
+            user.extend(extra.clone());
+        }
+        info(user).map(|i| i.premium_until)
+    };
+    // Expiration wins; seconds left are the fallback for a malformed date.
+    assert_eq!(
+        premium(json!({"expiration":"2027-03-01T00:00:00Z","premium":5})),
+        Ok(Some(1_803_859_200))
+    );
+    assert_eq!(
+        premium(json!({"expiration":"March 2027","premium":3600})),
+        Ok(Some(now + 3600))
+    );
+    assert_eq!(premium(json!({"premium":3600})), Ok(Some(now + 3600)));
+    // Expired, absent, zero, absurd and wrongly typed dates are unknown, not failures.
+    for extra in [
+        json!({"expiration":"2020-01-01T00:00:00Z","premium":0}),
+        json!({}),
+        json!({"premium":0}),
+        json!({"expiration":"9999-01-01T00:00:00Z"}),
+        json!({"expiration":12345,"premium":"3600"}),
+        json!({"premium":-5}),
+    ] {
+        assert_eq!(premium(extra.clone()), Ok(None), "{extra}");
+    }
+    // Free accounts never report premium, whatever the other fields say.
+    assert_eq!(
+        info(
+            json!({"id":1,"username":"tlm","type":"free","premium":3600,"expiration":"2027-03-01T00:00:00Z"})
+        ),
+        Ok(AccountInfo {
+            username: Some("tlm".into()),
+            premium_until: None
+        })
+    );
+    // An unusable display name leaves the name unknown; authentication still holds.
+    for name in [
+        json!("   "),
+        json!("bad\u{0007}name"),
+        json!("x".repeat(65)),
+    ] {
+        assert_eq!(
+            info(json!({"id":1,"username":name,"type":"free"})).map(|i| i.username),
+            Ok(None)
+        );
+    }
+    for user in [
+        json!({"id":0,"username":"tlm"}),
+        json!({"id":"1","username":"tlm"}),
+        json!({"id":1}),
+        json!({"id":1,"username":""}),
+        json!({"id":1,"username":7}),
+        json!([]),
+    ] {
+        assert_eq!(info(user.clone()), Err(DebridError::Malformed), "{user}");
+    }
+}
+
+#[test]
+fn all_debrid_account_details_are_validated_and_bounded() {
+    let now = 1_800_000_000;
+    let info = |user: Value| all_debrid::account_info(&json!({ "user": user }), now);
+    let until = |premium: bool, value: Value| {
+        info(json!({"username":"tlm","isPremium":premium,"premiumUntil":value}))
+            .map(|i| i.premium_until)
+    };
+    assert_eq!(until(true, json!(now + 86_400)), Ok(Some(now + 86_400)));
+    // The documented example sends the timestamp as a string.
+    assert_eq!(
+        until(true, json!((now + 86_400).to_string())),
+        Ok(Some(now + 86_400))
+    );
+    for (premium, value) in [
+        (false, json!(now + 86_400)),
+        (true, json!(0)),
+        (true, json!(now - 1)),
+        (true, json!(u64::MAX)),
+        (true, json!("soon")),
+        (true, json!("")),
+        (true, json!(-1)),
+        (true, json!(1.5)),
+        (true, Value::Null),
+    ] {
+        assert_eq!(until(premium, value.clone()), Ok(None), "{premium} {value}");
+    }
+    assert_eq!(
+        info(json!({"username":" tlm ","isPremium":false})),
+        Ok(AccountInfo {
+            username: Some("tlm".into()),
+            premium_until: None
+        })
+    );
+    assert_eq!(
+        info(json!({"username":"x".repeat(65),"isPremium":true})).map(|i| i.username),
+        Ok(None)
+    );
+    for user in [
+        json!({}),
+        json!({"username":"tlm"}),
+        json!({"username":"tlm","isPremium":"true"}),
+        json!({"username":"","isPremium":true}),
+        json!({"isPremium":true}),
+    ] {
+        assert_eq!(info(user.clone()), Err(DebridError::Malformed), "{user}");
+    }
+    assert_eq!(
+        all_debrid::account_info(&json!({}), now),
+        Err(DebridError::Malformed)
+    );
 }
 
 #[test]

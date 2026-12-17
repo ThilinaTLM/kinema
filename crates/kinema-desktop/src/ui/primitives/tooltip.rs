@@ -1,14 +1,15 @@
 //! Text-only native GPUI tooltips. The interaction owner controls lifetime.
 //!
 //! Lamp: a `surface_5` chip (radius 7, `lift_2`) with medium ink-1 text and
-//! an optional [`Kbd`] hint for the command's shortcut.
+//! an optional [`Kbd`] hint for the command's shortcut. Long text wraps at
+//! `TOOLTIP_MAX_WIDTH`.
 use crate::{
     ui::motion::{
         Presence,
         transition::{POPUP_IN, POPUP_OUT},
     },
     ui::primitives::kbd::Kbd,
-    ui::theme::layout::controls::{TOOLTIP_PAD_X, TOOLTIP_PAD_Y},
+    ui::theme::layout::controls::{TOOLTIP_MAX_WIDTH, TOOLTIP_PAD_X, TOOLTIP_PAD_Y},
     ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{lighting, palette, radius, space},
 };
@@ -42,7 +43,9 @@ pub fn tooltip_chip(text: SharedString, keys: Option<SharedString>, cx: &App) ->
         .text(TextRole::Caption)
         .weight(Weight::Medium)
         .text_color(p.ink_1)
-        .child(text)
+        // Explanations wrap instead of running across the window.
+        .max_w(TOOLTIP_MAX_WIDTH)
+        .child(div().min_w_0().child(text))
         .children(keys.map(Kbd::new))
 }
 

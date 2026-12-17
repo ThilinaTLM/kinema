@@ -38,6 +38,7 @@ pub struct Checkbox {
     disabled: bool,
     handler: Option<ToggleHandler>,
     role: Role,
+    label_hidden: bool,
 }
 impl Checkbox {
     /// `checked` is a `bool` or a [`ToggleState`] (`Mixed` for a partial set).
@@ -53,10 +54,17 @@ impl Checkbox {
             disabled: false,
             handler: None,
             role: Role::CheckBox,
+            label_hidden: false,
         }
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+    /// Draw only the indicator; the label stays the accessible name. For rows
+    /// that already show the name in their own column.
+    pub fn label_hidden(mut self, hidden: bool) -> Self {
+        self.label_hidden = hidden;
         self
     }
     pub fn on_change(mut self, handler: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
@@ -108,7 +116,9 @@ impl RenderOnce for Checkbox {
             .m(-inset)
             .rounded(radius::CONTROL + inset)
             .child(indicator)
-            .child(div().text(TextRole::Body).text_color(ink).child(self.label))
+            .when(!self.label_hidden, |el| {
+                el.child(div().text(TextRole::Body).text_color(ink).child(self.label))
+            })
             .when_some(handler, |el, handler| {
                 el.on_click(move |_, window, cx| handler(radio || !on, window, cx))
             })
@@ -218,6 +228,11 @@ impl Switch {
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.0 = self.0.disabled(disabled);
+        self
+    }
+    /// See [`Checkbox::label_hidden`].
+    pub fn label_hidden(mut self, hidden: bool) -> Self {
+        self.0 = self.0.label_hidden(hidden);
         self
     }
     pub fn on_change(mut self, handler: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {

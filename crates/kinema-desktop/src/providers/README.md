@@ -21,12 +21,16 @@ Verified against official documentation and public addon manifests on 2026-10-15
 
 ## Safety and integration
 
-`DebridClient::check_account(&AtomicBool) -> Result<(), DebridError>` verifies the
-key with the authenticated user endpoint and discards account details. RD requires
+`DebridClient::check_account(&AtomicBool) -> Result<AccountInfo, DebridError>`
+verifies the key with the authenticated user endpoint and returns validated account
+details (see `account.rs` and `docs/architecture/providers.md#debrid`). RD requires
 a positive numeric account ID and nonempty username; AD requires a nonempty
-username and boolean `isPremium` in the success envelope. Free/nonpremium accounts
-still authenticate successfully: this is not a premium-entitlement or playback
-readiness check. HTTP 401/403 and AD `AUTH_*` errors produce `CredentialRejected`;
+username and boolean `isPremium` in the success envelope. RD premium end comes from
+`type == "premium"` and the ISO-8601 `expiration` (fallback: `premium` seconds
+left); AD from `isPremium` and the Unix `premiumUntil` (0 when not premium; the
+official example sends it as a string). Field names re-checked against both
+official docs on 2026-12-17. Free/nonpremium accounts still authenticate
+successfully, with no premium end: this is not a playback readiness check. HTTP 401/403 and AD `AUTH_*` errors produce `CredentialRejected`;
 missing OS-store entries remain an application/credential-store concern. Tests
 cover both user endpoints, success, rejected credentials, malformed account
 responses, transport/service errors, cancellation, and safe error text.

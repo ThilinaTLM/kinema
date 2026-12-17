@@ -249,10 +249,67 @@ pub mod window_frame {
 
 pub mod settings {
     use gpui::{Pixels, px};
-    pub const WINDOW_WIDTH: Pixels = px(860.);
-    pub const WINDOW_HEIGHT: Pixels = px(600.);
-    pub const MIN_WIDTH: Pixels = px(720.);
+    pub const WINDOW_WIDTH: Pixels = px(920.);
+    pub const WINDOW_HEIGHT: Pixels = px(640.);
+    /// Narrow enough for the phone layout (sidebar as a list, Back).
+    pub const MIN_WIDTH: Pixels = px(360.);
     pub const MIN_HEIGHT: Pixels = px(480.);
+    /// Section sidebar width (desktop and tablet).
+    pub const SIDEBAR_WIDTH: Pixels = px(200.);
+    /// Sidebar entry height: pointer, and the phone list.
+    pub const NAV_ROW: Pixels = px(38.);
+    pub const NAV_ROW_COMPACT: Pixels = px(48.);
+    /// Sidebar glyph.
+    pub const NAV_ICON: Pixels = px(18.);
+    /// Widest the page content grows (TV, wide desktop windows).
+    pub const PAGE_MAX_WIDTH: Pixels = px(760.);
+    /// Page padding below the content.
+    pub const PAGE_PAD_BOTTOM: Pixels = px(40.);
+    /// Row grid: the leading logo/icon slot, the glyph inside it, and the
+    /// fixed name column that makes every status start at the same x.
+    pub const LEAD_SLOT: Pixels = px(32.);
+    pub const LEAD_ICON: Pixels = px(20.);
+    pub const NAME_COLUMN: Pixels = px(170.);
+    /// Gap between the grid columns.
+    pub const COLUMN_GAP: Pixels = px(14.);
+    /// Row heights: a list row and a service row (logo and status).
+    pub const ROW_MIN_HEIGHT: Pixels = px(56.);
+    pub const SERVICE_ROW_MIN_HEIGHT: Pixels = px(60.);
+    /// The coloured status dot before a status word.
+    pub const STATUS_DOT: Pixels = px(7.);
+    /// The ⓘ affordance beside a name.
+    pub const INFO_ICON: Pixels = px(16.);
+    /// Space above a group label (none directly under the headline) and below it.
+    pub const GROUP_TOP: Pixels = px(28.);
+    pub const GROUP_BOTTOM: Pixels = px(10.);
+    /// Accent edge of a selected choice card.
+    pub const CARD_RING: Pixels = px(1.5);
+    /// Theme card preview: height, its sidebar strip and inner tiles.
+    pub const THEME_PREVIEW_HEIGHT: Pixels = px(76.);
+    pub const THEME_PREVIEW_SIDEBAR: Pixels = px(24.);
+    pub const THEME_PREVIEW_TILE_GAP: Pixels = px(5.);
+    /// Poster-size preview strip height, and the scale from a poster's
+    /// preferred width to its preview width.
+    pub const POSTER_STRIP_HEIGHT: Pixels = px(118.);
+    pub const POSTER_PREVIEW_SCALE: f32 = 0.45;
+    /// Posters drawn in the preview strip (the strip clips the rest).
+    pub const POSTER_PREVIEW_COUNT: usize = 12;
+    /// Storage usage meter.
+    pub const METER_HEIGHT: Pixels = px(10.);
+    /// Fill strength of the reserved (not yet downloaded) part of the meter.
+    pub const METER_RESERVED_OPACITY: f32 = 0.38;
+    /// About: the app mark tile and its glyph.
+    pub const ABOUT_MARK: Pixels = px(52.);
+    pub const ABOUT_MARK_GLYPH: Pixels = px(28.);
+    /// About: the TMDB logo in the attribution line.
+    pub const TMDB_LOGO_WIDTH: Pixels = px(72.);
+    pub const TMDB_LOGO_HEIGHT: Pixels = px(14.);
+    /// Shortcut cards: two columns from this content width.
+    pub const SHORTCUT_CARD_MIN: Pixels = px(280.);
+    /// Height of one shortcut line.
+    pub const SHORTCUT_ROW: Pixels = px(32.);
+    /// Language list: the rank column.
+    pub const RANK_COLUMN: Pixels = px(22.);
     /// Control column of a form row (selects, secret fields).
     pub const CONTROL_WIDTH: Pixels = px(280.);
     /// Reorderable priority list (metadata providers, subtitle languages).
@@ -386,6 +443,8 @@ pub mod controls {
     /// Tooltip padding: sides and top/bottom.
     pub const TOOLTIP_PAD_X: Pixels = px(8.);
     pub const TOOLTIP_PAD_Y: Pixels = px(7.);
+    /// Longer tooltips (explanations) wrap at this width.
+    pub const TOOLTIP_MAX_WIDTH: Pixels = px(280.);
     /// List row padding (sides, top/bottom) and the selection marker:
     /// width and inset from the row's top and bottom.
     pub const LIST_ROW_PAD_X: Pixels = px(12.);
