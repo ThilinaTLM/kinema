@@ -4,6 +4,27 @@ The app loads these through `src/ui/primitives/assets.rs`.
 
 - **TMDB logo**: existing, unchanged; source URL and terms are in root `NOTICE`.
 
+## Service logos
+
+`logos/` holds the marks Settings › Services shows beside each service, drawn in
+full colour with `img(..)` (32 px slot). They identify the service only; the
+marks belong to their owners and are not covered by this project's license (see
+root `NOTICE`). Copied from `docs/proposals/design-language/assets/logos/`.
+
+- **`tmdb-square.svg`**: TMDB's official square logo, unmodified (SHA-256 equals
+  the hash in its themoviedb.org asset URL).
+- **`cinemeta.svg`**: the Stremio mark (Simple Icons path, CC0) in Stremio's
+  purple-to-blue gradient, for Stremio's Cinemeta catalog.
+- **`os.svg`**: the OpenSubtitles mark from its official SVG
+  (opensubtitles/vlsub-opensubtitles-com), filled white for dark surfaces.
+- **`rd.svg`**, **`ad.svg`**: Real-Debrid and AllDebrid, traced to SVG from their
+  official app icons.
+
+`cinemeta.svg`, `os.svg`, `rd.svg` and `ad.svg` carry a `width`/`height` of
+32 px (the design-lab copies have none): GPUI rasterizes an `img` SVG at its
+intrinsic size times two, so this keeps them sharp and anti-aliased at 1x and
+2x instead of sampling a 1000+ px raster down to 32 px. Nothing else changed.
+
 ## Lamp fonts and icons
 
 Written by `packaging/generate-lamp-fonts.py` and
@@ -42,6 +63,11 @@ provenance.
 a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f  fonts/JetBrainsMono-Regular.ttf
 30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad  fonts/OFL-JetBrainsMono.txt
 8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c  tmdb-logo.svg
+d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b  logos/tmdb-square.svg
+95e79dca23216c7d49ca98a166fe36903f4bbe893e16e388db622e170f24e2e4  logos/cinemeta.svg
+8d7481f6578206076d19c8a7c39d6f7dd95067b00fc18780edd5fdb214ce907c  logos/os.svg
+874d2c155cb4209b90cce802e9bed4c85b010880425a9341e84bc7a5d8b1146f  logos/rd.svg
+9b5c452e15c3c050da944aadb4e99541187b517ea335867701e1725ce3cd0827  logos/ad.svg
 5ccaea90ac9d61a1503efb7b138bf4440313e7214432bdaa584189aba177e807  fonts/MonaSans-Bold.ttf
 e5c608f35644eecba539cc37fdaa6cbe04a28ad780f0cfa85637779bdc7ef414  fonts/MonaSans-Medium.ttf
 ae4eb31f8cd332260a698b6a4391d5fff079e818c152d31d686ac0e1533cc0fa  fonts/MonaSans-Regular.ttf

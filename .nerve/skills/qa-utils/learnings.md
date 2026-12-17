@@ -67,9 +67,11 @@ that no longer matches what you see.
 
 ## Settings window
 
-- **The `settings-*` scenes open their own 920×640 window**, so `--profile`
-  and `--size` at `start` do not size it; run `resize 360x780` (etc.) after
-  `start`. At phone width the page has a `button 'Back to Settings'` that
+- **The `settings-*` scenes open their own 920×640 window** (Services scenes
+  920×900, `settings-services-phone` 390×760), so `--profile` and `--size` at
+  `start` do not size it; run `resize 360x780` (etc.) after `start`. Services
+  fixtures connect, disconnect and Save without checking offline (the status
+  updates); Check again does nothing. At phone width the page has a `button 'Back to Settings'` that
   returns to the section list (`page tab:Storage` opens a section). There is
   no drag command: drag a subtitle row with `xdotool mousedown`/`mousemove`/
   `mouseup` on the session's display (`status` prints it). (confirmed 2026-12-17)

@@ -48,6 +48,7 @@ pub struct Segmented<T: Clone + PartialEq + 'static> {
     size: ControlSize,
     label: Option<SharedString>,
     icon_only: bool,
+    disabled: Vec<Option<SharedString>>,
 }
 impl<T: Clone + PartialEq + 'static> Segmented<T> {
     pub fn new(
@@ -65,6 +66,7 @@ impl<T: Clone + PartialEq + 'static> Segmented<T> {
             size: ControlSize::Sm,
             label: None,
             icon_only: false,
+            disabled: Vec::new(),
         }
     }
     /// Leading glyph per option, matched by position.
@@ -93,6 +95,13 @@ impl<T: Clone + PartialEq + 'static> Segmented<T> {
         self.label = Some(label.into());
         self
     }
+    /// Unavailable options, by position: `Some(reason)` dims the option,
+    /// takes it out of clicks and arrow keys, and shows the reason as its
+    /// tooltip and accessible description.
+    pub fn disabled(mut self, reasons: impl IntoIterator<Item = Option<SharedString>>) -> Self {
+        self.disabled = reasons.into_iter().collect();
+        self
+    }
     pub fn on_change(mut self, handler: impl Fn(&T, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(handler));
         self
@@ -117,6 +126,10 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
         let options = self.options.clone();
         let keyboard_handler = self.on_change.clone();
         let count = self.options.len();
+        let blocked: Vec<bool> = (0..count)
+            .map(|index| matches!(self.disabled.get(index), Some(Some(_))))
+            .collect();
+        let keyboard_blocked = blocked.clone();
         let inset = space::S2;
         // Each segment is at least a full hit target; the track grows around
         // it (touch and TV), so the inset never eats into the target.
@@ -136,7 +149,9 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
             .role(Role::TabList)
             .when_some(self.label.clone(), |el, label| el.aria_label(label))
             .on_key_down(move |event, window, cx| {
-                if let Some(index) = navigate(current, options.len(), &event.keystroke.key) {
+                if let Some(index) = navigate(current, options.len(), &event.keystroke.key)
+                    .filter(|index| !keyboard_blocked.get(*index).copied().unwrap_or(false))
+                {
                     cx.stop_propagation();
                     if let Some(handler) = &keyboard_handler {
                         handler(&options[index].0, window, cx);
@@ -152,12 +167,19 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                 let handler = self.on_change.clone();
                 let rest = if active { p.ink_1 } else { p.ink_3 };
                 let glyph_only = self.icon_only && self.icons.get(index).is_some();
+                let reason = self.disabled.get(index).cloned().flatten();
+                let rest = if reason.is_some() { p.ink_4 } else { rest };
+                let hover = if reason.is_some() { p.ink_4 } else { p.ink_1 };
                 Pressable::new(("segment", index), Role::Tab)
                     .name(label.clone())
                     .selected(active)
                     .tab_stop(false)
                     .show_ring(ring && active)
-                    .hover_ink(rest, p.ink_1)
+                    .hover_ink(rest, hover)
+                    .disabled(blocked[index])
+                    .when_some(reason, |el, reason| {
+                        el.aria_description(reason.clone()).tooltip(reason)
+                    })
                     .h_full()
                     .min_w(m.min_target)
                     .px(SEGMENT_PAD_X)

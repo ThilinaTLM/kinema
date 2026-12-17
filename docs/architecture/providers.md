@@ -285,6 +285,16 @@ application worker (`app/credential_ops.rs`), never on the UI thread:
   saving a debrid token while the service in use has none switches
   `Settings::debrid` to it.
 - Status never claims "connected" for a credential that was not verified.
+- **Services UI rules** (see [ui](ui.md#transfers-settings-quit)): a pasted
+  credential is saved with **Connect** (`verify: true`) or **Save without
+  checking** (`verify: false`); a refused or unreachable paste stays in the field
+  and nothing is stored. Present credentials are checked when Services shows
+  (cached per generation; **Check again** forces). Each provider's key page is
+  linked from the row (TMDB `themoviedb.org/settings/api`, Real-Debrid
+  `real-debrid.com/apitoken`, AllDebrid `alldebrid.com/apikeys/`,
+  OpenSubtitles `opensubtitles.com/en/consumers`). Account details shown are
+  only what the check returned (username, premium end as month and year, the
+  OpenSubtitles download allowance); they are personal and never logged.
 
 ## Logging and privacy
 

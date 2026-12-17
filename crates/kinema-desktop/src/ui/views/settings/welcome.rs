@@ -1,8 +1,10 @@
 //! First-run welcome: a skippable sequence of sheets hosted by the main window.
 //!
-//! Every control is the Settings window's own piece (credential rows, entry
-//! card, Debrid select, player choice, libmpv check, cache limit), driven by the
-//! same `SettingsWindow` actions, so there is one implementation of each.
+//! Every control is the Settings window's own piece (the Services rows and
+//! their connect panel, the player cards, the libmpv check, the storage limit
+//! and folder), driven by the same `SettingsWindow` actions, so there is one
+//! implementation of each.
+use super::services::Service;
 use super::*;
 use crate::settings::WelcomeState;
 use crate::ui::primitives::button::ButtonVariant;
@@ -45,10 +47,16 @@ impl WelcomeStep {
         )
     }
     /// Error fields shown on this step (field errors stay per field, as in Settings).
-    fn fields(self, debrid: Account) -> Vec<&'static str> {
+    fn fields(self) -> Vec<&'static str> {
         match self {
-            Self::Metadata => vec![Account::Tmdb.label(), WELCOME_FIELD],
-            Self::Debrid => vec!["Debrid", debrid.label(), WELCOME_FIELD],
+            Self::Metadata => vec![Service::Tmdb.name(), "Search with", WELCOME_FIELD],
+            Self::Debrid => vec![
+                "Debrid",
+                "Streams",
+                Service::RealDebrid.name(),
+                Service::AllDebrid.name(),
+                WELCOME_FIELD,
+            ],
             Self::Playback => vec!["Player", WELCOME_FIELD],
             Self::Storage => vec!["Cache limit", WELCOME_FIELD],
         }
@@ -66,14 +74,6 @@ pub(super) struct Welcome {
     primary: FocusHandle,
 }
 pub(super) const WELCOME_FIELD: &str = "Setup";
-
-/// The credential row for the selected debrid service.
-fn debrid_account(kind: DebridKind) -> Account {
-    match kind {
-        DebridKind::RealDebrid => Account::RealDebrid,
-        DebridKind::AllDebrid => Account::AllDebrid,
-    }
-}
 
 impl SettingsWindow {
     /// A welcome host for the main window; it renders only the sheet.
@@ -96,15 +96,19 @@ impl SettingsWindow {
         if let Some(welcome) = &mut self.welcome {
             welcome.step = step;
         }
+        // The Playback step shows the same player cards as Settings.
+        if step == WelcomeStep::Playback {
+            self.rescan_players(cx);
+        }
         // A half-typed secret never follows the user to another step.
-        self.cancel_secret_entry(cx);
+        self.close_connect(cx);
         cx.notify();
     }
     /// Done stays open when the cache limit is invalid or the save cannot be
     /// submitted (the error shows on the sheet). Skip always closes: a failed
     /// save only means the welcome shows again on the next start.
     pub fn finish_welcome(&mut self, state: WelcomeState, cx: &mut Context<Self>) {
-        self.cancel_secret_entry(cx);
+        self.close_connect(cx);
         if state == WelcomeState::Completed {
             self.apply_limit(cx);
             if self.errors.contains_key("Cache limit") {
@@ -119,74 +123,68 @@ impl SettingsWindow {
         tracing::debug!(?state, "UI welcome closed");
         cx.emit(WelcomeClosed(state));
     }
-    pub(super) fn cancel_secret_entry(&mut self, cx: &mut Context<Self>) {
-        if self.editing.take().is_some() {
-            self.secret.update(cx, clear_secret);
-            self.secret_user.update(cx, clear_secret);
-        }
-    }
-
-    fn welcome_body(&self, step: WelcomeStep, p: theme::Palette, cx: &Context<Self>) -> Div {
+    fn welcome_body(
+        &self,
+        step: WelcomeStep,
+        p: theme::Palette,
+        compact: bool,
+        cx: &Context<Self>,
+    ) -> Div {
         let weak = cx.entity().downgrade();
         let body = div().flex().flex_col().gap(s::S12);
+        let row = |service: Service| {
+            self.service_row(service, &self.service_state(service, cx), compact, cx)
+        };
         match step {
             WelcomeStep::Metadata => body
                 .child(text(
-                    "Kinema browses with Cinemeta out of the box. It needs no account or token.",
-                    p.ink_1,
-                ))
-                .child(text(
-                    "TMDB is optional and adds richer details, artwork, cast and similar titles. \
-                     It needs your own API Read Access Token: the long token under themoviedb.org \
-                     → Settings → API, not the short API key. Kinema keeps it only in the OS keyring.",
+                    "Kinema browses with Cinemeta out of the box. TMDB is optional and adds \
+                     artwork, cast and episode details with your own API read token.",
                     p.ink_2,
                 ))
-                .child(self.account_row(Account::Tmdb, cx))
-                .children(self.secret_entry(Some(&[Account::Tmdb]), p, weak))
+                .child(rows::list(
+                    "welcome-titles",
+                    "Titles",
+                    [services::cinemeta_row(), row(Service::Tmdb)],
+                    &p,
+                ))
                 .child(about::tmdb_attribution(p)),
-            WelcomeStep::Debrid => {
-                let account = debrid_account(self.settings.debrid);
-                body.child(text(
-                    "Streams play through a debrid service. Choose yours, add its API key, then \
-                     Test it. The key is stored only in the OS keyring, never in settings or logs.",
+            WelcomeStep::Debrid => body
+                .child(text(
+                    "Streams play through a debrid service. Connect one; the first you \
+                     connect is used for streams.",
                     p.ink_2,
                 ))
-                .child(row("Debrid", self.debrid.clone()))
-                .child(self.account_row(account, cx))
-                .children(self.secret_entry(Some(&[account]), p, weak))
-                .child(text(
-                    "No account yet? Skip this step and add one later in Settings › Accounts.",
-                    p.ink_3,
+                .child(rows::list(
+                    "welcome-streams",
+                    "Streams",
+                    [row(Service::RealDebrid), row(Service::AllDebrid)],
+                    &p,
                 ))
-            }
-            WelcomeStep::Playback => {
-                let embedded = self.settings.player == PlayerChoice::Embedded;
-                body.child(self.player_row(weak.clone()))
-                    .child(text(
-                        playback::player_preview(&self.settings.player),
-                        p.ink_2,
-                    ))
-                    .child(self.libmpv_status(p, weak))
-                    .when(!embedded, |el| {
-                        el.child(text(
-                            "Only Embedded MPV needs libmpv. External players are separate programs; Kinema does not check for them here.",
-                            p.ink_3,
-                        ))
-                    })
-            }
+                .child(text(
+                    "No account yet? Skip this step and connect one later in Settings › Services.",
+                    p.ink_3,
+                )),
+            WelcomeStep::Playback => body
+                .child(self.player_cards(compact, cx))
+                .child(self.libmpv_status(p, weak)),
             WelcomeStep::Storage => body
                 .child(text(
-                    "Playback downloads into a managed media cache. The limit bounds how much it \
-                     may hold (20 GiB by default). Settings › Storage can clean unused files.",
+                    "Playback downloads into a managed media folder. The limit bounds how much \
+                     it may hold. Settings › Storage can clean unused files.",
                     p.ink_2,
                 ))
-                .child(self.limit_row())
-                .child(self.usage_line(p, cx))
-                .child(self.location_line(p)),
+                .child(rows::list(
+                    "welcome-storage",
+                    "Storage",
+                    [self.limit_setting(&p, cx), self.folder_row(&p)],
+                    &p,
+                ))
+                .child(self.usage_line(p, cx)),
         }
     }
 
-    pub(super) fn welcome_sheet(&self, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn welcome_sheet(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
         let Some(welcome) = &self.welcome else {
             return div().into_any_element();
         };
@@ -194,8 +192,9 @@ impl SettingsWindow {
         let step = welcome.step;
         let weak = cx.entity().downgrade();
         let (skip, back, next, dismiss) = (weak.clone(), weak.clone(), weak.clone(), weak);
+        let compact = theme::layout::window_class(window).is_compact();
         let errors: Vec<AnyElement> = step
-            .fields(debrid_account(self.settings.debrid))
+            .fields()
             .into_iter()
             .filter_map(|field| {
                 let message = self.errors.get(field)?;
@@ -233,7 +232,7 @@ impl SettingsWindow {
                     .text_color(p.accent_text)
                     .child(typography::caps(step.progress())),
             )
-            .body(self.welcome_body(step, p, cx))
+            .body(self.welcome_body(step, p, compact, cx))
             .when(!errors.is_empty(), |sheet| {
                 sheet.body(div().flex().flex_col().gap(s::S4).children(errors))
             })

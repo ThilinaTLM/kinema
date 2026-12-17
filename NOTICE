@@ -49,6 +49,19 @@ TMDB describes API use as free for non-commercial purposes with attribution;
 commercial use requires separate licensing. Users supply their own API access
 token; no project API key is embedded.
 
+Service logos
+-------------
+crates/kinema-desktop/assets/logos/ holds the marks of TMDB (its official
+square logo, unmodified; SHA-256
+d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b, from
+https://www.themoviedb.org/about/logos-attribution), Stremio's Cinemeta (the
+Stremio mark, Simple Icons path), OpenSubtitles (the mark from
+opensubtitles/vlsub-opensubtitles-com, in white), Real-Debrid and AllDebrid
+(traced from their app icons). They are trademarks of their owners, are not
+licensed under this project's Apache-2.0 license, and are shown only to
+identify each service in Settings › Services. Showing them implies no
+endorsement. TMDB's branding terms above apply to its logo.
+
 External players and services
 -----------------------------
 External VLC/mpv executables, the native libmpv library, and online metadata,

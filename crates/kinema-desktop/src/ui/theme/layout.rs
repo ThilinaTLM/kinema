@@ -272,6 +272,15 @@ pub mod settings {
     pub const NAME_COLUMN: Pixels = px(170.);
     /// Gap between the grid columns.
     pub const COLUMN_GAP: Pixels = px(14.);
+    /// Row padding before a leading slot (after the action: `space::S12`).
+    pub const ROW_PAD_LEAD: Pixels = px(14.);
+    /// The connect panel under a service row starts at the name column
+    /// (`ROW_PAD_LEAD + LEAD_SLOT + COLUMN_GAP`); on phones at the row padding.
+    pub const PANEL_INDENT: Pixels = px(60.);
+    /// Space under the connect panel's last line.
+    pub const PANEL_PAD_BOTTOM: Pixels = px(14.);
+    /// The spinner that replaces the status dot while a check runs.
+    pub const STATUS_SPINNER: Pixels = px(10.);
     /// Row heights: a list row and a service row (logo and status).
     pub const ROW_MIN_HEIGHT: Pixels = px(56.);
     pub const SERVICE_ROW_MIN_HEIGHT: Pixels = px(60.);

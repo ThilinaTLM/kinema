@@ -1,4 +1,5 @@
-//! Embedded assets: the Lamp fonts and icons, and the TMDB logo.
+//! Embedded assets: the Lamp fonts and icons, the TMDB logo and the service
+//! logos (Settings › Services).
 //!
 //! Install with `application().with_assets(Assets)` and call [`init`] at startup.
 //! Sources, licenses and SHA-256 checksums are recorded in `assets/README.md`.
@@ -112,6 +113,35 @@ glyphs! {
 }
 
 const LOGO: &[u8] = include_bytes!("../../../assets/tmdb-logo.svg");
+/// Service logos for the Services rows, full colour: draw them with `img(..)`,
+/// which keeps their colours (`svg()` would tint them one colour).
+pub const LOGO_CINEMETA: &str = "kinema/logos/cinemeta.svg";
+pub const LOGO_TMDB: &str = "kinema/logos/tmdb-square.svg";
+pub const LOGO_REAL_DEBRID: &str = "kinema/logos/rd.svg";
+pub const LOGO_ALLDEBRID: &str = "kinema/logos/ad.svg";
+pub const LOGO_OPENSUBTITLES: &str = "kinema/logos/os.svg";
+const SERVICE_LOGOS: [(&str, &[u8]); 5] = [
+    (
+        LOGO_CINEMETA,
+        include_bytes!("../../../assets/logos/cinemeta.svg"),
+    ),
+    (
+        LOGO_TMDB,
+        include_bytes!("../../../assets/logos/tmdb-square.svg"),
+    ),
+    (
+        LOGO_REAL_DEBRID,
+        include_bytes!("../../../assets/logos/rd.svg"),
+    ),
+    (
+        LOGO_ALLDEBRID,
+        include_bytes!("../../../assets/logos/ad.svg"),
+    ),
+    (
+        LOGO_OPENSUBTITLES,
+        include_bytes!("../../../assets/logos/os.svg"),
+    ),
+];
 /// The spinner: a quarter arc (rotated as a sprite) over its track ring.
 pub const SPINNER_ARC: &str = "kinema/spinner-arc.svg";
 pub const SPINNER_TRACK: &str = "kinema/spinner-track.svg";
@@ -152,7 +182,11 @@ impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         let bytes = if path == "kinema/tmdb-logo.svg" {
             Some(LOGO)
-        } else if let Some((_, bytes)) = MOTION.iter().find(|(name, _)| *name == path) {
+        } else if let Some((_, bytes)) = MOTION
+            .iter()
+            .chain(SERVICE_LOGOS.iter())
+            .find(|(name, _)| *name == path)
+        {
             Some(*bytes)
         } else {
             ICONS
@@ -235,6 +269,11 @@ mod tests {
             SPINNER_ARC,
             SPINNER_TRACK,
             LOGO_MARK,
+            LOGO_CINEMETA,
+            LOGO_TMDB,
+            LOGO_REAL_DEBRID,
+            LOGO_ALLDEBRID,
+            LOGO_OPENSUBTITLES,
         ] {
             assert!(
                 matches!(Assets.load(path)?, Some(bytes) if bytes.windows(4).any(|w| w == b"<svg")),

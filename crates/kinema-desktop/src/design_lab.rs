@@ -2454,7 +2454,7 @@ impl Render for Lab {
 }
 
 // ── P4 Settings: append-only production fixture scene registrations ──────────
-const SETTINGS_SCENES: [&str; 17] = [
+const SETTINGS_SCENES: [&str; 21] = [
     // First-run welcome sheet over a plain canvas, one scene per step.
     "welcome-metadata",
     "welcome-debrid",
@@ -2462,10 +2462,17 @@ const SETTINGS_SCENES: [&str; 17] = [
     "welcome-playback-missing",
     "welcome-storage",
     "welcome-keyring-unavailable",
+    // Services in the mockup's states: all set (account details), fresh,
+    // a rejected token, keyring unavailable, the connect panel open (and
+    // after a rejected paste, and for OpenSubtitles), and the phone layout.
     "settings-services",
-    "settings-services-no-token",
-    "settings-services-no-subtitle-key",
-    "settings-services-login-entry",
+    "settings-services-fresh",
+    "settings-services-rejected",
+    "settings-services-keyring",
+    "settings-services-connect",
+    "settings-services-connect-error",
+    "settings-services-connect-os",
+    "settings-services-phone",
     "settings-playback",
     "settings-playback-subtitles",
     "settings-playback-custom",
@@ -2499,14 +2506,18 @@ fn open_settings_fixture(
     options.window_bounds = Some(WindowBounds::Windowed(Bounds {
         origin: point(px(0.), px(0.)),
         // The Services page is taller than the default capture.
-        size: size(
-            px(920.),
-            px(if section == Section::Services {
-                900.
-            } else {
-                640.
-            }),
-        ),
+        size: if scene == "settings-services-phone" {
+            size(px(390.), px(760.))
+        } else {
+            size(
+                px(920.),
+                px(if section == Section::Services {
+                    900.
+                } else {
+                    640.
+                }),
+            )
+        },
     }));
     if scene.starts_with("welcome-") {
         options.window_bounds = Some(WindowBounds::Windowed(Bounds {
@@ -2528,13 +2539,9 @@ fn open_settings_fixture(
                 } else {
                     MotionChoice::System
                 },
-                metadata_priority: kinema_core::provider::ProviderPriority::new(
-                    if scene == "settings-services-no-token" {
-                        [kinema_core::provider::ProviderId::Tmdb]
-                    } else {
-                        [kinema_core::provider::ProviderId::Cinemeta]
-                    },
-                ),
+                metadata_priority: kinema_core::provider::ProviderPriority::new([
+                    kinema_core::provider::ProviderId::Cinemeta,
+                ]),
                 player: if scene == "settings-playback-custom" {
                     crate::player::PlayerChoice::Custom(std::path::PathBuf::from(
                         "/opt/players/mplayer",
@@ -2573,24 +2580,32 @@ fn open_settings_fixture(
                     view.fixture_environment(Err(kinema_mpv::PlaybackFailure::LibmpvUnavailable));
                 }
                 if keyring {
-                    view.fixture_keyring_unavailable();
+                    view.fixture_services(settings::FixtureServices::Keyring, cx);
                 }
                 view
             });
             return cx.new(|_| LabHost(welcome.into()));
         }
-        let no_token = scene == "settings-services-no-token";
-        let no_subtitle_key = scene == "settings-services-no-subtitle-key";
+        let services = match scene {
+            "settings-services-fresh"
+            | "settings-services-connect"
+            | "settings-services-connect-error"
+            | "settings-services-connect-os" => settings::FixtureServices::Fresh,
+            "settings-services-rejected" => settings::FixtureServices::Rejected,
+            "settings-services-keyring" => settings::FixtureServices::Keyring,
+            _ => settings::FixtureServices::Ready,
+        };
+        let connect = match scene {
+            "settings-services-connect" => Some(("rd", false)),
+            "settings-services-connect-error" => Some(("rd", true)),
+            "settings-services-connect-os" => Some(("os", false)),
+            _ => None,
+        };
         let view = cx.new(|cx| {
             let mut view = SettingsWindow::fixture(coordinator, section, window, cx);
-            if no_token {
-                view.fixture_tmdb_missing();
-            }
-            if no_subtitle_key {
-                view.fixture_opensubtitles_missing();
-            }
-            if scene == "settings-services-login-entry" {
-                view.fixture_login_entry(cx);
+            view.fixture_services(services, cx);
+            if let Some((service, rejected)) = connect {
+                view.fixture_connect(service, rejected, cx);
             }
             view
         });

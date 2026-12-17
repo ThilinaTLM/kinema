@@ -190,6 +190,32 @@ class LampAssetTests(unittest.TestCase):
             text = (ASSETS / "fonts" / license).read_text()
             self.assertIn("SIL OPEN FONT LICENSE Version 1.1", text)
 
+    def test_service_logos(self):
+        # Full-colour marks for Settings › Services: plain vector SVGs, listed
+        # with checksums in assets/README.md and declared in NOTICE.
+        logos = ASSETS / "logos"
+        expected = {"cinemeta.svg", "tmdb-square.svg", "rd.svg", "ad.svg", "os.svg"}
+        self.assertEqual({p.name for p in logos.iterdir()}, expected)
+        readme = (ASSETS / "README.md").read_text()
+        notice = (ROOT / "NOTICE").read_text()
+        self.assertIn("crates/kinema-desktop/assets/logos/", notice)
+        source = (ROOT / "crates/kinema-desktop/src/ui/primitives/assets.rs").read_text()
+        for name in expected:
+            text = (logos / name).read_text()
+            root = ET.fromstring(text)
+            self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg", name)
+            self.assertIn("viewBox", root.attrib, name)
+            for banned in ("<image", "<script", "href=\"http"):
+                self.assertNotIn(banned, text, name)
+            self.assertRegex(readme, rf"[0-9a-f]{{64}}  logos/{re.escape(name)}\n")
+            self.assertIn(f'"../../../assets/logos/{name}"', source)
+        # TMDB's logo must stay unmodified (its asset URL is its SHA-256).
+        import hashlib
+        digest = hashlib.sha256((logos / "tmdb-square.svg").read_bytes()).hexdigest()
+        self.assertEqual(
+            digest, "d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b"
+        )
+
     def test_icons(self):
         spec = importlib.util.spec_from_file_location(
             "lamp_icons", ROOT / "packaging/generate-lamp-icons.py"

@@ -959,7 +959,7 @@ fn welcome_opens_once_on_first_run_and_on_request(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert!(!open(cx));
-    // Settings › General › Run setup again.
+    // Settings › About › Setup guide › Run again.
     coordinator.update(cx, |c, cx| c.open_welcome(cx));
     cx.run_until_parked();
     assert!(open(cx));

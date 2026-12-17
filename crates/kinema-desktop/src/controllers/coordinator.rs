@@ -215,7 +215,7 @@ pub enum CoordinatorEvent {
     App(AppEvent),
     OpenSettings,
     OpenSettingsAt(SettingsDestination),
-    /// Show the welcome sheets in the main window (Settings › General).
+    /// Show the welcome sheets in the main window (Settings › About › Setup guide).
     OpenWelcome,
     About,
     /// A player window asked for an episode whose stream needs a choice: show

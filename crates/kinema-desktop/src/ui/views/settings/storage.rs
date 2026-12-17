@@ -84,15 +84,6 @@ impl Usage {
     }
 }
 
-/// The managed media folder, resolved off the UI thread by `check_environment`.
-pub(super) fn location_label(dir: &Check<Option<std::path::PathBuf>>) -> String {
-    match dir {
-        Check::Checking => "Location: resolving…".into(),
-        Check::Done(Some(path)) => format!("Location: {}", path.display()),
-        Check::Done(None) => "Location: the application directories could not be resolved.".into(),
-    }
-}
-
 impl SettingsWindow {
     pub(super) fn storage(&self, body: Div, p: theme::Palette, cx: &Context<Self>) -> Div {
         body.child(self.usage_card(&p, cx))
@@ -263,7 +254,7 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    fn limit_setting(&self, p: &theme::Palette, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn limit_setting(&self, p: &theme::Palette, cx: &Context<Self>) -> AnyElement {
         let current = self.settings.media_limit_bytes;
         let preset = limit_preset(current).filter(|_| !self.custom_limit);
         let mut chips = div()
@@ -331,7 +322,7 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    fn folder_row(&self, p: &theme::Palette) -> AnyElement {
+    pub(super) fn folder_row(&self, p: &theme::Palette) -> AnyElement {
         let (path, folder) = match &self.environment.media_dir {
             Check::Checking => (SharedString::from("Looking…"), None),
             Check::Done(Some(dir)) => (dir.display().to_string().into(), Some(dir.clone())),
@@ -452,12 +443,6 @@ impl SettingsWindow {
                 .unwrap_or_else(|| "Storage use is unavailable.".into()),
             p.ink_2,
         )
-    }
-    pub(super) fn limit_row(&self) -> AnyElement {
-        row("Limit (GB)", self.limit.clone())
-    }
-    pub(super) fn location_line(&self, p: theme::Palette) -> AnyElement {
-        text(location_label(&self.environment.media_dir), p.ink_3)
     }
 }
 

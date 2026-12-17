@@ -193,7 +193,7 @@ impl SettingsWindow {
         .child(self.subtitle_languages_block(p, cx))
     }
 
-    fn player_cards(&self, compact: bool, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn player_cards(&self, compact: bool, cx: &Context<Self>) -> AnyElement {
         let player = &self.settings.player;
         let (kinema, kinema_note) =
             embedded_status(cfg!(feature = "gpu-surface"), &self.environment.libmpv);
@@ -283,24 +283,7 @@ impl SettingsWindow {
             .into_any_element()
     }
 
-    // The welcome sheet's Playback step reuses these.
-    pub(super) fn player_row(&self, weak: WeakEntity<Self>) -> AnyElement {
-        row(
-            "Player",
-            Segmented::new(
-                "settings-player",
-                [
-                    (PlayerChoice::Embedded, "Embedded MPV".into()),
-                    (PlayerChoice::Mpv, "External MPV".into()),
-                    (PlayerChoice::Vlc, "External VLC".into()),
-                ],
-                self.settings.player.clone(),
-            )
-            .on_change(move |value, _, cx| {
-                let _ = weak.update(cx, |this, cx| this.apply_player(value.clone(), cx));
-            }),
-        )
-    }
+    // The welcome sheet's Playback step reuses the cards and this line.
     /// Whether libmpv loads, and what is missing when it does not, with **Check again**.
     pub(super) fn libmpv_status(&self, p: theme::Palette, weak: WeakEntity<Self>) -> AnyElement {
         let (message, ink) = match &self.environment.libmpv {
@@ -340,14 +323,4 @@ pub(super) fn libmpv_label(result: Option<Result<(), kinema_mpv::PlaybackFailure
              External MPV or VLC do not need it."
         ),
     }
-}
-
-pub(super) fn player_preview(player: &PlayerChoice) -> String {
-    let executable = match player {
-        PlayerChoice::Embedded => return if cfg!(feature = "gpu-surface") { "GPU playback in a managed Kinema window. Requires SDR GPU interop; no CPU fallback. Windows/macOS runtime qualification pending." } else { "Embedded GPU backend not compiled. Enable gpu-surface, or choose external MPV, VLC, or a custom player." }.into(),
-        PlayerChoice::Mpv => "mpv".into(),
-        PlayerChoice::Vlc => "vlc".into(),
-        PlayerChoice::Custom(path) => path.to_string_lossy(),
-    };
-    format!("[{executable:?}, \"--\", \"http://127.0.0.1:<port>/<local-media>\"]")
 }

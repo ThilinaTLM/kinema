@@ -236,6 +236,28 @@ impl AppCoordinator {
     }
 }
 
+/// Offline seams for the design lab and view tests: no worker runs.
+#[cfg(feature = "ui-probe")]
+impl AppCoordinator {
+    /// Delivers `event` as if the application worker had answered it.
+    pub(crate) fn fixture_app_event(&mut self, event: &AppEvent, cx: &mut Context<Self>) {
+        self.apply_credential_outcome(event, cx);
+        cx.emit(CoordinatorEvent::App(event.clone()));
+        cx.notify();
+    }
+    /// Seeds (or with `None` forgets) the cached check of `target`.
+    pub(crate) fn fixture_credential_check(
+        &mut self,
+        target: CredentialTarget,
+        check: Option<CredentialCheck>,
+    ) {
+        match check {
+            Some(check) => self.credential_checks.states.insert(target, check),
+            None => self.credential_checks.states.remove(&target),
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -23,6 +23,7 @@
 //! accessible name), and a [`SettingRow::wrap`] control moves under the name.
 use crate::ui::primitives::icon::Icon;
 use crate::ui::primitives::pressable::ClickHandler;
+use crate::ui::primitives::spinner::Spinner;
 use crate::ui::primitives::tooltip::tooltip;
 use crate::ui::theme::layout::settings as grid;
 use crate::ui::theme::typography::caps;
@@ -86,13 +87,20 @@ pub(crate) fn status_line(status: &Status, compact: bool, muted: bool, p: &theme
         .items_center()
         .gap(s::S8)
         .min_w_0()
-        .child(
+        .child(if status.tone == Tone::Busy {
+            // Work in flight: the spinner stands in for the dot.
+            Spinner::new("status-busy")
+                .size(grid::STATUS_SPINNER)
+                .decorative(true)
+                .into_any_element()
+        } else {
             div()
                 .flex_none()
                 .size(grid::STATUS_DOT)
                 .rounded(radius::PILL)
-                .bg(status.tone.dot(p)),
-        )
+                .bg(status.tone.dot(p))
+                .into_any_element()
+        })
         .when(!compact, |el| {
             el.child(
                 div()
@@ -171,7 +179,6 @@ pub(crate) fn info(
 }
 
 /// What sits in the leading slot.
-#[allow(dead_code, reason = "service rows (Services) use the leading slot")]
 pub(crate) enum Leading {
     Icon(IconName),
     /// An asset path (a service logo).
@@ -194,7 +201,6 @@ pub(crate) struct SettingRow {
     open: bool,
     wrap: bool,
     tall: bool,
-    name_ink: Option<Hsla>,
 }
 
 impl SettingRow {
@@ -214,24 +220,20 @@ impl SettingRow {
             open: false,
             wrap: false,
             tall: false,
-            name_ink: None,
         }
     }
     /// A 20 px glyph in the leading slot (setting rows among service rows).
-    #[allow(dead_code, reason = "used by the Services rows")]
     pub(crate) fn icon(mut self, icon: IconName) -> Self {
         self.leading = Some(Leading::Icon(icon));
         self
     }
     /// A logo (asset path) in the leading slot; service rows are a touch taller.
-    #[allow(dead_code, reason = "used by the Services rows")]
     pub(crate) fn logo(mut self, path: impl Into<SharedString>) -> Self {
         self.leading = Some(Leading::Image(path.into()));
         self.tall = true;
         self
     }
     /// A small accent tag after the name ("In use").
-    #[allow(dead_code, reason = "used by the Services rows")]
     pub(crate) fn tag(mut self, tag: impl Into<SharedString>) -> Self {
         self.tag = Some(tag.into());
         self
@@ -266,7 +268,6 @@ impl SettingRow {
         self
     }
     /// Raised (`surface_2`) while something under it is open.
-    #[allow(dead_code, reason = "used by the Services rows")]
     pub(crate) fn open(mut self, open: bool) -> Self {
         self.open = open;
         self
@@ -274,12 +275,6 @@ impl SettingRow {
     /// On phones, put a wide control under the name instead of beside it.
     pub(crate) fn wrap(mut self, wrap: bool) -> Self {
         self.wrap = wrap;
-        self
-    }
-    /// Name ink other than `ink_1` (a disabled setting).
-    #[allow(dead_code, reason = "used by the Services rows")]
-    pub(crate) fn name_ink(mut self, ink: Hsla) -> Self {
-        self.name_ink = Some(ink);
         self
     }
 }
@@ -322,7 +317,7 @@ impl RenderOnce for SettingRow {
             .flex_none()
             .text(TextRole::Body)
             .weight(Weight::Semibold)
-            .text_color(self.name_ink.unwrap_or(p.ink_1))
+            .text_color(p.ink_1)
             .whitespace_nowrap()
             .child(self.name.clone())
             .when_some(self.tip.clone(), |el, tip| el.tooltip(tooltip(tip)));
@@ -356,7 +351,11 @@ impl RenderOnce for SettingRow {
             .when(wrap, |el| el.flex_wrap().py(s::S12))
             .gap_x(grid::COLUMN_GAP)
             .gap_y(s::S8)
-            .pl(if leading.is_some() { s::S12 } else { s::S16 })
+            .pl(if leading.is_some() {
+                grid::ROW_PAD_LEAD
+            } else {
+                s::S16
+            })
             .pr(s::S12)
             .min_h(if self.tall {
                 grid::SERVICE_ROW_MIN_HEIGHT
@@ -540,8 +539,8 @@ impl RenderOnce for OptionCard {
     }
 }
 
-/// A problem line: warn or error wash, its glyph, one sentence, one action.
-#[allow(dead_code, reason = "used by the Services rows")]
+/// A problem line: a warn or error wash, one sentence, one action (the
+/// colour and `Role::Alert` carry the tone).
 pub(crate) fn banner(
     id: impl Into<ElementId>,
     tone: Tone,
@@ -550,9 +549,9 @@ pub(crate) fn banner(
     p: &theme::Palette,
 ) -> Stateful<Div> {
     let text = text.into();
-    let (wash, ink, icon) = match tone {
-        Tone::Error => (p.err_wash, p.err, IconName::Error),
-        _ => (p.warn_wash, p.warn, IconName::Warning),
+    let wash = match tone {
+        Tone::Error => p.err_wash,
+        _ => p.warn_wash,
     };
     div()
         .id(id)
@@ -566,7 +565,6 @@ pub(crate) fn banner(
         .py(s::S8)
         .rounded(radius::POPOVER)
         .bg(wash)
-        .child(Icon::new(icon).color(ink))
         .child(
             div()
                 .flex_1()

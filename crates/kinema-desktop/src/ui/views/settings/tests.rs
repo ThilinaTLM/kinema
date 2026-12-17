@@ -56,81 +56,6 @@ fn immediate_changes_preserve_unrelated_fields() {
     );
 }
 #[test]
-fn provider_roles_follow_priority_and_token_state() {
-    use ProviderId::{Cinemeta, Tmdb};
-    let mut priority = ProviderPriority::default();
-    assert_eq!(
-        provider_roles(&priority, true),
-        [
-            (Cinemeta, ProviderRole::Primary),
-            (Tmdb, ProviderRole::Enrichment)
-        ]
-    );
-    assert_eq!(
-        provider_roles(&priority, false),
-        [
-            (Cinemeta, ProviderRole::Primary),
-            (Tmdb, ProviderRole::Inactive)
-        ]
-    );
-    priority.move_up(Tmdb);
-    assert_eq!(
-        provider_roles(&priority, true),
-        [
-            (Tmdb, ProviderRole::Primary),
-            (Cinemeta, ProviderRole::Enrichment)
-        ]
-    );
-    assert_eq!(
-        provider_roles(&priority, false),
-        [
-            (Tmdb, ProviderRole::Inactive),
-            (Cinemeta, ProviderRole::Primary)
-        ]
-    );
-    assert!(!tmdb_token_active(None));
-    assert!(!tmdb_token_active(Some(AccountStatus::Missing)));
-    assert!(!tmdb_token_active(Some(AccountStatus::Loading)));
-    assert!(tmdb_token_active(Some(AccountStatus::Saved)));
-}
-#[test]
-fn provider_moves_apply_and_clamp() {
-    let mut settings = Settings::default();
-    apply_change(
-        &mut settings,
-        SettingChange::ProviderUp(ProviderId::Cinemeta),
-    );
-    assert_eq!(settings.metadata_priority, ProviderPriority::default());
-    apply_change(
-        &mut settings,
-        SettingChange::ProviderDown(ProviderId::Cinemeta),
-    );
-    assert_eq!(
-        settings.metadata_priority.order(),
-        &[ProviderId::Tmdb, ProviderId::Cinemeta]
-    );
-}
-#[test]
-fn credential_failure_is_not_empty_or_missing() {
-    assert_eq!(
-        AccountStatus::failure("unknown failure"),
-        AccountStatus::ServiceFailure
-    );
-    assert_eq!(
-        AccountStatus::failure(&crate::providers::DebridError::CredentialRejected.to_string()),
-        AccountStatus::Rejected
-    );
-    assert_eq!(
-        AccountStatus::snapshot(Some(&CredentialState::Missing)),
-        AccountStatus::Missing
-    );
-    assert_eq!(
-        AccountStatus::snapshot(Some(&CredentialState::Unavailable("unavailable".into()))),
-        AccountStatus::Unavailable
-    );
-}
-
-#[test]
 fn subtitle_changes_edit_the_ordered_list_and_keep_it_valid() {
     let mut settings = Settings::default();
     apply_change(&mut settings, SettingChange::SubtitleAdd("pt"));
@@ -273,84 +198,6 @@ fn shortcut_keys_split_into_keycaps() {
     );
 }
 
-#[test]
-fn credential_rows_map_to_the_right_actions() {
-    use crate::app::{CredentialSecret as Secret, CredentialTarget as Target};
-    use accounts::credential_action as action;
-    let secret = |s: &str| Some(SecretString::new(s.into()));
-    assert!(matches!(
-        action(
-            Account::OpenSubtitlesKey,
-            CredentialOperation::Save,
-            secret("k"),
-            None
-        ),
-        Some(AppAction::SaveCredential {
-            secret: Secret::OpenSubtitlesKey(_),
-            verify: false
-        })
-    ));
-    assert!(matches!(
-        action(
-            Account::OpenSubtitlesLogin,
-            CredentialOperation::Save,
-            secret("p"),
-            secret("u")
-        ),
-        Some(AppAction::SaveCredential {
-            secret: Secret::OpenSubtitlesLogin { .. },
-            ..
-        })
-    ));
-    assert!(matches!(
-        action(
-            Account::AllDebrid,
-            CredentialOperation::Save,
-            secret("t"),
-            None
-        ),
-        Some(AppAction::SaveCredential {
-            secret: Secret::Debrid {
-                provider: DebridKind::AllDebrid,
-                ..
-            },
-            ..
-        })
-    ));
-    // A login save without a username, or any save without a value, is not sent.
-    assert!(
-        action(
-            Account::OpenSubtitlesLogin,
-            CredentialOperation::Save,
-            secret("p"),
-            None
-        )
-        .is_none()
-    );
-    assert!(action(Account::Tmdb, CredentialOperation::Save, None, None).is_none());
-    assert!(matches!(
-        action(
-            Account::OpenSubtitlesLogin,
-            CredentialOperation::Remove,
-            None,
-            None
-        ),
-        Some(AppAction::DeleteCredential(Target::OpenSubtitlesLogin))
-    ));
-    assert!(matches!(
-        action(
-            Account::OpenSubtitlesKey,
-            CredentialOperation::Test,
-            None,
-            None
-        ),
-        Some(AppAction::CheckCredential(Target::OpenSubtitlesKey))
-    ));
-    assert!(matches!(
-        action(Account::Tmdb, CredentialOperation::Test, None, None),
-        Some(AppAction::CheckCredential(Target::Tmdb))
-    ));
-}
 mod player_discovery {
     use super::super::playback::{PlayerScan, discovery_status, embedded_status, picked_player};
     use super::super::{Check, rows::Tone};
@@ -483,16 +330,381 @@ fn libmpv_result_says_what_is_missing() {
 }
 
 #[test]
-fn media_location_is_never_shown_as_known_when_it_is_not() {
-    use std::path::PathBuf;
+fn search_with_puts_its_provider_first_and_follows_the_tmdb_connection() {
+    let mut settings = Settings::default();
     assert_eq!(
-        storage::location_label(&Check::Checking),
-        "Location: resolving…"
+        services::search_with(&settings.metadata_priority, true),
+        ProviderId::Cinemeta
     );
-    assert!(storage::location_label(&Check::Done(None)).contains("could not be resolved"));
-    let path = PathBuf::from("cache").join("media");
+    apply_change(&mut settings, SettingChange::Primary(ProviderId::Tmdb));
     assert_eq!(
-        storage::location_label(&Check::Done(Some(path.clone()))),
-        format!("Location: {}", path.display())
+        settings.metadata_priority.order(),
+        &[ProviderId::Tmdb, ProviderId::Cinemeta]
     );
+    assert_eq!(
+        services::search_with(&settings.metadata_priority, true),
+        ProviderId::Tmdb
+    );
+    // TMDB first but not connected: Cinemeta is what search uses.
+    assert_eq!(
+        services::search_with(&settings.metadata_priority, false),
+        ProviderId::Cinemeta
+    );
+    apply_change(&mut settings, SettingChange::Primary(ProviderId::Cinemeta));
+    apply_change(&mut settings, SettingChange::Primary(ProviderId::Cinemeta));
+    assert_eq!(settings.metadata_priority, ProviderPriority::default());
+}
+
+mod services_policy {
+    use super::services::*;
+    use crate::app::{
+        CredentialFailure as F, CredentialTarget as T, OpenSubtitlesAllowance, VerifiedAccount,
+    };
+    use crate::controllers::coordinator::CredentialCheck as C;
+    use crate::credentials::CredentialError;
+    use crate::providers::AccountInfo;
+    use crate::ui::views::settings::rows::{Status, Tone};
+    use ::core::prelude::v1::test;
+    use kinema_core::sources::DebridKind;
+
+    const RD: T = T::Debrid(DebridKind::RealDebrid);
+    fn account(
+        name: Option<&str>,
+        premium_until: Option<u64>,
+        left: Option<u32>,
+    ) -> VerifiedAccount {
+        VerifiedAccount {
+            account: AccountInfo {
+                username: name.map(Into::into),
+                premium_until,
+            },
+            allowance: left.map(|remaining| OpenSubtitlesAllowance {
+                remaining: Some(remaining),
+                allowed: Some(20),
+            }),
+        }
+    }
+    fn status(presence: Presence, check: Option<C>) -> Status {
+        service_state(presence, check.as_ref()).status(Service::RealDebrid)
+    }
+
+    #[test]
+    fn every_presence_and_check_maps_to_its_words_and_tone() {
+        const MAR_2027: u64 = 1_805_068_800;
+        let cases = [
+            (Presence::Missing, None, Tone::Off, "Not connected"),
+            // A stale check never makes a missing token look connected.
+            (
+                Presence::Missing,
+                Some(C::Verified(account(Some("x"), None, None))),
+                Tone::Off,
+                "Not connected",
+            ),
+            (Presence::Loading, None, Tone::Busy, "Checking"),
+            (Presence::Unavailable, None, Tone::Off, "Unavailable"),
+            (Presence::Present, None, Tone::Warn, "Not checked"),
+            (
+                Presence::Present,
+                Some(C::NotChecked),
+                Tone::Warn,
+                "Not checked",
+            ),
+            (Presence::Present, Some(C::Checking), Tone::Busy, "Checking"),
+            (
+                Presence::Present,
+                Some(C::Verified(VerifiedAccount::default())),
+                Tone::Ok,
+                "Connected",
+            ),
+            (
+                Presence::Present,
+                Some(C::Verified(account(Some("tlm"), Some(MAR_2027), None))),
+                Tone::Ok,
+                "tlm · Premium to Mar 2027",
+            ),
+            (
+                Presence::Present,
+                Some(C::Verified(account(Some("tlm"), None, Some(18)))),
+                Tone::Ok,
+                "tlm · 18 downloads left today",
+            ),
+            (
+                Presence::Present,
+                Some(C::Failed(F::Rejected(RD))),
+                Tone::Error,
+                "Token rejected",
+            ),
+            (
+                Presence::Present,
+                Some(C::Failed(F::Unreachable)),
+                Tone::Warn,
+                "Couldn't reach Real-Debrid",
+            ),
+            (
+                Presence::Present,
+                Some(C::Failed(F::Other)),
+                Tone::Warn,
+                "Check failed",
+            ),
+            (
+                Presence::Present,
+                Some(C::Failed(F::Missing)),
+                Tone::Off,
+                "Not connected",
+            ),
+            (
+                Presence::Present,
+                Some(C::Failed(F::Storage(CredentialError::Unavailable))),
+                Tone::Off,
+                "Unavailable",
+            ),
+            // The keyring came back: a finished check proves the token is stored.
+            (
+                Presence::Unavailable,
+                Some(C::Verified(VerifiedAccount::default())),
+                Tone::Ok,
+                "Connected",
+            ),
+        ];
+        for (presence, check, tone, text) in cases {
+            let got = status(presence, check.clone());
+            assert_eq!(
+                (got.tone, got.text.as_ref()),
+                (tone, text),
+                "{presence:?} {check:?}"
+            );
+        }
+        assert_eq!(
+            service_state(
+                Presence::Present,
+                Some(&C::Failed(F::Rejected(T::OpenSubtitlesLogin)))
+            )
+            .status(Service::OpenSubtitles)
+            .text
+            .as_ref(),
+            "Sign-in rejected"
+        );
+    }
+
+    #[test]
+    fn account_text_is_short_and_only_what_the_service_said() {
+        assert_eq!(account_text(&VerifiedAccount::default()), None);
+        assert_eq!(
+            account_text(&account(Some("tlm"), None, None)).as_deref(),
+            Some("tlm")
+        );
+        assert_eq!(
+            account_text(&account(None, Some(1_800_403_200), None)).as_deref(),
+            Some("Premium to Jan 2027")
+        );
+        assert_eq!(
+            account_text(&account(Some("tlm"), None, Some(1))).as_deref(),
+            Some("tlm · 1 download left today")
+        );
+        assert_eq!(month_year(0), "Jan 1970");
+        assert_eq!(month_year(951_782_400), "Feb 2000"); // 2000-02-29
+        assert_eq!(month_year(1_709_251_199), "Feb 2024"); // 2024-02-29 23:59:59
+        assert_eq!(month_year(1_735_689_600), "Jan 2025");
+    }
+
+    #[test]
+    fn opensubtitles_combines_its_key_and_login() {
+        let verified = C::Verified(account(Some("tlm"), None, Some(18)));
+        let key_refused = C::Failed(F::Rejected(T::OpenSubtitlesKey));
+        // No key: not connected, whatever the login says.
+        assert_eq!(
+            opensubtitles_state(
+                (Presence::Missing, None),
+                (Presence::Present, Some(&verified))
+            ),
+            ServiceState::Missing
+        );
+        // A login speaks for the row.
+        assert_eq!(
+            opensubtitles_state(
+                (Presence::Present, None),
+                (Presence::Present, Some(&verified))
+            ),
+            ServiceState::Connected(Some("tlm · 18 downloads left today".into()))
+        );
+        // ...unless the key itself was refused.
+        assert_eq!(
+            opensubtitles_state(
+                (Presence::Present, Some(&key_refused)),
+                (Presence::Present, Some(&verified))
+            ),
+            ServiceState::Rejected(T::OpenSubtitlesKey)
+        );
+        // Without a login, the key's own check.
+        assert_eq!(
+            opensubtitles_state(
+                (Presence::Present, Some(&C::NotChecked)),
+                (Presence::Missing, None)
+            ),
+            ServiceState::NotChecked
+        );
+    }
+
+    #[test]
+    fn actions_follow_the_state_and_the_open_panel() {
+        let connected = ServiceState::Connected(None);
+        assert_eq!(ServiceState::Missing.action(false), RowAction::Connect);
+        assert_eq!(ServiceState::Rejected(RD).action(false), RowAction::Fix);
+        for state in [
+            connected.clone(),
+            ServiceState::NotChecked,
+            ServiceState::Checking,
+            ServiceState::Unreachable,
+            ServiceState::CheckFailed,
+        ] {
+            assert_eq!(state.action(false), RowAction::Menu, "{state:?}");
+        }
+        assert_eq!(ServiceState::Unavailable.action(false), RowAction::None);
+        assert_eq!(ServiceState::Loading.action(false), RowAction::None);
+        // The open panel replaces the action: no reserved slot.
+        assert_eq!(ServiceState::Missing.action(true), RowAction::None);
+        assert_eq!(connected.action(true), RowAction::None);
+    }
+
+    #[test]
+    fn menus_offer_use_for_streams_only_to_the_debrid_not_in_use() {
+        use MenuEntry::*;
+        assert_eq!(
+            menu_entries(Service::AllDebrid, false, false),
+            [UseForStreams, CheckAgain, Replace, GetToken, Disconnect]
+        );
+        assert_eq!(
+            menu_entries(Service::RealDebrid, true, false),
+            [CheckAgain, Replace, GetToken, Disconnect]
+        );
+        assert_eq!(
+            menu_entries(Service::Tmdb, false, false),
+            [CheckAgain, Replace, GetToken, Disconnect]
+        );
+        assert_eq!(
+            menu_entries(Service::OpenSubtitles, false, true),
+            [CheckAgain, Replace, SignOut, GetToken, Disconnect]
+        );
+        assert!(!menu_entries(Service::OpenSubtitles, false, false).contains(&SignOut));
+        for service in Service::ALL {
+            assert!(service.key_page().starts_with("https://"), "{service:?}");
+        }
+    }
+
+    #[test]
+    fn the_banner_shows_only_the_most_pressing_problem() {
+        use ServiceState as S;
+        let all = |tmdb: S, rd: S, ad: S, os: S| {
+            vec![
+                (Service::Tmdb, tmdb),
+                (Service::RealDebrid, rd),
+                (Service::AllDebrid, ad),
+                (Service::OpenSubtitles, os),
+            ]
+        };
+        let ok = || S::Connected(None);
+        assert_eq!(banner(&all(ok(), ok(), S::Missing, ok())), None);
+        assert_eq!(
+            banner(&all(S::Missing, S::NotChecked, S::Missing, S::Missing)),
+            None
+        );
+        assert_eq!(
+            banner(&all(ok(), S::Missing, S::Missing, ok())),
+            Some(Banner::NoDebrid)
+        );
+        // Still loading: no banner flashes.
+        assert_eq!(banner(&all(ok(), S::Loading, S::Missing, ok())), None);
+        assert_eq!(
+            banner(&all(
+                S::Rejected(T::Tmdb),
+                S::Missing,
+                S::Rejected(T::Debrid(DebridKind::AllDebrid)),
+                ok()
+            )),
+            Some(Banner::Rejected(Service::AllDebrid))
+        );
+        assert_eq!(
+            banner(&all(
+                S::Rejected(T::Tmdb),
+                S::Unavailable,
+                S::Unavailable,
+                S::Unavailable
+            )),
+            Some(Banner::Keyring)
+        );
+        assert_eq!(Banner::Keyring.tone(), Tone::Error);
+        assert_eq!(Banner::Rejected(Service::Tmdb).tone(), Tone::Error);
+        assert_eq!(Banner::NoDebrid.tone(), Tone::Warn);
+    }
+
+    #[test]
+    fn connect_errors_say_what_happened_in_one_line() {
+        assert_eq!(
+            connect_error(Service::RealDebrid, RD, F::Rejected(RD)).as_deref(),
+            Some("Real-Debrid didn't accept this API token.")
+        );
+        assert_eq!(
+            connect_error(Service::Tmdb, T::Tmdb, F::Unreachable).as_deref(),
+            Some("Couldn't reach TMDB.")
+        );
+        assert_eq!(
+            connect_error(
+                Service::OpenSubtitles,
+                T::OpenSubtitlesLogin,
+                F::Rejected(T::OpenSubtitlesLogin)
+            )
+            .as_deref(),
+            Some("OpenSubtitles didn't accept this username or password.")
+        );
+        assert_eq!(
+            connect_error(Service::OpenSubtitles, T::OpenSubtitlesLogin, F::Missing).as_deref(),
+            Some("Add the API key first.")
+        );
+        assert_eq!(connect_error(Service::Tmdb, T::Tmdb, F::Cancelled), None);
+    }
+
+    #[test]
+    fn opensubtitles_presence_follows_every_credential_outcome() {
+        use crate::app::AppOutcome;
+        use crate::credentials::OpenSubtitlesStatus;
+        let mut presence = OpenSubtitlesPresence::default();
+        presence.apply(&AppOutcome::OpenSubtitles {
+            status: OpenSubtitlesStatus {
+                api_key: true,
+                login: false,
+            },
+        });
+        assert_eq!(
+            (presence.key, presence.login),
+            (Presence::Present, Presence::Missing)
+        );
+        presence.apply(&AppOutcome::CredentialSaved {
+            target: T::OpenSubtitlesLogin,
+            generation: 1,
+            account: None,
+        });
+        assert_eq!(presence.login, Presence::Present);
+        presence.apply(&AppOutcome::CredentialRemoved {
+            target: T::OpenSubtitlesLogin,
+            generation: 2,
+        });
+        assert_eq!(presence.login, Presence::Missing);
+        // A refused paste changes nothing; a keyring failure says unavailable.
+        presence.apply(&AppOutcome::CredentialFailed {
+            target: T::OpenSubtitlesKey,
+            failure: F::Rejected(T::OpenSubtitlesKey),
+        });
+        assert_eq!(presence.key, Presence::Present);
+        presence.apply(&AppOutcome::CredentialFailed {
+            target: T::OpenSubtitlesKey,
+            failure: F::Storage(CredentialError::Unavailable),
+        });
+        assert_eq!(presence.key, Presence::Unavailable);
+        // Other services leave it alone.
+        presence.apply(&AppOutcome::CredentialRemoved {
+            target: RD,
+            generation: 3,
+        });
+        assert_eq!(presence.key, Presence::Unavailable);
+    }
 }

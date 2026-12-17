@@ -15,7 +15,7 @@ use crate::{
     ui::primitives::Pressable,
     ui::primitives::button::{Button, ButtonVariant},
     ui::primitives::icon::{Icon, IconName},
-    ui::primitives::menu::{Menu, Select, SelectEvent},
+    ui::primitives::menu::Menu,
     ui::primitives::segmented::{self, Segmented},
     ui::primitives::switch::Switch,
     ui::primitives::text_input::{TextInput, TextInputEvent},
@@ -23,14 +23,13 @@ use crate::{
     ui::theme::{self, space as s},
 };
 mod about;
-mod accounts;
 mod appearance;
 #[cfg(all(test, feature = "ui-probe-test"))]
 mod interaction_tests;
 mod keyboard;
-mod opensubtitles;
 mod playback;
 pub(crate) mod rows;
+mod services;
 mod storage;
 mod subtitles;
 #[cfg(test)]
@@ -41,11 +40,11 @@ pub use welcome::{WelcomeClosed, WelcomeStep};
 use crate::ui::blocks::toolbar::Toolbar;
 use crate::ui::blocks::window_frame::{self, WindowControls, WindowFrame};
 use crate::ui::motion::{Axis, SmoothWheel, interaction::StateFill};
-use accounts::*;
 use gpui::{prelude::*, *};
 use kinema_core::provider::{ProviderId, ProviderPriority};
 use kinema_core::sources::{DebridKind, IndexerKind};
 use rows::Tone;
+use services::{ConnectPanel, OpenSubtitlesPresence, Service};
 use std::collections::HashMap;
 use storage::bytes_label;
 
@@ -225,17 +224,17 @@ pub fn open_at(
 ) {
     use crate::controllers::coordinator::SettingsDestination;
     open(coordinator, destination_section(destination), cx);
-    let account = match destination {
-        SettingsDestination::Account(DebridKind::RealDebrid) => Some(Account::RealDebrid),
-        SettingsDestination::Account(DebridKind::AllDebrid) => Some(Account::AllDebrid),
-        SettingsDestination::Subtitles => Some(Account::OpenSubtitlesKey),
+    let service = match destination {
+        SettingsDestination::Account(kind) => Some(Service::of_debrid(kind)),
+        SettingsDestination::Subtitles => Some(Service::OpenSubtitles),
         _ => None,
     };
-    if let Some(account) = account
+    if let Some(service) = service
         && let Some(handle) = cx.global::<SettingsWindows>().window
     {
+        // Focus the row's action (Connect, Fix or ⋯) once it is drawn.
         let _ = handle.update(cx, |view, window, cx| {
-            if let Some(focus) = view.account_focus.get(&account) {
+            if let Some(focus) = view.service_focus.get(&service) {
                 focus.focus(window, cx);
             }
             cx.notify();
@@ -266,6 +265,10 @@ fn open_with(coordinator: Entity<AppCoordinator>, section: Section, page: bool, 
                 view.section = section;
                 view.page_open = page;
                 view.rescan_players(cx);
+                if section == Section::Services {
+                    view.load_opensubtitles(cx);
+                    view.check_present(cx);
+                }
                 window.activate_window();
                 view.sidebar.focus(window, cx);
                 cx.notify();
@@ -307,13 +310,28 @@ fn open_with(coordinator: Entity<AppCoordinator>, section: Section, page: bool, 
     }
 }
 
+/// A command this view issued and waits for.
+#[derive(Clone, Copy, Debug)]
+enum Pending {
+    Save(&'static str),
+    /// A connect-panel save of `target` for `service`.
+    Connect {
+        service: Service,
+        target: crate::app::CredentialTarget,
+    },
+    /// Disconnect or Sign out.
+    Remove(Service),
+    Cleanup,
+    OpenSubtitlesLoad,
+}
+
 #[derive(Clone, Copy)]
 enum SettingChange {
     Theme(ThemeChoice),
     Poster(PosterSize),
     Motion(MotionChoice),
-    ProviderUp(ProviderId),
-    ProviderDown(ProviderId),
+    /// "Search with": this provider goes first in the metadata priority.
+    Primary(ProviderId),
     Indexer(IndexerKind),
     Debrid(DebridKind),
     SubtitleAdd(&'static str),
@@ -330,8 +348,15 @@ fn apply_change(settings: &mut Settings, change: SettingChange) {
         SettingChange::Theme(v) => settings.theme = v,
         SettingChange::Poster(v) => settings.poster_size = v,
         SettingChange::Motion(v) => settings.reduce_motion = v,
-        SettingChange::ProviderUp(id) => settings.metadata_priority.move_up(id),
-        SettingChange::ProviderDown(id) => settings.metadata_priority.move_down(id),
+        SettingChange::Primary(id) => {
+            let priority = &mut settings.metadata_priority;
+            for _ in 0..priority.order().len() {
+                if priority.order().first() == Some(&id) {
+                    break;
+                }
+                priority.move_up(id);
+            }
+        }
         SettingChange::Indexer(v) => settings.indexer = v,
         SettingChange::Debrid(v) => settings.debrid = v,
         SettingChange::SubtitleAdd(code) => {
@@ -374,22 +399,28 @@ pub struct SettingsWindow {
     /// Phone width: whether the section page (with Back) or the section list shows.
     page_open: bool,
     sidebar: FocusHandle,
-    account_focus: HashMap<Account, FocusHandle>,
+    /// The action of each service row (Connect, Fix or ⋯); destinations focus it.
+    service_focus: HashMap<Service, FocusHandle>,
     settings: Settings,
     settings_loaded: bool,
-    indexer: Entity<Select<IndexerKind>>,
-    debrid: Entity<Select<DebridKind>>,
     limit: Entity<TextInput>,
     /// The Custom limit field is shown (chosen, or the limit is not a preset).
     custom_limit: bool,
+    /// The connect panel's fields: the pasted token or key, and the
+    /// optional OpenSubtitles login. Cleared on success, cancel or change.
     secret: Entity<TextInput>,
-    secret_user: Entity<TextInput>,
+    username: Entity<TextInput>,
+    password: Entity<TextInput>,
+    /// The open connect panel, if any.
+    connect: Option<ConnectPanel>,
+    /// The open ⋯ menu of a service row.
+    service_menu: Option<(Service, Entity<Menu>, Subscription)>,
+    /// OpenSubtitles presence (read when Services opens).
+    opensubtitles: OpenSubtitlesPresence,
     players: playback::PlayerScan,
     player_scan_task: Option<Task<()>>,
     /// The open "Other" player file picker; dropping it ignores its answer.
     player_prompt: Option<Task<()>>,
-    /// Last OpenSubtitles login test result (allowance), shown under the rows.
-    os_note: Option<String>,
     /// The open "Add language" menu.
     language_menu: Option<Entity<Menu>>,
     language_menu_subscription: Option<Subscription>,
@@ -397,14 +428,12 @@ pub struct SettingsWindow {
     services_attention: Option<Tone>,
     /// About › Licenses is expanded.
     licenses_open: bool,
-    editing: Option<Account>,
-    status: HashMap<Account, AccountStatus>,
-    snapshots: HashMap<Account, Option<CredentialState>>,
     errors: HashMap<&'static str, String>,
     pending: HashMap<u64, Pending>,
-    latest_account: HashMap<Account, u64>,
     save_pending: bool,
     fixture: bool,
+    /// Offline (fixture) command counter.
+    fixture_commands: u64,
     subscriptions: Vec<Subscription>,
     scroll: ScrollHandle,
     wheel: SmoothWheel,
@@ -435,26 +464,6 @@ impl SettingsWindow {
         cx: &mut Context<Self>,
     ) -> Self {
         let settings = coordinator.read(cx).settings.clone().unwrap_or_default();
-        let indexer = cx.new(|cx| {
-            Select::new(
-                settings.indexer,
-                vec![
-                    (IndexerKind::Torrentio, "Torrentio".into()),
-                    (IndexerKind::Peerflix, "Peerflix".into()),
-                ],
-                cx,
-            )
-        });
-        let debrid = cx.new(|cx| {
-            Select::new(
-                settings.debrid,
-                vec![
-                    (DebridKind::RealDebrid, "Real-Debrid".into()),
-                    (DebridKind::AllDebrid, "AllDebrid".into()),
-                ],
-                cx,
-            )
-        });
         let limit = cx.new(|cx| {
             let mut input = TextInput::new(window, cx);
             input.set_label("Storage limit in GB", cx);
@@ -467,33 +476,34 @@ impl SettingsWindow {
         let secret = cx.new(|cx| {
             let mut input = TextInput::new(window, cx);
             input.set_secret(true, cx);
-            input.set_label("Debrid API token", cx);
-            input.set_placeholder("New token — stored only in OS secure storage", cx);
+            input.set_label("API token", cx);
             input
         });
-        let secret_user = cx.new(|cx| {
+        let username = cx.new(|cx| {
             let mut input = TextInput::new(window, cx);
-            input.set_label("OpenSubtitles username", cx);
-            input.set_placeholder("Username", cx);
+            input.set_label("OpenSubtitles username (optional)", cx);
+            input.set_placeholder("Username (optional)", cx);
+            input
+        });
+        let password = cx.new(|cx| {
+            let mut input = TextInput::new(window, cx);
+            input.set_secret(true, cx);
+            input.set_label("OpenSubtitles password", cx);
+            input.set_placeholder("Password", cx);
             input
         });
         let subscriptions = vec![
-            cx.subscribe(&coordinator, |this, _, event, cx| {
-                if let CoordinatorEvent::App(event) = event {
-                    this.outcome(event, cx);
+            cx.subscribe(&coordinator, |this, _, event, cx| match event {
+                CoordinatorEvent::App(event) => this.outcome(event, cx),
+                CoordinatorEvent::CredentialCheck(_) => {
+                    this.refresh_attention(cx);
+                    cx.notify();
                 }
+                _ => {}
             }),
             cx.observe(&coordinator, |this, _, cx| {
                 this.sync(cx);
                 cx.notify();
-            }),
-            cx.subscribe(&indexer, |this, _, event, cx| {
-                let SelectEvent::Changed(value) = event;
-                this.change("Streams", SettingChange::Indexer(*value), cx);
-            }),
-            cx.subscribe(&debrid, |this, _, event, cx| {
-                let SelectEvent::Changed(value) = event;
-                this.change("Debrid", SettingChange::Debrid(*value), cx);
             }),
             cx.subscribe(&limit, |this, _, event, cx| {
                 if matches!(event, TextInputEvent::Submitted | TextInputEvent::Blurred) {
@@ -502,12 +512,12 @@ impl SettingsWindow {
             }),
             cx.subscribe(&secret, |this, _, event, cx| {
                 if matches!(event, TextInputEvent::Submitted) {
-                    this.submit_secret(cx);
+                    this.submit_connect(true, cx);
                 }
             }),
-            cx.subscribe(&secret_user, |this, _, event, cx| {
+            cx.subscribe(&password, |this, _, event, cx| {
                 if matches!(event, TextInputEvent::Submitted) {
-                    this.submit_secret(cx);
+                    this.submit_connect(true, cx);
                 }
             }),
             theme::observe_appearance(window),
@@ -519,34 +529,32 @@ impl SettingsWindow {
             section,
             page_open: true,
             sidebar: cx.focus_handle().tab_stop(true),
-            account_focus: Account::ALL
+            service_focus: Service::ALL
                 .into_iter()
-                .map(|account| (account, cx.focus_handle().tab_stop(true)))
+                .map(|service| (service, cx.focus_handle().tab_stop(true)))
                 .collect(),
             settings,
             settings_loaded,
-            indexer,
-            debrid,
             limit,
             custom_limit,
             secret,
-            secret_user,
+            username,
+            password,
+            connect: None,
+            service_menu: None,
+            opensubtitles: OpenSubtitlesPresence::default(),
             players: playback::PlayerScan::default(),
             player_scan_task: None,
             player_prompt: None,
-            os_note: None,
             language_menu: None,
             language_menu_subscription: None,
             services_attention: None,
             licenses_open: false,
-            editing: None,
-            status: HashMap::new(),
-            snapshots: HashMap::new(),
             errors: HashMap::new(),
             pending: HashMap::new(),
-            latest_account: HashMap::new(),
             save_pending: false,
             fixture: false,
+            fixture_commands: 0,
             subscriptions,
             scroll: ScrollHandle::new(),
             wheel: SmoothWheel::new(),
@@ -557,6 +565,8 @@ impl SettingsWindow {
         };
         this.sync(cx);
         this.check_environment(cx);
+        // OpenSubtitles presence is read when Settings opens, never at startup
+        // (the welcome sheet shows no OpenSubtitles row).
         if !welcome {
             this.load_opensubtitles(cx);
             this.sidebar.focus(window, cx);
@@ -591,27 +601,6 @@ impl SettingsWindow {
     }
     fn sync(&mut self, cx: &mut Context<Self>) {
         let state = self.coordinator.read(cx);
-        for account in Account::ALL {
-            // OpenSubtitles rows have no coordinator snapshot; see `load_opensubtitles`.
-            if account.opensubtitles().is_some() || self.latest_account.contains_key(&account) {
-                continue;
-            }
-            let snapshot = if let Some(provider) = account.provider() {
-                state
-                    .credentials
-                    .iter()
-                    .find(|(p, _)| *p == provider)
-                    .map(|(_, s)| s)
-            } else {
-                state.tmdb_credential.as_ref()
-            };
-            let snapshot = snapshot.cloned();
-            if self.snapshots.get(&account) != Some(&snapshot) {
-                self.status
-                    .insert(account, AccountStatus::snapshot(snapshot.as_ref()));
-                self.snapshots.insert(account, snapshot);
-            }
-        }
         if !self.save_pending
             && let Some(settings) = state.settings.clone()
         {
@@ -627,10 +616,11 @@ impl SettingsWindow {
                     )
                 });
             }
-            self.indexer
-                .update(cx, |select, cx| select.set_value(self.settings.indexer, cx));
-            self.debrid
-                .update(cx, |select, cx| select.set_value(self.settings.debrid, cx));
+        }
+        self.refresh_attention(cx);
+        // Presence can arrive after Services opened (the first snapshot).
+        if self.section == Section::Services || self.welcome.is_some() {
+            self.check_present(cx);
         }
     }
     fn show_error(&mut self, field: &'static str, message: String) -> Option<String> {
@@ -679,6 +669,87 @@ impl SettingsWindow {
         }
         cx.notify();
     }
+    /// A worker answer: OpenSubtitles presence follows every credential
+    /// outcome; the rest only answers commands this view issued.
+    pub(super) fn outcome(&mut self, event: &crate::app::AppEvent, cx: &mut Context<Self>) {
+        let before = self.opensubtitles;
+        self.opensubtitles.apply(&event.outcome);
+        if self.opensubtitles != before {
+            self.refresh_attention(cx);
+            if self.section == Section::Services || self.welcome.is_some() {
+                self.check_present(cx);
+            }
+            cx.notify();
+        }
+        let Some(pending) = self.pending.remove(&event.generation) else {
+            return;
+        };
+        tracing::debug!(generation = event.generation, "UI settings result received");
+        let failure = match &event.outcome {
+            AppOutcome::Failed { message } | AppOutcome::SettingsWarning { message, .. } => {
+                Some(message.clone())
+            }
+            AppOutcome::Busy { label } => Some(format!("Busy: {label}")),
+            AppOutcome::CredentialFailed { failure, .. } => Some(failure.to_string()),
+            _ => None,
+        };
+        match pending {
+            Pending::Save(field) => {
+                self.save_pending = false;
+                if let Some(message) = failure {
+                    self.show_error(field, message);
+                }
+                // Reconcile the preview with the accepted snapshot. Durability
+                // warnings carry the newly replaced settings and are not rolled
+                // back; rejected saves restore the last accepted appearance.
+                self.sync(cx);
+                theme::apply_preferences(self.settings.theme, self.settings.reduce_motion, cx);
+            }
+            Pending::Connect { service, target } => {
+                self.connect_outcome(event.generation, service, target, &event.outcome, cx)
+            }
+            Pending::Remove(service) => {
+                if let Some(message) = failure {
+                    self.show_error(service.name(), message);
+                }
+            }
+            Pending::OpenSubtitlesLoad => {
+                if let Some(message) = failure {
+                    use crate::credentials::CredentialError;
+                    let storage = [CredentialError::Unavailable, CredentialError::AccessDenied]
+                        .iter()
+                        .any(|error| error.to_string() == message);
+                    if storage {
+                        // Unreadable is not "not connected": the row says Unavailable.
+                        let unavailable = services::Presence::Unavailable;
+                        self.opensubtitles = OpenSubtitlesPresence {
+                            key: unavailable,
+                            login: unavailable,
+                        };
+                        self.refresh_attention(cx);
+                    } else {
+                        self.show_error(Service::OpenSubtitles.name(), message);
+                    }
+                }
+            }
+            Pending::Cleanup => {
+                if let Some(message) = failure {
+                    self.show_error("Cleanup", message);
+                } else {
+                    tracing::debug!("UI settings cleanup completed");
+                    let message = match &event.outcome {
+                        AppOutcome::Cleaned { bytes, .. } => format!(
+                            "Freed {}. Active/protected files were kept; original local files are never removed.",
+                            bytes_label(*bytes)
+                        ),
+                        _ => "Cleanup completed.".into(),
+                    };
+                    self.errors.insert("Cleanup", message);
+                }
+            }
+        }
+        cx.notify();
+    }
     fn apply_player(&mut self, choice: PlayerChoice, cx: &mut Context<Self>) {
         if crate::player::validate_choice(&choice).is_err() {
             self.show_error("Player", playback::UNUSABLE_PLAYER.into());
@@ -710,7 +781,6 @@ impl SettingsWindow {
     }
     /// The Services sidebar entry shows a dot in this tone (`Warn` or
     /// `Error`), or none. Services sets it whenever its banner would show.
-    #[allow(dead_code, reason = "API for the Services rows, which set it")]
     pub(crate) fn set_services_attention(&mut self, tone: Option<Tone>, cx: &mut Context<Self>) {
         let tone = tone.filter(|tone| matches!(tone, Tone::Warn | Tone::Error));
         if self.services_attention != tone {
@@ -728,6 +798,9 @@ impl SettingsWindow {
         }
         self.section = section;
         self.page_open = true;
+        if section == Section::Services {
+            self.check_present(cx);
+        }
         cx.notify();
     }
     /// Phone width: back from a section page to the section list.
@@ -738,7 +811,6 @@ impl SettingsWindow {
     }
     fn content(&self, compact: bool, cx: &Context<Self>) -> AnyElement {
         let p = *theme::palette(cx);
-        let weak = cx.entity().downgrade();
         let mut body = div().flex().flex_col();
         if self.section != Section::About {
             body = body.child(
@@ -764,7 +836,7 @@ impl SettingsWindow {
             );
         }
         body = match self.section {
-            Section::Services => self.accounts_section(body.gap(s::S12), p, weak, cx),
+            Section::Services => self.services(body, compact, cx),
             Section::Playback => self.playback(body, p, compact, cx),
             Section::Shortcuts => self.shortcuts(body, compact, &p),
             Section::Storage => self.storage(body, p, cx),
@@ -881,48 +953,10 @@ fn text(value: impl Into<SharedString>, color: Hsla) -> AnyElement {
         .child(value.into())
         .into_any_element()
 }
-/// A group of related settings: a raised panel (tone and rim), not a rule.
-fn settings_group(p: &theme::Palette) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(s::S8)
-        .p(s::S16)
-        .rounded(theme::radius::PANEL)
-        .bg(p.surface_1)
-        .shadow(theme::lighting::rim(p))
-}
-/// One entry of an ordered list (metadata providers).
-fn list_item(p: &theme::Palette) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(s::S8)
-        .px(s::S12)
-        .py(s::S4)
-        .rounded(theme::radius::ROW)
-        .bg(p.surface_2)
-        .shadow(theme::lighting::rim(p))
-}
-/// A label/control form row (the welcome sheet and Services).
-fn row(label: &'static str, control: impl IntoElement) -> AnyElement {
-    div()
-        .flex()
-        .items_center()
-        .gap(s::S16)
-        .child(div().w(s::S48 * 2. + s::S16).flex_none().child(label))
-        .child(
-            div()
-                .w(theme::layout::settings::CONTROL_WIDTH)
-                .flex_none()
-                .child(control),
-        )
-        .into_any_element()
-}
 impl Render for SettingsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.welcome.is_some() {
-            return self.welcome_sheet(cx);
+            return self.welcome_sheet(window, cx);
         }
         let p = *theme::palette(cx);
         let m = theme::metrics(cx);
@@ -1033,6 +1067,20 @@ impl Render for SettingsWindow {
     }
 }
 
+/// The credential states of the Services fixtures (the mockup's states).
+#[cfg(feature = "ui-probe")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FixtureServices {
+    /// TMDB, Real-Debrid (in use) and OpenSubtitles connected, with account details.
+    Ready,
+    /// Nothing connected.
+    Fresh,
+    /// Real-Debrid's token was rejected.
+    Rejected,
+    /// The keyring is unavailable.
+    Keyring,
+}
+
 #[cfg(feature = "ui-probe")]
 impl SettingsWindow {
     /// Offline seam: coordinator must also be a fixture; no secure store access.
@@ -1046,9 +1094,14 @@ impl SettingsWindow {
         let mut view = Self::build(coordinator, section, false, window, cx);
         view.fixture = true;
         view.fixture_environment(Ok(()));
-        // Deterministic discovery; fixtures never probe the filesystem.
-        let generation = view.players.begin();
-        view.players.finish(
+        view.fixture_players();
+        view.fixture_services(FixtureServices::Ready, cx);
+        view
+    }
+    /// Deterministic discovery; fixtures never probe the filesystem.
+    fn fixture_players(&mut self) {
+        let generation = self.players.begin();
+        self.players.finish(
             generation,
             crate::player::PlayerDiscovery {
                 mpv: Some(crate::player::Discovered {
@@ -1058,34 +1111,121 @@ impl SettingsWindow {
                 vlc: None,
             },
         );
-        view.status.insert(Account::Tmdb, AccountStatus::Saved);
-        view.status
-            .insert(Account::RealDebrid, AccountStatus::Verified);
-        view.status
-            .insert(Account::AllDebrid, AccountStatus::Missing);
-        view.status
-            .insert(Account::OpenSubtitlesKey, AccountStatus::Saved);
-        view.status
-            .insert(Account::OpenSubtitlesLogin, AccountStatus::Missing);
-        view
     }
-    /// Fixture variant: the login entry card is open.
-    pub fn fixture_login_entry(&mut self, cx: &mut Context<Self>) {
-        let account = Account::OpenSubtitlesLogin;
-        let (label, placeholder, _) = account.entry_text();
-        self.secret.update(cx, |input, cx| {
-            input.set_label(label, cx);
-            input.set_placeholder(placeholder, cx);
+    /// Seeds presence and cached checks for every service.
+    pub fn fixture_services(&mut self, state: FixtureServices, cx: &mut Context<Self>) {
+        use crate::app::{CredentialFailure, CredentialTarget as T, OpenSubtitlesAllowance};
+        use crate::controllers::coordinator::CredentialCheck as C;
+        use crate::providers::AccountInfo;
+        use services::Presence;
+        let account = |name: &str, premium_until: Option<u64>| {
+            C::Verified(crate::app::VerifiedAccount {
+                account: AccountInfo {
+                    username: Some(name.into()),
+                    premium_until,
+                },
+                allowance: None,
+            })
+        };
+        // 2027-03-15 and 2027-01-20, UTC.
+        let (march_2027, january_2027) = (1_805_068_800, 1_800_403_200);
+        let present = crate::app::CredentialState::Present;
+        let missing = crate::app::CredentialState::Missing;
+        let unavailable =
+            crate::app::CredentialState::Unavailable("secure storage is unavailable".into());
+        let (tmdb, rd, ad, os) = match state {
+            FixtureServices::Ready | FixtureServices::Rejected => (
+                present.clone(),
+                present.clone(),
+                missing.clone(),
+                Presence::Present,
+            ),
+            FixtureServices::Fresh => {
+                (missing.clone(), missing.clone(), missing, Presence::Missing)
+            }
+            FixtureServices::Keyring => (
+                unavailable.clone(),
+                unavailable.clone(),
+                unavailable,
+                Presence::Unavailable,
+            ),
+        };
+        let rd_check = if state == FixtureServices::Rejected {
+            C::Failed(CredentialFailure::Rejected(T::Debrid(
+                DebridKind::RealDebrid,
+            )))
+        } else {
+            account("tlm", Some(march_2027))
+        };
+        let checks = match state {
+            FixtureServices::Ready | FixtureServices::Rejected => vec![
+                (T::Tmdb, C::Verified(Default::default())),
+                (T::Debrid(DebridKind::RealDebrid), rd_check),
+                (
+                    T::Debrid(DebridKind::AllDebrid),
+                    account("tlm", Some(january_2027)),
+                ),
+                (
+                    T::OpenSubtitlesLogin,
+                    C::Verified(crate::app::VerifiedAccount {
+                        account: AccountInfo {
+                            username: Some("tlm".into()),
+                            premium_until: None,
+                        },
+                        allowance: Some(OpenSubtitlesAllowance {
+                            remaining: Some(18),
+                            allowed: Some(20),
+                        }),
+                    }),
+                ),
+            ],
+            FixtureServices::Fresh | FixtureServices::Keyring => Vec::new(),
+        };
+        self.opensubtitles = OpenSubtitlesPresence { key: os, login: os };
+        self.coordinator.update(cx, |c, _| {
+            c.tmdb_credential = Some(tmdb);
+            c.credentials = vec![(DebridKind::RealDebrid, rd), (DebridKind::AllDebrid, ad)];
+            for target in T::ALL {
+                c.fixture_credential_check(target, None);
+            }
+            for (target, check) in checks {
+                c.fixture_credential_check(target, Some(check));
+            }
+            if let Some(settings) = &mut c.settings {
+                settings.debrid = DebridKind::RealDebrid;
+            }
         });
-        self.editing = Some(account);
+        self.settings.debrid = DebridKind::RealDebrid;
+        self.refresh_attention(cx);
+        cx.notify();
     }
-    /// Fixture variant: no OpenSubtitles API key yet.
-    pub fn fixture_opensubtitles_missing(&mut self) {
-        for account in Account::OPENSUBTITLES {
-            self.status.insert(account, AccountStatus::Missing);
+    /// Fixture variant: the connect panel of `service` is open, optionally
+    /// after its pasted token was rejected.
+    pub fn fixture_connect(&mut self, service_key: &str, rejected: bool, cx: &mut Context<Self>) {
+        let service = match service_key {
+            "tmdb" => Service::Tmdb,
+            "ad" => Service::AllDebrid,
+            "os" => Service::OpenSubtitles,
+            _ => Service::RealDebrid,
+        };
+        self.open_connect(service, None, cx);
+        if rejected {
+            self.secret
+                .update(cx, |input, cx| input.set_text("fixture-not-a-token", cx));
+            self.secret
+                .update(cx, |input, cx| input.set_invalid(true, cx));
+            if let Some(panel) = &mut self.connect {
+                panel.error = services::connect_error(
+                    service,
+                    service.target(),
+                    crate::app::CredentialFailure::Rejected(service.target()),
+                )
+                .map(Into::into);
+            }
         }
+        cx.notify();
     }
-    /// Offline welcome host with the same fixture statuses as `fixture`.
+    /// Offline welcome host: TMDB not connected, Real-Debrid connected.
     pub fn welcome_fixture(
         coordinator: Entity<AppCoordinator>,
         step: WelcomeStep,
@@ -1096,11 +1236,11 @@ impl SettingsWindow {
         let mut view = Self::welcome(coordinator, window, cx);
         view.fixture = true;
         view.fixture_environment(Ok(()));
-        view.status.insert(Account::Tmdb, AccountStatus::Missing);
-        view.status
-            .insert(Account::RealDebrid, AccountStatus::Verified);
-        view.status
-            .insert(Account::AllDebrid, AccountStatus::Missing);
+        view.fixture_players();
+        view.fixture_services(FixtureServices::Ready, cx);
+        view.coordinator.update(cx, |c, _| {
+            c.tmdb_credential = Some(crate::app::CredentialState::Missing);
+        });
         if let Some(welcome) = &mut view.welcome {
             welcome.step = step;
         }
@@ -1115,15 +1255,5 @@ impl SettingsWindow {
                 "<cache>/kinema/media (fixture)",
             ))),
         };
-    }
-    /// Fixture variant: the OS keyring is unavailable for every credential.
-    pub fn fixture_keyring_unavailable(&mut self) {
-        for account in Account::ALL {
-            self.status.insert(account, AccountStatus::Unavailable);
-        }
-    }
-    /// Fixture variant: no saved TMDB token.
-    pub fn fixture_tmdb_missing(&mut self) {
-        self.status.insert(Account::Tmdb, AccountStatus::Missing);
     }
 }

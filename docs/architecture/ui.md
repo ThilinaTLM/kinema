@@ -352,13 +352,56 @@ The `ui::blocks::window_frame` block owns all of it; views only place
 - **About:** the mark, version and OS with **Copy**, Setup guide › **Run
   again** (reopens the [first-run sheet](#first-run)), Licenses and the TMDB
   attribution line with its logo.
-- **Services** still renders the credential rows (Add/Replace, Remove, Test for
-  TMDB, the debrid services and OpenSubtitles API key and login; fields clear as
-  soon as they are submitted) until the Services redesign lands.
-- Lab scenes: `settings-services`, `-services-no-token`,
-  `-services-no-subtitle-key`, `-services-login-entry`, `settings-playback`,
-  `-playback-subtitles`, `-playback-custom`, `settings-storage`,
-  `settings-appearance`, `settings-shortcuts`, `settings-about`.
+- **Services** (`settings/services.rs`) has three groups. **Titles:** Cinemeta
+  (`Ready`), TMDB, and "Search with" (segmented Cinemeta | TMDB; it puts the
+  choice first in the metadata priority and shows the effective primary; TMDB
+  is disabled with the tooltip "Connect TMDB first." until a token is saved).
+  **Streams:** "Source" (segmented Torrentio | Peerflix), Real-Debrid and
+  AllDebrid; the debrid in use (`Settings::debrid`) has an **In use** tag
+  beside its name (no radios). **Subtitles:** OpenSubtitles.
+  - Service rows use the grid exactly: logo slot, fixed name column, status
+    column at the same x in every row, and only the action flush right; a row
+    without an action leaves no slot. Logos are the full-colour marks in
+    `assets/logos/` drawn with `img(..)`, used only to identify the service.
+  - **Status** comes from keyring presence (the coordinator's snapshots; for
+    OpenSubtitles this view's on-demand read) and the coordinator's cached
+    `CredentialCheck` (`services::service_state`): `Ready` (Cinemeta), the
+    account text when verified (`tlm · Premium to Mar 2027`, `tlm · 18
+    downloads left today`) else `Connected`, `Checking` (spinner), `Not
+    checked` (warn), `Token rejected` / `Sign-in rejected` (error, red text),
+    `Couldn't reach <service>` (warn), `Check failed` (warn), `Not connected`,
+    `Unavailable` (keyring). Never `Connected` for a key that was not verified.
+    OpenSubtitles is one row: the key decides connected; a saved login's check
+    (which proves the key) speaks for it unless the key was refused.
+  - Present credentials are checked when Services (or a welcome credential
+    step) shows, through `check_credential(target, false)`: at most once per
+    credential generation. **⋯ › Check again** forces it.
+  - **Action:** not connected → **Connect**; rejected → **Fix** (primary);
+    keyring unavailable → none; otherwise **⋯** with `Use for streams` (debrid
+    not in use), `Check again`, `Replace <token>`, `Sign out` (OpenSubtitles
+    login), `Get <token> ↗` (the provider's key page), `Disconnect`
+    (destructive; OpenSubtitles removes the login too).
+  - **Connect panel** under the row (the row is raised while open, its action
+    hidden): a masked paste field, `Get token ↗`, **Connect**
+    (`SaveCredential { verify: true }`, status `Checking`), **Save without
+    checking** (`verify: false`, status `Not checked`), Cancel. OpenSubtitles
+    adds optional username and password; the key is saved first, then the
+    login. A refused paste shows one error line under the field and keeps it
+    (nothing is stored); `Couldn't reach <service>.` likewise. Fields clear only
+    when the save succeeds; Cancel, another row or another welcome step drops
+    what was typed. Phone width: the panel spans the row.
+  - **Banner**, only when needed and one at a time: keyring unavailable (error,
+    "Can't reach your system keyring", ⓘ how to fix, **Check again** forces
+    every check), a rejected token (error, "<Service> rejected its token",
+    **Fix**), no debrid connected (warn, **Connect Real-Debrid**). The Services
+    sidebar dot follows it (`set_services_attention`). Phone width: the status
+    is only the coloured dot; the account text stays in the row's name.
+- Lab scenes: `settings-services` (all set), `-services-fresh`,
+  `-services-rejected`, `-services-keyring`, `-services-connect`,
+  `-services-connect-error`, `-services-connect-os`, `-services-phone`,
+  `settings-playback`, `-playback-subtitles`, `-playback-custom`,
+  `settings-storage`, `settings-appearance`, `settings-shortcuts`,
+  `settings-about`.
 - The player's **subtitle search sheet** (subtitle menu → **Search online**) is a
   `Sheet` over the video: language filter, optional title field, ranked results
   with badges, the remaining allowance, and one distinct state per outcome
@@ -368,24 +411,22 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   `player-search-loading`, `-empty`, `-quota`, `-no-key`, `-key`, `-text`.
 - The **quit sheet** appears only when sessions or launches are active. Cancel is
   focused first, and Esc cancels.
-- Credential rows whose status is **Secure storage unavailable** explain it under
-  the row (the reason, and that keys are kept only in the OS keyring), unless a
-  field error already says so. Whether libmpv loads (the Kinema card) and the
-  media folder (Storage) are resolved on the background executor when the view
-  opens, and again from the Playback refresh button.
+- Whether libmpv loads (the Kinema card) and the media folder (Storage) are
+  resolved on the background executor when the view opens, and again from the
+  Playback refresh button.
 
 ### First run
 
 - A skippable **welcome sheet** (`Sheet` over the main window) walks through
-  four steps: **Metadata** (Cinemeta needs no token; optional TMDB API Read
-  Access Token, with the TMDB logo and notice), **Debrid** (Real-Debrid or
-  AllDebrid, key, **Test**), **Playback** (player choice and the libmpv check)
-  and **Storage** (media limit, default 20 GiB, usage and folder).
+  four steps: **Metadata** (the Cinemeta and TMDB Services rows, with the TMDB
+  logo and notice), **Debrid** (the Real-Debrid and AllDebrid rows; the first
+  connected becomes the one in use), **Playback** (the player cards and the
+  libmpv check) and **Storage** (the Limit and Folder rows and usage).
 - **One implementation.** The sheet is a `SettingsWindow` in welcome mode: each
-  step renders the Settings pieces (credential rows, entry card, Debrid select,
-  player control, libmpv line, limit field) and uses the same actions, so keys
-  still go only to the OS keyring. Do not add wizard-only credential or
-  settings logic.
+  step renders the Settings pieces (Services rows with their connect panel and
+  ⋯ menu, player cards, libmpv line, limit and folder rows) and uses the same
+  actions, so keys still go only to the OS keyring. Do not add wizard-only
+  credential or settings logic.
 - It opens **by itself only on a fresh install**: on the first settings
   snapshot of a start, while `welcome` in `settings.toml` is `pending`. Only a
   missing settings file starts pending. An existing file without the key
@@ -397,8 +438,8 @@ The `ui::blocks::window_frame` block owns all of it; views only place
 - **Done** stays open when the limit is invalid or the save cannot be
   submitted, with the error on the sheet. Skip always closes. Changing step
   drops a half-typed secret.
-- When the keyring is unavailable, the Metadata and Debrid rows show the same
-  guidance as Settings; there is no separate trigger.
+- When the keyring is unavailable, the Metadata and Debrid rows say
+  `Unavailable` as in Settings; there is no separate trigger.
 - While it is open, the main window's Back, search, open-file, transfers and
   type-to-search do nothing, and the `KinemaWelcome` key context unbinds the
   host's Tab and Esc so the sheet's focus trap and dismissal win.
