@@ -1,0 +1,297 @@
+name: "Release: Cut"
+run-name: ${{ inputs.dry_run && 'Release dry run' || 'Cut release' }} v${{ inputs.version }} (${{ github.ref_name }})
+
+# Bumps the workspace version on a temporary release/vX.Y.Z branch, runs the
+# full CI suite and builds, checks and packages the release archives for every
+# OS from that commit. Only when everything passes does it fast-forward main to
+# the release commit, tag it vX.Y.Z and create a *draft* GitHub release that
+# holds the tested archives. Release: Publish takes it from there.
+# Runbook: docs/architecture/development.md#releases
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version, plain SemVer without a leading v (X.Y.Z or X.Y.Z-rc.N)
+        type: string
+        required: true
+      dry_run:
+        description: Test and package the release commit only; do not move main, tag or draft a release
+        type: boolean
+        default: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  RELEASE_BRANCH: release/v${{ inputs.version }}
+
+# One cut at a time. Distinct from CI's group: the called ci.yml computes its
+# group from this workflow's name and run ID.
+concurrency:
+  group: release-cut
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Prepare release commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      # Real cuts start from main HEAD. Dry runs may start from any branch, to
+      # test a candidate or changes to this workflow.
+      - name: Require main for a real release
+        if: ${{ !inputs.dry_run && github.ref != 'refs/heads/main' }}
+        run: |
+          echo "::error::Releases are cut from main; run from main or set dry_run."
+          exit 1
+      - name: Check out release base
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      # Checks that the version is SemVer above the workspace version and that
+      # the tag is free, then bumps Cargo.toml and the workspace Cargo.lock
+      # entries. CI's --locked builds below catch any other lockfile drift.
+      - name: Bump workspace version
+        run: python3 -B packaging/release.py prepare "$VERSION"
+      - name: Commit release to ${{ env.RELEASE_BRANCH }}
+        id: commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.sha }}
+        run: |
+          python3 -B packaging/release.py commit "$RELEASE_BRANCH" "$BASE_SHA" \
+            "chore(release): bump version to v$VERSION"
+
+  # Full suite on all three OSes (a workflow_call is never a pull request).
+  ci:
+    name: CI
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+    permissions:
+      contents: read
+
+  build:
+    name: Release build (${{ matrix.target }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux-x86_64
+            python: python3
+          - os: windows-2025
+            target: windows-x86_64
+            python: python
+          - os: macos-15
+            target: macos-arm64
+            python: python3
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    # No rust-cache/sccache: release binaries are built from a clean state so a
+    # poisoned or stale cache cannot reach published artifacts.
+    env:
+      CARGO_INCREMENTAL: "0"
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc g++ clang pkg-config libfontconfig-dev libwayland-dev \
+            libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
+            libssl-dev libzstd-dev vulkan-validationlayers libvulkan1
+      - name: Install Rust 1.97.1
+        run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Check the commit carries the release version
+        run: |
+          actual=$(cargo +1.97.1 metadata --no-deps --format-version 1 --locked \
+            | jq -r '.packages[] | select(.name == "kinema-desktop") | .version')
+          if [ "$actual" != "$VERSION" ]; then
+            echo "::error::Release commit has version $actual, expected $VERSION"
+            exit 1
+          fi
+      - name: Build kinema-desktop (release)
+        run: cargo +1.97.1 build -p kinema-desktop --release --locked
+      # libmpv, ANGLE and FFmpeg are loaded at run time and must never be a
+      # link-time dependency (nothing is bundled; see the licensing MUST).
+      - name: Show and check dynamic dependencies
+        run: |
+          case "$RUNNER_OS" in
+            Linux) deps=$(ldd target/release/kinema-desktop) ;;
+            macOS) deps=$(otool -L target/release/kinema-desktop) ;;
+            Windows)
+              if ! command -v objdump >/dev/null; then
+                echo "::warning::objdump is not on PATH; skipping the import check"
+                exit 0
+              fi
+              deps=$(objdump -p target/release/kinema-desktop.exe | grep 'DLL Name') ;;
+          esac
+          echo "$deps"
+          if grep -qiE 'mpv|avcodec|avformat|libEGL|GLESv2' <<<"$deps"; then
+            echo "::error::Release binary links a runtime-loaded native library"
+            exit 1
+          fi
+      - name: Package (Linux tarball)
+        if: runner.os == 'Linux'
+        run: |
+          packaging/linux/make-tarball.sh "$VERSION" target/release/kinema-desktop dist
+          rm dist/SHA256SUMS  # finalize writes one SHA256SUMS for every asset
+          tar -tzvf dist/*.tar.gz
+      - name: Package (Windows zip)
+        if: runner.os == 'Windows'
+        run: ${{ matrix.python }} -B packaging/release.py package windows "$VERSION" target/release/kinema-desktop.exe dist
+      # Ad-hoc signs Kinema.app and verifies the signature before zipping.
+      - name: Package (macOS app bundle zip)
+        if: runner.os == 'macOS'
+        run: ${{ matrix.python }} -B packaging/release.py package macos "$VERSION" target/release/kinema-desktop dist
+      - name: Check archive
+        run: |
+          ls -l dist
+          test "$(ls dist | wc -l)" -eq 1
+          case "$RUNNER_OS" in
+            Linux) test -f "dist/kinema-$VERSION-linux-x86_64.tar.gz" ;;
+            *) ${{ matrix.python }} -m zipfile -l dist/kinema-$VERSION-${{ matrix.target }}.zip ;;
+          esac
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Every step is idempotent, so "Re-run failed jobs" can finish a partly
+  # completed finalize.
+  finalize:
+    name: Fast-forward main, tag and draft release
+    if: ${{ !inputs.dry_run }}
+    needs: [prepare, ci, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    env:
+      SHA: ${{ needs.prepare.outputs.sha }}
+      TAG: v${{ inputs.version }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - name: Download tested archives
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+      - name: Write and verify SHA256SUMS
+        run: |
+          python3 -B packaging/release.py checksums "$VERSION" release-assets
+          python3 -B packaging/release.py verify "$VERSION" release-assets
+          cat release-assets/SHA256SUMS
+
+      # Fails when main moved during the run: the tag must point at the tested
+      # commit, so rerun the cut from the new main.
+      - name: Fast-forward main to the release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GH_REPO/git/ref/heads/main" -q .object.sha)
+          if [ "$current" = "$SHA" ]; then
+            echo "main already points at $SHA"
+          else
+            gh api -X PATCH "repos/$GH_REPO/git/refs/heads/main" -f sha="$SHA" -F force=false >/dev/null
+            echo "main fast-forwarded to $SHA"
+          fi
+
+      # Optional hardening: when a release GitHub App is configured, it creates
+      # the tag, so a v* tag ruleset can allow only that app. Otherwise the
+      # workflow token does.
+      - name: Create release app token
+        id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Create tag ${{ env.TAG }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+        run: |
+          set -euo pipefail
+          if existing=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" -q '.object.type + " " + .object.sha' 2>/dev/null); then
+            read -r type target <<<"$existing"
+            if [ "$type" = tag ]; then
+              target=$(gh api "repos/$GH_REPO/git/tags/$target" -q .object.sha)
+            fi
+            if [ "$target" != "$SHA" ]; then
+              echo "::error::$TAG already exists and points at $target, not $SHA"
+              exit 1
+            fi
+            echo "$TAG already points at $SHA"
+            exit 0
+          fi
+          # Lightweight tag: GitHub signs the API-made release commit, so the
+          # tag shows that commit as Verified.
+          gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" >/dev/null
+          echo "Created $TAG at $SHA"
+
+      - name: Create draft GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG exists; refreshing its assets"
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            # --notes comes before the generated changelog. libmpv is never
+            # bundled (licence review); each archive's README.txt explains it.
+            gh release create "$TAG" release-assets/* --draft --verify-tag \
+              --title "Kinema $VERSION" --generate-notes --notes "$(cat <<EOF
+          Unsigned pre-release builds for Linux x86_64 (tar.gz), Windows x86_64 (zip) and macOS arm64 (Kinema.app zip). libmpv is not included: see README.txt in each archive. Only Linux is qualified; Windows and macOS are not. Verify downloads with SHA256SUMS.
+          EOF
+          )"
+          fi
+
+  cleanup:
+    name: Delete release branch
+    if: always()
+    needs: [prepare, finalize]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Delete ${{ env.RELEASE_BRANCH }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9A-Za-z.+-]+$ ]]; then
+            echo "No release branch for version $VERSION"
+            exit 0
+          fi
+          if gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$RELEASE_BRANCH" 2>/dev/null; then
+            echo "Deleted $RELEASE_BRANCH"
+          else
+            echo "No $RELEASE_BRANCH to delete"
+          fi
