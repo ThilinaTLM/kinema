@@ -1,8 +1,10 @@
 # Desktop integration assets
 
 `packaging/` owns integration source files and offline generation tooling; brand
-artwork lives in `crates/kinema-desktop/assets/brand/`. The only release
-artifact is the Linux tarball built by `linux/make-tarball.sh` (see
+artwork lives in `crates/kinema-desktop/assets/brand/`. Release archives come
+from `linux/make-tarball.sh` (Linux tarball) and `release.py package` (Windows
+zip, macOS `Kinema.app` zip). `release.py` also bumps the release version and
+checks the release assets (see
 [releases](../docs/architecture/development.md#releases)). The application ID is **dev.tlmtech.kinema**; Cargo's actual
 application executable is **kinema-desktop** (the implicit `src/main.rs` binary).
 The separate `ui-probe` executable is not installed.

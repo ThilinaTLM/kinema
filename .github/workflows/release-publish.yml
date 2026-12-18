@@ -1,0 +1,82 @@
+name: "Release: Publish"
+run-name: Publish ${{ github.ref_name }}
+
+# Publishes the draft GitHub release that Release: Cut created for a tag. Run
+# it on the tag ("Use workflow from" vX.Y.Z, or
+# `gh workflow run release-publish.yml --ref vX.Y.Z`). Nothing is rebuilt: it
+# checks that the tag is on main and matches the workspace version, that the
+# draft holds exactly the Linux, Windows and macOS archives the cut tested and
+# that they match SHA256SUMS, then publishes. 0.x and -suffixed versions are
+# prereleases; anything else becomes the latest release.
+# Runbook: docs/architecture/development.md#releases
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Verify and publish ${{ github.ref_name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Require a release tag
+        if: github.ref_type != 'tag' || !startsWith(github.ref_name, 'v')
+        run: |
+          echo "::error::Run this workflow on a vX.Y.Z tag, not ${GITHUB_REF}."
+          exit 1
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # Full history so the tag can be checked against main.
+          fetch-depth: 0
+      - name: Check tag, version and main
+        id: version
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          python3 -B packaging/release.py is-prerelease "$version" >/dev/null
+          workspace=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          if [ "$workspace" != "$version" ]; then
+            echo "::error::Tag $TAG does not match workspace version $workspace"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $TAG points at a commit that is not on main"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$(python3 -B packaging/release.py is-prerelease "$version")" >> "$GITHUB_OUTPUT"
+      - name: Download and verify draft assets
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          draft=$(gh release view "$TAG" --json isDraft -q .isDraft)
+          if [ "$draft" != true ]; then
+            echo "::error::$TAG has no draft release (already published, or not cut by Release: Cut)"
+            exit 1
+          fi
+          gh release download "$TAG" --dir release-assets
+          python3 -B packaging/release.py verify "$VERSION" release-assets
+      - name: Publish ${{ env.TAG }}
+        env:
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          if [ "$PRERELEASE" = true ]; then
+            gh release edit "$TAG" --draft=false --prerelease --latest=false
+          else
+            gh release edit "$TAG" --draft=false --prerelease=false --latest
+          fi
+          gh release view "$TAG" --json url -q .url

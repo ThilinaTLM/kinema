@@ -201,21 +201,35 @@ Rules:
 
 ## CI
 
-`.github/workflows/ci.yml` runs on pushes to `main` and on PRs targeting `main`.
-Obsolete PR runs are cancelled.
+`.github/workflows/ci.yml` runs in two tiers. Obsolete PR runs are cancelled.
+Changes only under `docs/` start no run.
 
-| Job | Checks |
-| --- | --- |
-| `assets` | `packaging/test_assets.py`, UI-driver tests, desktop-file and AppStream validation, release tarball layout (stub binary) |
-| `fmt` | `cargo fmt --check` |
-| `native` (Ubuntu 24.04, macOS 15, Windows 2025) | Strict clippy, workspace tests, one ignored libmpv smoke test (CPU render only), and `ui-probe-test` clippy and lib tests |
+| Job | Pull request | Push to `main`, manual run, Release: Cut |
+| --- | --- | --- |
+| `assets` | `packaging/test_assets.py`, `packaging/test_release.py`, UI-driver tests, desktop-file and AppStream validation, release tarball layout (stub binary) | Same |
+| `fmt` | `cargo fmt --check` | Same |
+| `native` (Ubuntu 24.04) | Strict clippy (default and `ui-probe-test`), the workspace tests, one ignored libmpv smoke test (CPU render only) | Same |
+| `native` (macOS 15, Windows 2025) | Both clippy runs only, which catch `cfg`-gated compile breaks | Same as Ubuntu |
 
-CI installs libmpv and FFmpeg on each OS. Windows downloads are pinned and
-checked with SHA-256. Compilation is cached in two layers, `rust-cache` and
-`sccache`, and CI disables incremental builds and debug symbols. To reproduce
-a failure locally, unset those variables.
+- **One test build.** `cargo test --workspace --features
+  kinema-desktop/ui-probe-test` covers the default-feature tests and the GPUI
+  interaction and layout tests. `ui-probe-test` only adds tests and test
+  support, so a separate default-feature test build would rerun a subset.
+  Don't gate a test on `not(feature = "ui-probe…")`: CI would never run it.
+- **Windows- and macOS-only test failures show up after merge.** A push to
+  `main` runs every test on all three OSes; fix a failure there right away.
+  For risky platform code, run the workflow by hand on the branch
+  (`gh workflow run ci.yml --ref BRANCH`) before you merge.
+- **Caches.** CI installs libmpv and FFmpeg only where tests run. Windows
+  downloads are pinned and checked with SHA-256. Compilation is cached in two
+  layers: `rust-cache` (registry dependencies) and `sccache` (also the vendored
+  path crates, which `rust-cache` rebuilds). Only pushes to `main` write either
+  cache. Other runs read them, so per-PR copies cannot evict main's caches
+  under GitHub's 10 GB limit. CI disables incremental builds and debug
+  symbols. To reproduce a failure locally, unset those variables.
+
 **Hosted CI does not qualify GUI rendering, GPU-surface output, HDR, the
-keyring or providers.** Run `actionlint` after you edit the workflow.
+keyring or providers.** Run `actionlint` after you edit a workflow.
 
 ## Platform status
 
@@ -244,42 +258,114 @@ activation does the real work). Wayland can't hide the main window. See
 
 `packaging/` holds the Linux `.desktop` and AppStream metadata (app ID
 `dev.tlmtech.kinema`, binary `kinema-desktop`), the icon generator (see
-[brand](brand.md)) and `packaging/linux/make-tarball.sh`. Only a Linux x86_64
-tarball is published: there is no Windows installer or embedded EXE icon, no
-macOS bundle, signing or notarization, and no AppImage or Flatpak. See
+[brand](brand.md)), `packaging/linux/make-tarball.sh` and `packaging/release.py`
+(release versioning and the Windows and macOS archives). Releases publish
+portable archives only. There is no Windows installer or embedded EXE icon, no
+Developer ID signing or notarization, and no AppImage or Flatpak. See
 [desktop releases](../proposals/desktop-releases.md).
 
 ### Releases
 
-`.github/workflows/release.yml` runs on `v*` tags and on manual dispatch.
+A release takes two manual steps, and nothing is built twice. **Release: Cut**
+(`.github/workflows/release-cut.yml`) tests and packages a release commit,
+then lands it on `main` and tags it. **Release: Publish**
+(`.github/workflows/release-publish.yml`) publishes the draft the cut made.
 
-- **The tag must equal `v` + the workspace version** and point at a commit on
-  `main`; otherwise the job fails before building. Bump the version in the root
-  `Cargo.toml` (and `Cargo.lock`) in a PR, merge it, then tag that commit.
-- The build job (Ubuntu 24.04, `contents: read`) installs the same packages as
-  CI, validates the desktop metadata, builds `cargo build -p kinema-desktop
-  --release --locked` **without rust-cache or sccache** (a cache must never
-  reach a published binary), and runs `make-tarball.sh`. Only the publish job
-  has `contents: write`, and it only runs for tags. A manual run uploads the
-  files as a workflow artifact with a `-dev.<sha>` version and publishes nothing.
-- **Assets:** `kinema-VERSION-linux-x86_64.tar.gz` and `SHA256SUMS`. The tarball
-  is a `bin/` + `share/` prefix layout (binary, desktop entry, AppStream
-  metadata, hicolor icons as in [`packaging/README.md`](../../packaging/README.md))
-  plus `LICENSE`, `NOTICE` and `README.txt`. It is reproducible: sorted entries,
-  root ownership, `SOURCE_DATE_EPOCH` timestamps.
+```sh
+gh workflow run release-cut.yml -f version=X.Y.Z               # from main
+gh workflow run release-cut.yml --ref BRANCH -f version=X.Y.Z -f dry_run=true
+gh workflow run release-publish.yml --ref vX.Y.Z               # after reviewing the draft
+```
+
+**Release: Cut** (one at a time):
+
+1. **Prepare.** `packaging/release.py prepare` checks that the version is
+   SemVer without a leading `v`, is above the workspace version, and that
+   `vX.Y.Z` doesn't exist yet. It then sets `[workspace.package] version` and
+   the members' `Cargo.lock` entries. Every crate inherits the workspace version.
+2. **Commit.** `release.py commit` creates `release/vX.Y.Z` at the dispatched
+   commit and commits the bump through GitHub's `createCommitOnBranch` API.
+   GitHub signs that commit, which the `main` ruleset requires.
+3. **Test and build, in parallel:**
+   - `ci.yml`, called with the commit as `ref`, runs the full tier on all
+     three OSes.
+   - Release builds (`cargo build -p kinema-desktop --release --locked`) run
+     on Ubuntu 24.04, Windows 2025 and macOS 15 **without rust-cache or
+     sccache**, because a cache must never reach a published binary.
+   - Each build checks that it doesn't link libmpv, FFmpeg or ANGLE (they are
+     loaded at run time), then packages its archive.
+4. **Finalize**, only when everything passed and `dry_run` is off. It runs in
+   the `release` environment, which allows only `main` and `v*` tags.
+   - Writes one `SHA256SUMS` for the three archives and verifies it.
+   - Fast-forwards `main` to the release commit with the workflow token. This
+     fails if `main` moved during the run; then cut again from the new `main`.
+   - Creates the lightweight tag `vX.Y.Z` on that commit.
+   - Creates a **draft** GitHub release with the archives, an install note and
+     generated notes.
+
+   Every step is idempotent: if finalize fails partway, use **Re-run failed
+   jobs**. A fresh cut of the same version fails, because `main` already
+   carries it.
+5. **Clean up.** `release/vX.Y.Z` is deleted whether the run passed, failed or
+   was a dry run.
+
+A dry run may start from any branch and stops before finalize, so you can try
+packaging or workflow changes without releasing.
+
+**Release: Publish** runs on the tag. It rebuilds nothing.
+
+- It refuses to publish unless the tag is on `main`, matches the workspace
+  version, and has a draft release holding exactly the three archives and a
+  matching `SHA256SUMS`.
+- It then publishes the draft. `0.*` and `-suffixed` versions become
+  prereleases; any other version becomes the latest release.
+
+**Assets** (`release.py asset_names` is the list both workflows check):
+
+- `kinema-VERSION-linux-x86_64.tar.gz`, from `packaging/linux/make-tarball.sh`.
+  It has a `bin/` + `share/` prefix layout: the binary, desktop entry,
+  AppStream metadata and hicolor icons, as in
+  [`packaging/README.md`](../../packaging/README.md).
+- `kinema-VERSION-windows-x86_64.zip`, holding `kinema-desktop.exe`.
+- `kinema-VERSION-macos-arm64.zip`, holding `Kinema.app`. Its `Info.plist` has
+  bundle ID `dev.tlmtech.kinema`, the ICNS icon and macOS 15 as the minimum
+  version, and the bundle is ad-hoc signed.
+- `SHA256SUMS`.
+
+Each archive also contains `LICENSE`, `NOTICE` and a `README.txt`. Archives
+are reproducible: sorted entries and `SOURCE_DATE_EPOCH` timestamps.
+
+Rules:
+
 - **MUST: never bundle libmpv or FFmpeg** until the licensing review in the
-  [desktop releases proposal](../proposals/desktop-releases.md) is done. The
-  `README.txt` tells users to install libmpv themselves.
-- Versions `0.*` and versions with a `-suffix` are published as prereleases,
-  with GitHub-generated notes.
-- The binary is built against Ubuntu 24.04's glibc (2.39). A release is not
-  qualification: it is only as supported as the
+  [desktop releases proposal](../proposals/desktop-releases.md) is done. Each
+  `README.txt` says how to get libmpv, and on Windows the ANGLE DLLs.
+- **Builds are unsigned.** Gatekeeper and SmartScreen warn on first launch,
+  and the macOS README explains how to allow the app.
+- The Linux binary is built against Ubuntu 24.04's glibc (2.39). A release is
+  not qualification: it is only as supported as the
   [platform status](#platform-status) says.
+
+One-time setup (already done for `ThilinaTLM/kinema`):
+
+- The **`main` ruleset** blocks deletion and force pushes and requires linear
+  history and signed commits. It has no pull-request rule, so the workflow
+  token can fast-forward `main` to the API-signed release commit.
+- The **`release` environment** is limited to the `main` branch and `v*` tags.
+  Add required reviewers to it to get an approval step before `main` moves
+  and before publishing.
+- **Optional hardening:** create a GitHub App with Contents read/write and set
+  the `release` environment variable `RELEASE_APP_CLIENT_ID` and secret
+  `RELEASE_APP_PRIVATE_KEY`. Then add a `refs/tags/v*` ruleset that restricts
+  creation, update and deletion, with the app as its only bypass actor. The cut
+  creates tags with the app token whenever it is configured.
 
 ## Change risk
 
 - **High: vendored patches.** Review the patch hashes, sources, inventory and
   lockfile together.
-- **Medium: toolchain or dependency bumps.** Run every required check on all
-  three OSes in CI.
+- **Medium: toolchain or dependency bumps.** Run every check on all three OSes:
+  run `ci.yml` by hand on the branch, because PRs test only on Linux.
+- **Medium: release workflows and `packaging/release.py`.** Do a dry-run cut
+  on the branch before merging.
 - **Low: CI caching and lab tooling.**
