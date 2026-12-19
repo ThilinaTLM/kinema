@@ -90,6 +90,13 @@ pub(crate) enum MetadataAction {
         priority: Vec<kinema_core::provider::ProviderId>,
         mode: EnrichMode,
     },
+    /// Visible TMDB cards with no retained IMDb mapping (at most 20). Each title
+    /// is looked up once with TMDB `external_ids`; the answer, including "TMDB has
+    /// no IMDb ID", is retained, so later reads need no network.
+    MapImdb {
+        kind: MediaKind,
+        tmdb: Vec<u64>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -113,6 +120,14 @@ pub(crate) struct EnrichmentSnapshot {
     pub inactive: Vec<kinema_core::provider::ProviderId>,
 }
 
+/// One TMDB title's retained IMDb mapping and its canonical card facts.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ImdbMapping {
+    pub tmdb: u64,
+    pub imdb: Option<ImdbId>,
+    pub display: kinema_core::catalog::CatalogDisplay,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct MetadataRequest {
     pub generation: u64,
@@ -127,6 +142,8 @@ pub(crate) enum MetadataSnapshot {
     Sources(CachedSources),
     Tmdb(CachedTmdb),
     Enrichment(EnrichmentSnapshot),
+    /// Only titles whose lookup is settled (retained or answered) are listed.
+    ImdbMappings(Vec<ImdbMapping>),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -155,6 +172,7 @@ impl Work {
             Self::Search(_) => "search",
             Self::Metadata(r) => match &r.action {
                 MetadataAction::Enrich { .. } => "enrich",
+                MetadataAction::MapImdb { .. } => "map_imdb",
                 MetadataAction::Browse { .. } => "browse",
                 MetadataAction::Details { .. } => "details",
                 MetadataAction::Sources { .. } => "sources",
@@ -163,7 +181,7 @@ impl Work {
         };
         let provider = match self {
             Self::Metadata(MetadataRequest {
-                action: MetadataAction::Tmdb(_),
+                action: MetadataAction::Tmdb(_) | MetadataAction::MapImdb { .. },
                 ..
             }) => "tmdb",
             Self::Metadata(MetadataRequest {
@@ -221,7 +239,7 @@ impl Work {
                         span.record("episode", episode);
                     }
                 }
-                MetadataAction::Enrich { kind, .. } => {
+                MetadataAction::Enrich { kind, .. } | MetadataAction::MapImdb { kind, .. } => {
                     span.record("media_kind", tracing::field::debug(kind));
                 }
                 MetadataAction::Tmdb(q) => {
@@ -238,6 +256,7 @@ fn refreshed_count(value: &Refreshed) -> usize {
         Refreshed::Search(s) => s.titles.len(),
         Refreshed::Metadata(s) => match s.as_ref() {
             MetadataSnapshot::Enrichment(s) => s.titles.len(),
+            MetadataSnapshot::ImdbMappings(m) => m.len(),
             MetadataSnapshot::Browse(s) => s.titles.len(),
             MetadataSnapshot::Details(_) => 1,
             MetadataSnapshot::Sources(s) => s.candidates.len(),
@@ -320,8 +339,8 @@ fn slot(kind: MediaKind) -> usize {
 }
 
 // Separate kind/indexer operation slots avoid one page starving another while
-// keeping pending metadata bounded to twenty operations, regardless of IDs/pages.
-const METADATA_SLOTS: usize = 22;
+// keeping pending metadata bounded to 24 operations, regardless of IDs/pages.
+const METADATA_SLOTS: usize = 24;
 
 fn metadata_slot(action: &MetadataAction) -> usize {
     match action {
@@ -333,6 +352,7 @@ fn metadata_slot(action: &MetadataAction) -> usize {
                     0
                 }
         }
+        MetadataAction::MapImdb { kind, .. } => 22 + slot(*kind),
         MetadataAction::Browse { kind, .. } => slot(*kind),
         MetadataAction::Details { kind, .. } => 2 + slot(*kind),
         MetadataAction::Sources {
@@ -896,7 +916,7 @@ impl Backend for CatalogService {
         action: &MetadataAction,
     ) -> Result<Option<MetadataSnapshot>, String> {
         match action {
-            MetadataAction::Enrich { .. } => Ok(None),
+            MetadataAction::Enrich { .. } | MetadataAction::MapImdb { .. } => Ok(None),
             MetadataAction::Browse { kind, offset } => self
                 .read_browse(*kind, *offset)
                 .map(|value| value.map(MetadataSnapshot::Browse)),
@@ -929,7 +949,9 @@ impl Backend for CatalogService {
     ) -> Result<MetadataSnapshot, String> {
         self.cancellation = Some(Arc::clone(cancel));
         let result = match action {
-            MetadataAction::Enrich { .. } => Err(crate::catalog::CatalogError::InvalidMetadata),
+            MetadataAction::Enrich { .. } | MetadataAction::MapImdb { .. } => {
+                Err(crate::catalog::CatalogError::InvalidMetadata)
+            }
             MetadataAction::Browse { kind, offset } => self
                 .refresh_browse(*kind, *offset)
                 .map(MetadataSnapshot::Browse),

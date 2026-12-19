@@ -294,6 +294,13 @@ impl TmdbClient {
         )?;
         parse_imdb_find(raw, kind)
     }
+    /// The IMDb ID TMDB states for one title (`/{kind}/{id}/external_ids`);
+    /// `None` when TMDB has none. Never guessed from names or years.
+    pub(crate) fn imdb_for(&self, kind: MediaKind, id: u64) -> Result<Option<ImdbId>, TmdbError> {
+        let raw: serde_json::Value =
+            self.get(&format!("{}/{id}/external_ids", kind_path(kind)), &[])?;
+        parse_external_imdb(&raw, id)
+    }
     pub(crate) fn credential_rejected(&self) -> bool {
         self.rejected.load(std::sync::atomic::Ordering::Acquire)
     }
@@ -2537,6 +2544,27 @@ mod facts_snapshot_tests {
     }
 }
 
+/// Cache identity of one title's `external_ids` lookup.
+pub(crate) fn external_ids_identity(kind: MediaKind, id: u64) -> String {
+    format!(
+        "{CACHE_QUERY_IDENTITY}:external_ids:{}:{id}",
+        kind_path(kind)
+    )
+}
+fn parse_external_imdb(raw: &serde_json::Value, id: u64) -> Result<Option<ImdbId>, TmdbError> {
+    // The response must be about the title that was asked for.
+    if raw.get("id").and_then(serde_json::Value::as_u64) != Some(id) {
+        return Err(TmdbError::Malformed);
+    }
+    match raw.get("imdb_id") {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(s)) if s.trim().is_empty() => Ok(None),
+        Some(serde_json::Value::String(s)) if s.len() <= 64 => ImdbId::new(s.clone())
+            .map(Some)
+            .map_err(|_| TmdbError::Malformed),
+        Some(_) => Err(TmdbError::Malformed),
+    }
+}
 fn parse_imdb_find(raw: serde_json::Value, kind: MediaKind) -> Result<Option<u64>, TmdbError> {
     let key = match kind {
         MediaKind::Movie => "movie_results",
@@ -2563,6 +2591,31 @@ fn parse_imdb_find(raw: serde_json::Value, kind: MediaKind) -> Result<Option<u64
 #[cfg(test)]
 mod imdb_find_tests {
     use super::*;
+    #[test]
+    fn external_ids_map_only_the_asked_title() {
+        let parse = |raw: serde_json::Value| parse_external_imdb(&raw, 42);
+        assert_eq!(
+            parse(serde_json::json!({"id":42,"imdb_id":"tt1234567"})),
+            Ok(Some(
+                ImdbId::new("tt1234567").unwrap_or_else(|e| panic!("{e}"))
+            ))
+        );
+        assert_eq!(parse(serde_json::json!({"id":42,"imdb_id":null})), Ok(None));
+        assert_eq!(parse(serde_json::json!({"id":42,"imdb_id":""})), Ok(None));
+        assert_eq!(parse(serde_json::json!({"id":42})), Ok(None));
+        assert_eq!(
+            parse(serde_json::json!({"id":43,"imdb_id":"tt1234567"})),
+            Err(TmdbError::Malformed)
+        );
+        assert_eq!(
+            parse(serde_json::json!({"id":42,"imdb_id":"nm1234567"})),
+            Err(TmdbError::Malformed)
+        );
+        assert_eq!(
+            parse(serde_json::json!({"id":42,"imdb_id":7})),
+            Err(TmdbError::Malformed)
+        );
+    }
     #[test]
     fn explicit_kind_and_not_found() {
         let raw = serde_json::json!({"movie_results":[{"id":42}],"tv_results":[]});

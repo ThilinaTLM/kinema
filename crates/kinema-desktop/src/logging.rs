@@ -442,7 +442,9 @@ mod tests {
             let expected_fields: &[&str] = match work {
                 Work::Search(_) => &["media_kind"],
                 Work::Metadata(request) => match &request.action {
-                    MetadataAction::Enrich { .. } => &["media_kind"],
+                    MetadataAction::Enrich { .. } | MetadataAction::MapImdb { .. } => {
+                        &["media_kind"]
+                    }
                     MetadataAction::Browse { .. } => &["media_kind", "offset"],
                     MetadataAction::Details { .. } => &["media_kind", "imdb_id"],
                     MetadataAction::Sources {

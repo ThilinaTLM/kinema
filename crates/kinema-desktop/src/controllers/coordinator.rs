@@ -42,7 +42,7 @@ use crate::{
     app_state::{Resource, Stage},
     app_tracker::{Pending, Tracker},
     catalog_worker::{
-        CatalogWorker, EnrichMode, MetadataAction, MetadataEvent, MetadataRequest,
+        CatalogWorker, EnrichMode, ImdbMapping, MetadataAction, MetadataEvent, MetadataRequest,
         MetadataSnapshot, Mode, Outcome, Poll, Submit,
     },
     controllers::enrichment,
@@ -115,6 +115,19 @@ impl BrowseTitle {
                 .map(|value| value as f32),
             Self::Cinemeta(t) => t.imdb_rating(),
             Self::Tmdb(t) => t.imdb_rating(),
+        }
+    }
+    /// The labelled score a card shows: IMDb when known, else TMDB.
+    pub fn card_score(&self) -> Option<kinema_core::catalog::CardScore> {
+        match self {
+            Self::Local(t) => {
+                let score = |source| {
+                    crate::catalog::CatalogService::retained_score(&t.metadata.ratings, source)
+                };
+                kinema_core::catalog::card_score(score("imdb"), score("tmdb"))
+            }
+            Self::Cinemeta(t) => t.display().card_score(),
+            Self::Tmdb(t) => t.display.card_score(),
         }
     }
     pub fn poster_url(&self) -> Option<&str> {
@@ -351,11 +364,14 @@ pub struct AppCoordinator {
     // ── enrichment: optional, quiet, generation-checked ──
     detail_enrichment: Option<DetailEnrichment>,
     detail_enrich_generation: u64,
-    card_enrichment: Option<(MetadataAction, u64)>,
+    /// In-flight card work: at most one IMDb enrichment and one mapping per kind.
+    card_enrichment: Vec<(MetadataAction, u64)>,
     card_generation: u64,
-    card_pending: Vec<ImdbId>,
-    card_last: Vec<ImdbId>,
-    card_done: Option<(Vec<ImdbId>, u64)>,
+    card_pending: enrichment::VisibleCards,
+    card_last: enrichment::VisibleCards,
+    card_done: Option<(enrichment::VisibleCards, u64)>,
+    /// TMDB titles TMDB says have no IMDb ID (bounded by `UNMAPPABLE_CAP`).
+    card_unmappable: std::collections::HashSet<(MediaKind, u64)>,
     card_task: Option<Task<()>>,
     #[cfg(feature = "ui-probe")]
     pub(crate) fixture_art: std::collections::HashMap<String, std::sync::Arc<RenderImage>>,
@@ -465,10 +481,11 @@ impl AppCoordinator {
             // ── enrichment ──
             detail_enrichment: None,
             detail_enrich_generation: 0,
-            card_enrichment: None,
+            card_enrichment: Vec::new(),
             card_generation: 0,
-            card_pending: Vec::new(),
-            card_last: Vec::new(),
+            card_pending: Default::default(),
+            card_last: Default::default(),
+            card_unmappable: Default::default(),
             card_done: None,
             card_task: None,
             #[cfg(feature = "ui-probe")]
@@ -563,10 +580,11 @@ impl AppCoordinator {
             // ── enrichment ──
             detail_enrichment: None,
             detail_enrich_generation: 0,
-            card_enrichment: None,
+            card_enrichment: Vec::new(),
             card_generation: 0,
-            card_pending: Vec::new(),
-            card_last: Vec::new(),
+            card_pending: Default::default(),
+            card_last: Default::default(),
+            card_unmappable: Default::default(),
             card_done: None,
             card_task: None,
             fixture_art: Default::default(),
@@ -923,6 +941,7 @@ impl AppCoordinator {
                     ) && usable
                     {
                         self.start_detail_enrichment();
+                        self.sync_cards_from_tmdb_details();
                     }
                 }
                 // ── enrichment: quiet; never a primary-view failure ──
@@ -2969,7 +2988,35 @@ impl AppCoordinator {
             worker.cancel_metadata(&action, old.generation);
         }
     }
+    /// The in-flight card request this result answers, if it is still wanted.
+    fn take_card_request(&mut self, event: &MetadataEvent) -> bool {
+        let found = self.card_enrichment.iter().position(|(a, g)| {
+            enrichment::is_current(Some((a, *g)), &event.action, event.generation)
+        });
+        found.map(|i| self.card_enrichment.remove(i)).is_some()
+    }
     fn apply_enrichment(&mut self, event: MetadataEvent) {
+        if let MetadataAction::MapImdb { kind, .. } = &event.action {
+            let kind = *kind;
+            if !self.take_card_request(&event) {
+                tracing::debug!(
+                    generation = event.generation,
+                    outcome = "rejected_stale",
+                    "UI IMDb mapping result no longer matches the active request"
+                );
+                return;
+            }
+            match event.result {
+                Ok(MetadataSnapshot::ImdbMappings(mappings)) => {
+                    tracing::debug!(titles = mappings.len(), "UI IMDb mappings applied");
+                    self.apply_imdb_mappings(kind, mappings);
+                }
+                Ok(_) => (),
+                // Optional data: the cards stay exactly as they are.
+                Err(_) => tracing::debug!("UI IMDb mapping unavailable"),
+            }
+            return;
+        }
         let mode = match &event.action {
             MetadataAction::Enrich { mode, .. } => *mode,
             _ => return,
@@ -2979,7 +3026,13 @@ impl AppCoordinator {
                 .detail_enrichment
                 .as_ref()
                 .and_then(|e| Some((e.action.as_ref()?, e.generation))),
-            EnrichMode::CardFields => self.card_enrichment.as_ref().map(|(a, g)| (a, *g)),
+            EnrichMode::CardFields => {
+                if !self.take_card_request(&event) {
+                    None
+                } else {
+                    Some((&event.action, event.generation))
+                }
+            }
         };
         if !enrichment::is_current(current, &event.action, event.generation) {
             tracing::debug!(
@@ -3027,6 +3080,7 @@ impl AppCoordinator {
                 }
                 state.overlay = Some(found.details.details);
                 self.reapply_detail_overlay();
+                self.sync_cards_from_tmdb_details();
             }
             EnrichMode::CardFields => {
                 for found in snapshot.titles {
@@ -3073,22 +3127,29 @@ impl AppCoordinator {
     }
     /// Debounced entry point for the grid: a changed visible set is batched after
     /// it rests, so scrolling never submits a request per frame.
-    pub(crate) fn note_visible_titles(&mut self, ids: Vec<ImdbId>, cx: &mut Context<Self>) {
-        let ids = enrichment::visible_batch(ids);
-        if ids.is_empty() {
+    pub(crate) fn note_visible_titles(
+        &mut self,
+        mut cards: enrichment::VisibleCards,
+        cx: &mut Context<Self>,
+    ) {
+        // Titles TMDB answered with no IMDb ID are settled; never ask again.
+        cards
+            .unmapped
+            .retain(|key| !self.card_unmappable.contains(key));
+        if cards.is_empty() {
             return;
         }
-        self.card_last.clone_from(&ids);
+        self.card_last.clone_from(&cards);
         let generation = self.collection.generation();
-        if self.card_pending == ids
+        if self.card_pending == cards
             || self
                 .card_done
                 .as_ref()
-                .is_some_and(|(done, at)| *done == ids && *at == generation)
+                .is_some_and(|(done, at)| *done == cards && *at == generation)
         {
             return;
         }
-        self.card_pending = ids;
+        self.card_pending = cards;
         self.card_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(enrichment::CARD_DEBOUNCE)
@@ -3098,8 +3159,8 @@ impl AppCoordinator {
     }
     fn submit_card_enrichment(&mut self) {
         self.card_task = None;
-        let ids = std::mem::take(&mut self.card_pending);
-        if ids.is_empty() {
+        let cards = std::mem::take(&mut self.card_pending);
+        if cards.is_empty() {
             return;
         }
         self.cancel_card_enrichment();
@@ -3107,42 +3168,94 @@ impl AppCoordinator {
         let Some(settings) = self.settings.as_ref() else {
             return;
         };
-        let Some(action) = enrichment::card_action(
+        let mut actions = Vec::new();
+        if let Some(action) = enrichment::card_action(
             self.kind,
-            ids.clone(),
+            cards.imdb.clone(),
             providers,
             &settings.metadata_priority,
-        ) else {
-            return;
-        };
-        self.card_generation += 1;
-        let generation = self.card_generation;
-        if let Ok(worker) = &self.worker
-            && worker.submit_metadata(MetadataRequest {
-                generation,
-                action: action.clone(),
-                mode: Mode::Refresh,
-            }) == Submit::Closed
-        {
-            return;
+        ) {
+            actions.push(action);
         }
-        self.card_enrichment = Some((action, generation));
-        self.card_done = Some((ids, self.collection.generation()));
+        // Mapping needs TMDB itself: without its credential the cards stay as they are.
+        if self.provider_active(ProviderId::Tmdb) {
+            actions.extend(enrichment::map_actions(&cards.unmapped));
+        }
+        for action in actions {
+            self.card_generation += 1;
+            let generation = self.card_generation;
+            if let Ok(worker) = &self.worker
+                && worker.submit_metadata(MetadataRequest {
+                    generation,
+                    action: action.clone(),
+                    mode: Mode::Refresh,
+                }) == Submit::Closed
+            {
+                return;
+            }
+            self.card_enrichment.push((action, generation));
+        }
+        self.card_done = Some((cards, self.collection.generation()));
     }
     fn cancel_card_enrichment(&mut self) {
-        if let Some((action, generation)) = self.card_enrichment.take()
-            && let Ok(worker) = &self.worker
-        {
-            worker.cancel_metadata(&action, generation);
+        for (action, generation) in std::mem::take(&mut self.card_enrichment) {
+            if let Ok(worker) = &self.worker {
+                worker.cancel_metadata(&action, generation);
+            }
         }
     }
     /// The subject changed: drop pending and in-flight card work.
     fn reset_card_enrichment(&mut self) {
         self.card_task = None;
-        self.card_pending.clear();
-        self.card_last.clear();
+        self.card_pending = Default::default();
+        self.card_last = Default::default();
         self.card_done = None;
         self.cancel_card_enrichment();
+    }
+    /// The open TMDB details know the title's IMDb ID and scores: the grid card
+    /// it was opened from gets them too, so going back shows its rating.
+    fn sync_cards_from_tmdb_details(&mut self) {
+        let Some(details) = self.tmdb_details.value() else {
+            return;
+        };
+        let facts = &details.facts;
+        let mapping = ImdbMapping {
+            tmdb: details.title.id,
+            imdb: details.imdb.clone(),
+            display: kinema_core::catalog::CatalogDisplay {
+                imdb_rating: facts.imdb_rating,
+                tmdb_rating: facts
+                    .tmdb_rating
+                    .filter(|_| facts.tmdb_vote_count != Some(0)),
+                ..Default::default()
+            },
+        };
+        let kind = details.title.kind;
+        for card in self.titles.iter_mut().chain(self.search.titles_mut()) {
+            if let Some(mapped) = enrichment::map_card(card, &mapping, kind) {
+                *card = mapped;
+            }
+        }
+    }
+    /// Retained IMDb mappings: give matching TMDB cards their IMDb ID and the
+    /// canonical facts they lacked. Newly identified cards then take part in
+    /// IMDb enrichment on the next visible-set pass.
+    fn apply_imdb_mappings(&mut self, kind: MediaKind, mappings: Vec<ImdbMapping>) {
+        for mapping in mappings {
+            if mapping.imdb.is_none() {
+                if self.card_unmappable.len() >= enrichment::UNMAPPABLE_CAP {
+                    self.card_unmappable.clear();
+                }
+                self.card_unmappable.insert((kind, mapping.tmdb));
+            }
+            for card in self.titles.iter_mut().chain(self.search.titles_mut()) {
+                if let Some(mapped) = enrichment::map_card(card, &mapping, kind) {
+                    *card = mapped;
+                }
+            }
+        }
+        // The visible set changed meaning: let the grid submit it again.
+        self.card_done = None;
     }
 }
 
@@ -3594,13 +3707,12 @@ mod enrichment_tests {
         c.update(&mut cx, |c, _| {
             c.tmdb_credential = Some(CredentialState::Present);
             let ids: Vec<_> = (0..30).map(id).collect();
-            c.card_pending = enrichment::visible_batch(ids);
-            assert_eq!(c.card_pending.len(), enrichment::CARD_BATCH);
+            c.card_pending.imdb = enrichment::visible_batch(ids);
+            assert_eq!(c.card_pending.imdb.len(), enrichment::CARD_BATCH);
             c.submit_card_enrichment();
-            let (action, g) = c
-                .card_enrichment
-                .clone()
-                .unwrap_or_else(|| panic!("card request"));
+            let [(action, g)] = c.card_enrichment.clone().try_into().unwrap_or_else(|_| {
+                panic!("one card request");
+            });
             let mut stale = reply(action.clone(), g, 1, "x");
             if let Ok(MetadataSnapshot::Enrichment(s)) = &mut stale.result {
                 s.titles[0].title = title(1).with_display(kinema_core::catalog::CatalogDisplay {
@@ -3615,9 +3727,126 @@ mod enrichment_tests {
             c.apply_enrichment(stale);
             assert_eq!(c.titles.first().and_then(BrowseTitle::year), Some(2001));
             // Resubmitting a new batch supersedes the previous generation.
-            c.card_pending = vec![id(2)];
+            c.card_pending.imdb = vec![id(2)];
             c.submit_card_enrichment();
-            assert!(c.card_enrichment.as_ref().is_some_and(|(_, n)| *n > g));
+            assert!(c.card_enrichment.iter().all(|(_, n)| *n > g));
+            assert_eq!(c.card_enrichment.len(), 1);
+        });
+    }
+
+    fn tmdb_card(id: u64) -> BrowseTitle {
+        BrowseTitle::Tmdb(TmdbTitle {
+            id,
+            kind: MediaKind::Movie,
+            name: format!("TMDB {id}"),
+            overview: None,
+            release_info: None,
+            poster_url: None,
+            display: std::sync::Arc::new(kinema_core::catalog::CatalogDisplay {
+                tmdb_rating: kinema_core::catalog::ImdbRating::new(7.7),
+                ..Default::default()
+            }),
+            imdb: None,
+        })
+    }
+
+    #[test]
+    fn unmapped_tmdb_cards_are_mapped_once_and_then_imdb_enriched() {
+        use crate::catalog_worker::ImdbMapping;
+        use kinema_core::catalog::{CatalogDisplay, ImdbRating, ScoreSource};
+        let mut cx = TestAppContext::single();
+        let c = cx.new(|cx| AppCoordinator::fixture(vec![tmdb_card(42), tmdb_card(43)], None, cx));
+        c.update(&mut cx, |c, cx| {
+            c.tmdb_credential = Some(CredentialState::Present);
+            // TMDB cards: the chip shows the labelled TMDB score until IMDb is known.
+            assert_eq!(
+                c.titles[0].card_score().map(|s| s.source),
+                Some(ScoreSource::Tmdb)
+            );
+            c.card_pending = enrichment::VisibleCards::of(c.titles.iter());
+            assert_eq!(
+                c.card_pending.unmapped,
+                vec![(MediaKind::Movie, 42), (MediaKind::Movie, 43)]
+            );
+            c.submit_card_enrichment();
+            // Cinemeta enriches only IMDb-identified cards: just the mapping is asked.
+            let [(action, g)] = c.card_enrichment.clone().try_into().unwrap_or_else(|_| {
+                panic!("one mapping request");
+            });
+            assert_eq!(
+                action,
+                MetadataAction::MapImdb {
+                    kind: MediaKind::Movie,
+                    tmdb: vec![42, 43]
+                }
+            );
+            let result = vec![
+                ImdbMapping {
+                    tmdb: 42,
+                    imdb: Some(id(42)),
+                    display: CatalogDisplay {
+                        imdb_rating: ImdbRating::new(8.4),
+                        ..Default::default()
+                    },
+                },
+                ImdbMapping {
+                    tmdb: 43,
+                    imdb: None,
+                    display: CatalogDisplay::default(),
+                },
+            ];
+            let event = |generation| MetadataEvent {
+                generation,
+                action: action.clone(),
+                result: Ok(MetadataSnapshot::ImdbMappings(result.clone())),
+                saved: false,
+                refreshing: false,
+            };
+            // A stale generation never touches the cards.
+            c.apply_enrichment(event(g - 1));
+            assert_eq!(c.titles[0].imdb(), None);
+            c.apply_enrichment(event(g));
+            assert_eq!(c.titles[0].imdb(), Some(&id(42)));
+            assert_eq!(
+                c.titles[0].card_score().map(|s| (s.source, s.value)),
+                Some((ScoreSource::Imdb, 8.4))
+            );
+            assert_eq!(c.titles[1].imdb(), None);
+            assert!(c.card_enrichment.is_empty());
+            // The mapped card joins IMDb enrichment; the unmappable one is never re-asked.
+            c.note_visible_titles(enrichment::VisibleCards::of(c.titles.iter()), cx);
+            assert_eq!(c.card_pending.imdb, vec![id(42)]);
+            assert!(c.card_pending.unmapped.is_empty());
+        });
+    }
+
+    #[test]
+    fn opened_tmdb_details_give_the_grid_card_its_imdb_score() {
+        let mut cx = TestAppContext::single();
+        let c = cx.new(|cx| AppCoordinator::fixture(vec![tmdb_card(42)], None, cx));
+        c.update(&mut cx, |c, _| {
+            let BrowseTitle::Tmdb(title) = c.titles[0].clone() else {
+                panic!("tmdb card");
+            };
+            let generation = c.tmdb_details.begin(false);
+            c.tmdb_details.fetched(
+                generation,
+                TmdbDetails {
+                    facts: kinema_core::catalog::TitleFacts {
+                        imdb_rating: kinema_core::catalog::ImdbRating::new(8.4),
+                        ..Default::default()
+                    },
+                    backdrop_url: None,
+                    title,
+                    imdb: Some(id(42)),
+                    genres: vec![],
+                    seasons: vec![],
+                },
+                1,
+            );
+            c.sync_cards_from_tmdb_details();
+            assert_eq!(c.titles[0].imdb(), Some(&id(42)));
+            assert_eq!(c.titles[0].card_score().map(|s| s.value), Some(8.4));
         });
     }
 

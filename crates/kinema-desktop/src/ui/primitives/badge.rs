@@ -11,10 +11,15 @@
 //! foreground ink. Over artwork a badge keeps its tone's dark-palette ink on
 //! the dark `art_chip` backing. Absent ratings produce no element.
 //!
+//! Rating chip variants: both are a filled star; IMDb is gold (`rating`) and
+//! TMDB is blue (`rating_tmdb`). The score text is the same in both; the
+//! accessible label names the source.
+//!
 //! Accessibility: badges are static text, not focusable and not interactive.
 //! Their text is the accessible content; tone is never the only carrier of
 //! meaning, so pair status tones with a meaningful label (or an icon).
 use gpui::{prelude::*, *};
+use kinema_core::catalog::{CardScore, ScoreSource};
 
 use crate::{
     ui::primitives::Icon,
@@ -71,11 +76,22 @@ pub fn status_icon(tone: BadgeTone) -> Option<IconName> {
     }
 }
 
+/// The filled star per source: gold for IMDb, blue for TMDB.
+pub fn rating_star(source: ScoreSource, over_art: bool, p: &Palette) -> Icon {
+    let star = Icon::new(IconName::Star);
+    match (source, over_art) {
+        (ScoreSource::Imdb, false) => star.style(IconStyle::Fill).color(p.rating),
+        (ScoreSource::Imdb, true) => star.style(IconStyle::Fill).color(p.rating_on_art),
+        (ScoreSource::Tmdb, false) => star.style(IconStyle::Fill).color(p.rating_tmdb),
+        (ScoreSource::Tmdb, true) => star.style(IconStyle::Fill).color(p.rating_tmdb_on_art),
+    }
+}
+
 #[derive(Clone, Debug)]
 enum Content {
     Text,
     /// `None` renders nothing.
-    Rating(Option<String>),
+    Rating(Option<(String, ScoreSource)>),
 }
 
 #[derive(IntoElement)]
@@ -99,11 +115,19 @@ impl Badge {
             content: Content::Text,
         }
     }
-    /// Star and score; absent for an invalid or unknown score.
-    pub fn rating(score: Option<f32>) -> Self {
+    /// Star and score; absent for an invalid or unknown score. IMDb gets the
+    /// filled gold star, TMDB the filled blue star.
+    pub fn rating(score: Option<f32>, source: ScoreSource) -> Self {
         let mut badge = Self::new("");
-        badge.content = Content::Rating(format_rating(score));
+        badge.content = Content::Rating(format_rating(score).map(|s| (s, source)));
         badge
+    }
+    /// The rating chip for a card score; absent without one.
+    pub fn score(score: Option<CardScore>) -> Self {
+        match score {
+            Some(s) => Self::rating(Some(s.value), s.source),
+            None => Self::rating(None, ScoreSource::Imdb),
+        }
     }
     /// The "SERIES" marker.
     pub fn series() -> Self {
@@ -150,10 +174,12 @@ impl RenderOnce for Badge {
         } else {
             colors(self.tone, self.strong, &p)
         };
+        let mut source = ScoreSource::Imdb;
         let (label, rating): (SharedString, bool) = match self.content {
             Content::Text => (caps(&self.label), false),
             Content::Rating(None) => return Empty.into_any_element(),
-            Content::Rating(Some(score)) => {
+            Content::Rating(Some((score, src))) => {
+                source = src;
                 ink = if self.over_art { art.ink_1 } else { p.ink_1 };
                 (score.into(), true)
             }
@@ -176,16 +202,7 @@ impl RenderOnce for Badge {
                 }
             })
             .when(rating, |el| {
-                el.child(
-                    Icon::new(IconName::Star)
-                        .style(IconStyle::Fill)
-                        .size(BADGE_GLYPH)
-                        .color(if self.over_art {
-                            p.rating_on_art
-                        } else {
-                            p.rating
-                        }),
-                )
+                el.child(rating_star(source, self.over_art, &p).size(BADGE_GLYPH))
             })
             .when_some(self.icon, |el, icon| {
                 el.child(
@@ -255,6 +272,23 @@ mod tests {
                 assert!(contrast(canvas.blend(fill), ink) >= 4.5, "{tone:?}");
             }
         }
+    }
+
+    #[test]
+    fn tmdb_star_is_distinct_and_legible_in_both_themes() {
+        use super::{ScoreSource, rating_star};
+        for p in [Palette::dark(), Palette::light()] {
+            assert_ne!(p.rating_tmdb, p.rating);
+            for surface in [p.canvas, p.surface_1, p.surface_2] {
+                assert!(contrast(surface, p.rating_tmdb) >= 3.0, "{surface:?}");
+            }
+            assert!(contrast(Palette::dark().art_chip, p.rating_tmdb_on_art) >= 3.0);
+        }
+        let p = Palette::dark();
+        let _ = (
+            rating_star(ScoreSource::Imdb, false, &p),
+            rating_star(ScoreSource::Tmdb, true, &p),
+        );
     }
 
     #[test]

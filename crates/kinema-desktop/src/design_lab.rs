@@ -11,6 +11,7 @@ mod tokens_scene;
 use std::sync::Arc;
 
 use gpui::{prelude::*, *};
+use kinema_core::catalog::{CardScore, ScoreSource};
 
 use crate::{
     ui::blocks::MediaHero,
@@ -499,6 +500,12 @@ pub fn run_native() {
                                             } else {
                                                 ImdbRating::new(if i % 6 == 5 { 0. } else { 8.1 })
                                             },
+                                            // TMDB-only scored cards show the blue-star chip.
+                                            tmdb_rating: if i % 6 == 1 || i % 6 == 3 {
+                                                ImdbRating::new(7.4)
+                                            } else {
+                                                None
+                                            },
                                             runtime_minutes: Some(118),
                                             genres: vec!["Drama".into(), "Mystery".into()],
                                             ..Default::default()
@@ -842,10 +849,21 @@ impl Lab {
                 cx.new(|cx| {
                     let mut card = PosterCard::new(i, title, window, cx);
                     card.set_art((i != 8).then(|| art(i, 240, 360)));
-                    card.set_rating(match i {
-                        1 | 8 => None,
-                        5 => Some(0.),
-                        _ => Some(8.1 - (i % 4) as f32 * 0.3),
+                    let imdb = |value| {
+                        Some(CardScore {
+                            source: ScoreSource::Imdb,
+                            value,
+                        })
+                    };
+                    card.set_score(match i {
+                        8 => None,
+                        // TMDB-only: the blue star.
+                        1 | 4 => Some(CardScore {
+                            source: ScoreSource::Tmdb,
+                            value: 7.4,
+                        }),
+                        5 => imdb(0.),
+                        _ => imdb(8.1 - (i % 4) as f32 * 0.3),
                     });
                     card.year = "2024".into();
                     card.series = i.is_multiple_of(3);
@@ -1369,7 +1387,7 @@ impl Lab {
             )
             .child(
                 row()
-                    .child(Badge::rating(Some(8.1)))
+                    .child(Badge::rating(Some(8.1), ScoreSource::Imdb))
                     .child(Badge::series())
                     .child(Badge::new("Ready").tone(BadgeTone::Success)),
             )
@@ -1606,12 +1624,16 @@ impl Lab {
                                 },
                             ))
                             .child(
-                                row().child(Badge::rating(Some(8.1)).over_art(true)).child(
-                                    div()
-                                        .text(TextRole::BodySm)
-                                        .text_color(dark.ink_3)
-                                        .child("IMDb"),
-                                ),
+                                row()
+                                    .child(
+                                        Badge::rating(Some(8.1), ScoreSource::Imdb).over_art(true),
+                                    )
+                                    .child(
+                                        div()
+                                            .text(TextRole::BodySm)
+                                            .text_color(dark.ink_3)
+                                            .child("IMDb"),
+                                    ),
                             )
                             .child(
                                 div()
@@ -2201,7 +2223,9 @@ impl Lab {
                     .object_fit(ObjectFit::Cover),
             )
             .metas([
-                Badge::rating(Some(8.1)).over_art(true).into_any_element(),
+                Badge::rating(Some(8.1), ScoreSource::Imdb)
+                    .over_art(true)
+                    .into_any_element(),
                 div().child("2024").into_any_element(),
                 div().child("118 min").into_any_element(),
             ])

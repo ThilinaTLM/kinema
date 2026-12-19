@@ -15,6 +15,7 @@ use crate::{
     ui::theme::{self, Palette, lighting, radius, space as s},
 };
 use gpui::{prelude::*, *};
+use kinema_core::catalog::CardScore;
 use std::{sync::Arc, time::Instant};
 fn col() -> Div {
     div().flex().flex_col().gap(s::S8)
@@ -25,7 +26,7 @@ pub struct PosterCard {
     image: Option<Arc<RenderImage>>,
     art_generation: usize,
     art_from: f32,
-    rating: Option<f32>,
+    score: Option<CardScore>,
     focus: FocusHandle,
     hovered: bool,
     hover: CardHover,
@@ -70,7 +71,7 @@ impl PosterCard {
             image: None,
             art_generation: 0,
             art_from: 0.,
-            rating: None,
+            score: None,
             focus,
             hovered: false,
             hover: CardHover::default(),
@@ -121,9 +122,9 @@ impl PosterCard {
             )
             .into_any_element()
     }
-    pub fn set_rating(&mut self, rating: Option<f32>) {
-        // IMDb scores start at 1.0; a zero is an unrated placeholder, not a score.
-        self.rating = rating.filter(|score| *score > 0.0);
+    pub fn set_score(&mut self, score: Option<CardScore>) {
+        // Scores start at 1.0; a zero is an unrated placeholder, not a score.
+        self.score = score.filter(|s| s.value > 0.0);
     }
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         self.focus.focus(window, cx);
@@ -327,7 +328,7 @@ impl Render for PosterCard {
                             .left(POSTER_CHIP_INSET)
                             .flex()
                             .gap(s::S4)
-                            .child(Badge::rating(self.rating).over_art(true))
+                            .child(Badge::score(self.score).over_art(true))
                             .when(self.series, |el| el.child(Badge::series().over_art(true))),
                     )
                     .child(
@@ -373,13 +374,13 @@ impl Render for PosterCard {
             .tab_stop(true)
             .role(Role::Button)
             .aria_label(format!(
-                "{}, {}, {}, IMDb {}",
+                "{}, {}, {}, {}",
                 self.title,
                 self.year,
                 if self.series { "Series" } else { "Movie" },
-                self.rating
-                    .map(|score| format!("{score:.1}"))
-                    .unwrap_or_else(|| "unknown".into())
+                self.score
+                    .map(|s| format!("{} {:.1}", s.source.label(), s.value))
+                    .unwrap_or_else(|| "rating unknown".into())
             ))
             .w(px(w))
             .h(px(h))
@@ -428,6 +429,7 @@ mod interaction_tests {
         AppContext, InputEvent, KeyDownEvent, KeyUpEvent, Keystroke, MouseButton, MouseDownEvent,
         MouseUpEvent, TestAppContext, WindowHandle, px,
     };
+    use kinema_core::catalog::{CardScore, ScoreSource};
     use std::{cell::Cell, rc::Rc};
 
     type Fixture = (
@@ -439,13 +441,13 @@ mod interaction_tests {
     fn setup(status: ToggleStatus) -> Fixture {
         setup_with(status, None, false)
     }
-    fn setup_with(status: ToggleStatus, rating: Option<f32>, series: bool) -> Fixture {
+    fn setup_with(status: ToggleStatus, rating: Option<CardScore>, series: bool) -> Fixture {
         let mut cx = TestAppContext::single();
         cx.update(theme::init);
         let window = cx.add_window(|window, cx| {
             let mut card = PosterCard::new(0, "Fixture", window, cx);
             card.membership = status;
-            card.set_rating(rating);
+            card.set_score(rating);
             card.series = series;
             card
         });
@@ -516,7 +518,10 @@ mod interaction_tests {
                 on: false,
                 pending: false,
             },
-            Some(8.1),
+            Some(CardScore {
+                source: ScoreSource::Imdb,
+                value: 8.1,
+            }),
             true,
         );
         click(&mut cx, window, 190. - 8. - 14., 8. + 14.);

@@ -177,21 +177,31 @@ impl CatalogService {
         Ok(title.with_display(Self::display_facts(record)))
     }
 
-    /// Also usable for TMDB titles without an IMDb identifier. Unknown IMDb ID
-    /// and unknown IMDb rating are independent; only explicit IMDb scores project.
-    pub(crate) fn display_facts(record: &CanonicalTitle) -> kinema_core::catalog::CatalogDisplay {
-        use kinema_core::catalog::{CatalogDisplay, ImdbRating};
-        let rating = record
-            .ratings
+    /// The newest retained `score` of one rating source (`imdb`, `tmdb`). A score
+    /// with zero known votes is an "unrated" placeholder, not a score.
+    pub(crate) fn retained_score(
+        ratings: &[RetainedRating],
+        source: &str,
+    ) -> Option<kinema_core::catalog::ImdbRating> {
+        ratings
             .iter()
             .filter(|r| {
-                r.observation.source == "imdb"
+                r.observation.source == source
                     && r.observation.metric == "score"
                     && r.observation.value.is_some()
+                    && r.observation.vote_count != Some(0)
             })
             .max_by_key(|r| (r.observed_at, r.updated_at, &r.observation.supplied_by))
             .and_then(|r| r.observation.value)
-            .and_then(ImdbRating::new);
+            .and_then(kinema_core::catalog::ImdbRating::new)
+    }
+
+    /// Also usable for TMDB titles without an IMDb identifier. Unknown IMDb ID
+    /// and unknown IMDb rating are independent; only explicit IMDb scores project.
+    pub(crate) fn display_facts(record: &CanonicalTitle) -> kinema_core::catalog::CatalogDisplay {
+        use kinema_core::catalog::CatalogDisplay;
+        let rating = Self::retained_score(&record.ratings, "imdb");
+        let tmdb_rating = Self::retained_score(&record.ratings, "tmdb");
         let genres = match record.fields.get("genres_json") {
             Some(FieldValue::Labels(labels)) => labels.clone(),
             _ => Vec::new(),
@@ -206,6 +216,7 @@ impl CatalogService {
                 .and_then(|v| u16::try_from(v).ok()),
             poster_url: record.text("poster_url").map(str::to_owned),
             imdb_rating: rating,
+            tmdb_rating,
             runtime_minutes: record
                 .integer("runtime_minutes")
                 .and_then(|v| u16::try_from(v).ok()),

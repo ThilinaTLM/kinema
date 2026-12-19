@@ -112,7 +112,9 @@ The `ui::blocks::window_frame` block owns all of it; views only place
 
 ### Browse grid
 
-- **Cards are poster-only.** At rest a card shows a rating chip (top-left), a
+- **Cards are poster-only.** At rest a card shows a rating chip (top-left: the IMDb score with a filled gold star, or the TMDB
+  score with a blue star when IMDb is unknown; the card's
+  accessible name says which source, and the Rating sort uses the shown score), a
   Library membership toggle (top-right) and `SERIES` below it on shows. Hover
   or focus lifts the card and reveals the title, facts, genres and two lines of
   synopsis over a scrim. The artwork never zooms.

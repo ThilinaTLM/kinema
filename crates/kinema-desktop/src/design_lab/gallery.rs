@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use gpui::{prelude::*, *};
+use kinema_core::catalog::ScoreSource;
 
 use crate::ui::{
     primitives::alert::AlertTone,
@@ -324,7 +325,8 @@ impl Controls {
             .child(
                 row()
                     .gap(s::S8)
-                    .child(Badge::rating(Some(8.1)))
+                    .child(Badge::rating(Some(8.1), ScoreSource::Imdb))
+                    .child(Badge::rating(Some(7.4), ScoreSource::Tmdb))
                     .children(
                         ["4K", "HDR10", "Dolby Vision", "HEVC"]
                             .into_iter()

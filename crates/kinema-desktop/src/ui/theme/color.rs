@@ -99,6 +99,10 @@ pub struct Palette {
     pub rating: Hsla,
     /// Rating over artwork (always on `art_chip`).
     pub rating_on_art: Hsla,
+    /// TMDB score star on surfaces (outline glyph; never the IMDb gold).
+    pub rating_tmdb: Hsla,
+    /// TMDB score star over artwork (always on `art_chip`).
+    pub rating_tmdb_on_art: Hsla,
     /// Violet hue of the Browse ambient light (amber is `accent`).
     pub brand_wash: Hsla,
     /// The bright head of a lamp bar (progress bead, comet tip).
@@ -242,6 +246,8 @@ impl Palette {
             poster_edge_hover: ca(0xFFFFFF38),
             rating: c(0xF5C451),
             rating_on_art: c(0xF5C451),
+            rating_tmdb: c(0x01B4E4),
+            rating_tmdb_on_art: c(0x3CC8E6),
             brand_wash: Self::violet(),
             lamp_head: c(0xFFB08F),
             knob: c(0xFFFFFF),
@@ -289,6 +295,8 @@ impl Palette {
             poster_edge_hover: ca(0x00000038),
             rating: c(0x8A5D00),
             rating_on_art: c(0xF5C451),
+            rating_tmdb: c(0x00708F),
+            rating_tmdb_on_art: c(0x3CC8E6),
             brand_wash: Self::violet(),
             lamp_head: c(0xFFB08F),
             knob: c(0xFFFFFF),
@@ -463,6 +471,8 @@ mod tests {
             ("err", p.err, 0xFF5F5F),
             ("info", p.info, 0x8EA6FF),
             ("rating", p.rating, 0xF5C451),
+            ("rating_tmdb", p.rating_tmdb, 0x01B4E4),
+            ("rating_tmdb_on_art", p.rating_tmdb_on_art, 0x3CC8E6),
             ("lamp_head", p.lamp_head, 0xFFB08F),
             ("knob", p.knob, 0xFFFFFF),
         ] {
@@ -508,6 +518,7 @@ mod tests {
             ("err", p.err, 0xAE2626),
             ("info", p.info, 0x3651C4),
             ("rating", p.rating, 0x8A5D00),
+            ("rating_tmdb", p.rating_tmdb, 0x00708F),
             ("lamp_head", p.lamp_head, 0xFFB08F),
             ("knob", p.knob, 0xFFFFFF),
         ] {
@@ -617,6 +628,7 @@ mod tests {
         assert_eq!(d.scrim, l.scrim);
         assert_eq!(d.art_chip, l.art_chip);
         assert_eq!(d.rating_on_art, l.rating_on_art);
+        assert_eq!(d.rating_tmdb_on_art, l.rating_tmdb_on_art);
         assert_eq!(d.brand_wash, l.brand_wash);
     }
 }
