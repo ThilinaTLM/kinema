@@ -8,17 +8,30 @@ caches.
 ## Locations
 
 `AppPaths::resolve` (`paths.rs`) is the only place that chooses directories.
+Debug builds (`debug_assertions`) put `data`, `config` and `cache` in `./data/`
+relative to the working directory (gitignored; run from the repo root) and logs
+in `./data/logs`. Release builds follow each OS's convention, keyed to the app
+ID `dev.tlmtech.kinema`:
 
-| Build | `data`, `config`, `cache` |
-| --- | --- |
-| Debug (`debug_assertions`) | All of them are `./data/` relative to the working directory, which is gitignored. Run from the repo root |
-| Release | `directories::ProjectDirs::from("", "", "kinema")`: `data_local_dir`, `config_dir`, `cache_dir` |
+| | Linux (XDG) | Windows | macOS |
+| --- | --- | --- | --- |
+| `config` (`settings.toml`) | `$XDG_CONFIG_HOME/kinema` | `%LOCALAPPDATA%\TLMTech\Kinema\config` | `~/Library/Application Support/dev.tlmtech.kinema` |
+| `data` (`catalog.sqlite3`) | `$XDG_DATA_HOME/kinema` | `%LOCALAPPDATA%\TLMTech\Kinema\data` | `~/Library/Application Support/dev.tlmtech.kinema` |
+| `cache` | `$XDG_CACHE_HOME/kinema` | `%LOCALAPPDATA%\TLMTech\Kinema\cache` | `~/Library/Caches/dev.tlmtech.kinema` |
+| `logs` | `$XDG_STATE_HOME/kinema/logs` | `%LOCALAPPDATA%\TLMTech\Kinema\logs` | `~/Library/Logs/Kinema` |
+
+- Linux keeps the short folder name, as native Linux apps do (Flatpak remaps
+  the XDG folders into its sandbox). Windows uses Local only, because the
+  settings hold machine-specific player paths and limits. macOS uses bundle-ID
+  folders and `~/Library/Logs`, where Console.app finds them.
+- **No location may contain another**, so cleaning one never reaches the
+  others (`paths.rs` tests it).
 
 Debug and release use **separate databases**, and nothing is copied between
-them. Settings live in `config/settings.toml`. Logs go to `cache/logs`, artwork to
-`cache/artwork`, downloaded subtitles to `cache/subtitles` and media to `cache/media`. Credentials are not stored in any of
-these places. **Deleting the database deletes the Library, watched state and
-resume progress.**
+them. Settings live in `config/settings.toml`. Artwork goes to
+`cache/artwork`, downloaded subtitles to `cache/subtitles` and media to
+`cache/media`. Credentials are not stored in any of these places. **Deleting
+the database deletes the Library, watched state and resume progress.**
 
 > **Known debt:** personal records exist only in `catalog.sqlite3`. A manual
 > [export](#portability-export) is the only copy outside it; there is no
@@ -45,7 +58,8 @@ govern changes to it:
   reported zero is a known value.
 - **MUST: migrations are transactional, forward-only and in place.** The database is
   upgraded when the new build opens it. A newer-than-supported version is
-  refused, not downgraded. Every migration is tested on synthetic databases built
+  never opened or downgraded; the [startup check](#incompatible-data) offers to
+  delete it. Every migration is tested on synthetic databases built
   at each older version. When a migration cannot keep data faithfully, the user
   must agree explicitly. For example, retiring the legacy provider-cache tables
   discarded some old cached results.
@@ -292,12 +306,51 @@ into cache keys or rows. Proposals cover cache lifetimes, retention and caching
 of debrid validity ([refresh and retention](../proposals/refresh-and-retention.md),
 [debrid availability](../proposals/debrid-availability.md)).
 
+## Incompatible data
+
+Kinema never migrates data it cannot use: not the legacy C++ app's, not an
+earlier release's at a location it no longer uses, and not a catalog from a
+newer version. At startup, before any store opens, `data_cleanup.rs` looks for
+it on a background executor; the decisions are pure (`kinema_core::data_cleanup`).
+
+| Finding | Evidence | Where |
+| --- | --- | --- |
+| Legacy C++ app | `kinema.db` (and sidecars), `logs/kinema.log*` in `data`; `posters`, `app-icons`, `torrents`, `qmlcache` in `cache`; `cache/subtitles` entries the subtitle cache did not write; `cache/media` folders with `payload.bin`/`chunks.map` but no `manifest.json`; `$XDG_CONFIG_HOME/kinemarc`, `$XDG_STATE_HOME/kinemastaterc` | Linux release builds |
+| Earlier location | At each root of `ProjectDirs::from("", "", "kinema")` that differs from today's: `catalog.sqlite3`, `settings.toml`, `artwork`/`subtitles`/`media`, daily logs; then the emptied folders | Release builds |
+| Unusable catalog | SQLite says it is not a database, a foreign `application_id`, `user_version` above `SCHEMA_VERSION`, or version 0 with tables | All builds |
+| Unusable settings | Any `settings.toml` content error (not I/O) | All builds |
+| Old keyring entries | Accounts under the earlier service `kinema`; the C++ app's KWallet folder and libsecret items (Linux, only when those services already run) | All builds |
+
+- **MUST: positive evidence only.** A busy or locked catalog, a refused
+  permission, an I/O error or a keyring that does not answer within 5 s finds
+  nothing; the normal failure shows later. Unknown files are never listed.
+- **MUST: delete only with consent.** The dialog lists every item (paths, or
+  what a keyring entry is) and offers only **Delete and continue** or **Exit**.
+  Exit changes nothing, and the next start asks again. A catalog on the list
+  gets an explicit warning that the Library, watch history and resume progress
+  will be lost.
+- **Each finding lists only its own items.** Unreadable settings alone are
+  deleted alone; the catalog stays.
+- Deletion runs on a background executor, removes only the listed items (a
+  listed folder with its contents, never following a link; parent folders
+  only when empty) and continues past failures. Anything left keeps the dialog
+  open with **Try again** and **Exit**; the app never starts half-cleaned.
+- Every catalog carries `PRAGMA application_id` `0x4B4E4D41` ("KNMA"). A catalog
+  from before the marker gets it on its next open; `CatalogService` refuses
+  any other non-zero ID.
+- Debug builds run the same check on `./data/` and the keyring, so it can be
+  tested in development. The legacy and earlier-location checks are release
+  only.
+
 ## Change risk
 
 - **High: schema and migrations.** Every user's database upgrades in place on
   next launch, and a bad migration can't be rolled back. Write migrations as one
   transaction, test them from every older version on synthetic databases, and get
   user sign-off for anything that discards data.
+- **High: the startup data check.** A wrong rule deletes personal records or
+  other programs' files. Keep every rule positive and path-exact, and test it
+  on synthetic folders.
 - **High: personal tables and merge rules.** Bugs silently lose or corrupt data
   users can't recreate. Add failure-path tests for every new write.
 - **Medium: merge priority and identity rules.** Changes alter what every user

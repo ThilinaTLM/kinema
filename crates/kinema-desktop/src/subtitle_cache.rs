@@ -215,6 +215,11 @@ pub fn file_name(file_id: u64, format: SubtitleFormat) -> String {
     name
 }
 
+/// A file this cache writes: an entry or an unfinished store.
+pub(crate) fn is_cache_entry(name: &str) -> bool {
+    name.starts_with(PARTIAL_PREFIX) || owned_name(name)
+}
+
 /// A name this cache could have written: 64 lowercase hex digits and a known
 /// subtitle extension.
 fn owned_name(name: &str) -> bool {

@@ -418,6 +418,27 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   resolved on the background executor when the view opens, and again from the
   Playback refresh button.
 
+### Incompatible data at startup
+
+- When the [startup check](data.md#incompatible-data) finds data this build
+  cannot use, a window of its own (`views/data_cleanup.rs`, 640×600, the app's
+  frame) opens **instead of** the main window; `controllers::startup` runs the
+  check and the deletion. With nothing found the main window opens directly.
+- It names the problem ("Kinema can't use some existing data"), then one group
+  per reason with a heading, one plain sentence and every item (a path, or
+  what a keyring entry is) in mono. A catalog on the list adds a warning alert
+  that the Library, watch history and resume progress will be deleted; an old
+  KWallet folder adds that KWallet may ask for the wallet password.
+- Only two actions: **Exit** (first focus; also Esc and the window's close
+  button; changes nothing) and **Delete and continue** (destructive). While it
+  deletes, both are blocked and Delete shows its spinner. Items left behind are
+  marked **Not deleted**, an error alert explains, and the action becomes
+  **Try again**. On success the main window opens and the dialog closes.
+- Accessibility: a `Dialog` named by the headline; each group is a named
+  `Group` and each item a `Label` whose value is its text.
+- Lab scenes: `data-cleanup` (C++ app files and sign-ins), `-newer` (a newer
+  catalog and unreadable settings, with the warning), `-failed`.
+
 ### First run
 
 - A skippable **welcome sheet** (`Sheet` over the main window) walks through

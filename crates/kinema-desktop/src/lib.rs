@@ -25,6 +25,8 @@ pub mod controllers;
 #[cfg(not(target_family = "wasm"))]
 pub mod credentials;
 #[cfg(not(target_family = "wasm"))]
+pub mod data_cleanup;
+#[cfg(not(target_family = "wasm"))]
 pub mod desktop_integration;
 #[cfg(not(target_family = "wasm"))]
 mod library_export;

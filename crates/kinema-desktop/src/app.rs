@@ -2414,6 +2414,7 @@ mod tests {
             config: root.path().into(),
             data: root.path().into(),
             cache: root.path().into(),
+            logs: root.path().join("logs"),
         };
         let store = SettingsStore::open(&paths)?;
         store.save(&Settings::default())?;
@@ -2749,6 +2750,7 @@ mod tests {
                 config: root.into(),
                 data: root.into(),
                 cache: root.into(),
+                logs: root.join("logs"),
             }),
             settings: Some(Settings {
                 media_limit_bytes: 1024,

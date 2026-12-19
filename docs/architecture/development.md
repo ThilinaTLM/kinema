@@ -99,8 +99,8 @@ cargo test -p kinema-core --locked
 | `WGPU_VALIDATION=1` | Turns on WGPU/Vulkan API validation and debug labels (wgpu's `InstanceFlags::debugging()`). Off by default in every build profile, debug included, because it costs every frame (vendored patch 0014). Use it when you touch GPU code, and for native player probes, whose GPU-error guard only sees validation errors when it is on. The other `WGPU_*` flag variables (`WGPU_GPU_BASED_VALIDATION`, …) still apply |
 | `KINEMA_PLAYER_DIAGNOSTICS=1` | Opt-in acquisition and render cadence summaries (target `kinema_desktop::media_performance`). Off by default because it costs extra timers and log volume. Diagnostic counters for "accepted image" FPS count UI-accepted frames, not displayed frames |
 
-Logs go to stderr and to `cache/logs/kinema.YYYY-MM-DD`, keeping 7 files
-(`./data/logs/` in development). The privacy rules are in
+Logs go to stderr and to `kinema.YYYY-MM-DD` in the [logs
+location](data.md#locations), keeping 7 files (`./data/logs/` in development). The privacy rules are in
 [providers](providers.md#logging-and-privacy).
 
 ## UI probe and design lab

@@ -231,6 +231,7 @@ impl std::error::Error for SettingsError {}
 pub struct SettingsStore {
     path: PathBuf,
 }
+const SETTINGS_FILE: &str = "settings.toml";
 impl SettingsStore {
     /// Creates the config directory, but never replaces an existing settings file.
     pub fn open(paths: &AppPaths) -> Result<Self, SettingsError> {
@@ -241,9 +242,7 @@ impl SettingsStore {
                 tracing::warn!(io_kind = ?error.kind(), "Settings I/O failed");
                 SettingsError::Io
             })?;
-            Ok(Self {
-                path: paths.config.join("settings.toml"),
-            })
+            Ok(Self::existing(paths))
         })();
         match &result {
             Ok(_) => tracing::debug!(
@@ -259,6 +258,16 @@ impl SettingsStore {
             }
         }
         result
+    }
+    /// The settings file in `config`, without creating anything: the startup
+    /// cleanup only reads it.
+    pub(crate) fn existing(paths: &AppPaths) -> Self {
+        Self {
+            path: paths.config.join(SETTINGS_FILE),
+        }
+    }
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.path
     }
     pub fn load(&self) -> Result<Settings, SettingsError> {
         let _span = tracing::info_span!("settings", operation = "load").entered();
@@ -506,6 +515,7 @@ mod tests {
             data: root.into(),
             config: root.into(),
             cache: root.into(),
+            logs: root.join("logs"),
         }
     }
     #[test]
@@ -1010,6 +1020,7 @@ mod logging_tests {
             data: root.path().into(),
             config: root.path().into(),
             cache: root.path().into(),
+            logs: root.path().join("logs"),
         };
         let store = SettingsStore::open(&paths)?;
         let settings = Settings {
@@ -1067,6 +1078,7 @@ mod stream_preference_tests {
             data: dir.path().into(),
             config: dir.path().into(),
             cache: dir.path().into(),
+            logs: dir.path().join("logs"),
         })?;
         store.save(&settings)?;
         assert_eq!(store.load()?.streams, settings.streams);
@@ -1146,6 +1158,7 @@ mod stream_preference_tests {
             data: dir.path().into(),
             config: dir.path().into(),
             cache: dir.path().into(),
+            logs: dir.path().join("logs"),
         })?;
         store.save(&Settings::default())?;
         let text = std::fs::read_to_string(&store.path)?;

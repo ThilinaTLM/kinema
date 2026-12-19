@@ -325,6 +325,18 @@ pub mod settings {
     pub const LIST_WIDTH: Pixels = px(392.);
 }
 
+/// The startup dialog for data this build cannot use.
+pub mod data_cleanup {
+    use gpui::{Pixels, px};
+    pub const WINDOW_WIDTH: Pixels = px(640.);
+    pub const WINDOW_HEIGHT: Pixels = px(600.);
+    /// Narrow enough for the phone layout.
+    pub const MIN_WIDTH: Pixels = px(360.);
+    pub const MIN_HEIGHT: Pixels = px(420.);
+    /// The text column, like a sheet.
+    pub const CONTENT_MAX_WIDTH: Pixels = super::super::size::SHEET_WIDTH;
+}
+
 pub mod transfers {
     use gpui::{Pixels, px};
     pub const PANEL_WIDTH: Pixels = px(352.);

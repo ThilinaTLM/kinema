@@ -41,6 +41,7 @@ log = { workspace = true, optional = true }
 gpui_platform = { workspace = true, features = ["x11", "wayland"] }
 tray-icon = { workspace = true, features = ["ksni"] }
 zbus.workspace = true
+keyring-core.workspace = true
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 gpui_platform.workspace = true

@@ -134,6 +134,7 @@ fn replay_launch_failure_does_not_release_or_duplicate_existing_session()
             config: root.path().into(),
             data: root.path().into(),
             cache: root.path().into(),
+            logs: root.path().join("logs"),
         }),
         settings: Some(Settings {
             player: player::PlayerChoice::Mpv,
@@ -260,6 +261,7 @@ fn replay_preserves_original_player_across_preference_changes()
                 config: root.path().into(),
                 data: root.path().into(),
                 cache: root.path().into(),
+                logs: root.path().join("logs"),
             }),
             settings: Some(Settings {
                 player: original.clone(),
@@ -371,6 +373,7 @@ fn handoff_app(
             config: root.into(),
             data: root.into(),
             cache: root.into(),
+            logs: root.join("logs"),
         }),
         settings: Some(Settings {
             player: configured,

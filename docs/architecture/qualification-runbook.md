@@ -35,15 +35,18 @@ build with `cargo run -p kinema-desktop --release --locked` on the commit under
 test, with the [prerequisites](development.md#prerequisites) (Windows needs the
 ANGLE DLLs next to the executable and libmpv reachable).
 
-**Data locations** (release builds, `ProjectDirs::from("", "", "kinema")`):
+**Data locations** (release builds; rules in [data](data.md#locations)):
 
 | | Linux | Windows | macOS |
 | --- | --- | --- | --- |
-| Data (`catalog.sqlite3`) | `~/.local/share/kinema` | `%LOCALAPPDATA%\kinema\data` | `~/Library/Application Support/kinema` |
-| Config (`settings.toml`) | `~/.config/kinema` | `%APPDATA%\kinema\config` | `~/Library/Application Support/kinema` |
-| Cache (media, artwork, logs) | `~/.cache/kinema` | `%LOCALAPPDATA%\kinema\cache` | `~/Library/Caches/kinema` |
+| Data (`catalog.sqlite3`) | `~/.local/share/kinema` | `%LOCALAPPDATA%\TLMTech\Kinema\data` | `~/Library/Application Support/dev.tlmtech.kinema` |
+| Config (`settings.toml`) | `~/.config/kinema` | `%LOCALAPPDATA%\TLMTech\Kinema\config` | `~/Library/Application Support/dev.tlmtech.kinema` |
+| Cache (media, artwork) | `~/.cache/kinema` | `%LOCALAPPDATA%\TLMTech\Kinema\cache` | `~/Library/Caches/dev.tlmtech.kinema` |
+| Logs | `~/.local/state/kinema/logs` | `%LOCALAPPDATA%\TLMTech\Kinema\logs` | `~/Library/Logs/Kinema` |
 
-Linux honors the `XDG_*_HOME` overrides. Start each run with all three removed.
+Linux honors the `XDG_*_HOME` overrides. Start each run with all four removed,
+and with no keyring entries under `kinema` or `dev.tlmtech.kinema`; otherwise
+the [startup check](data.md#incompatible-data) asks first.
 
 **Test media.** Generate synthetic 1080p clips, so no third-party content is
 needed (any FFmpeg with these encoders works; `libaom-av1` replaces `libsvtav1`

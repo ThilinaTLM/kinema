@@ -6,6 +6,7 @@ pub(super) fn paths(root: &Path) -> AppPaths {
         data: root.into(),
         config: root.into(),
         cache: root.into(),
+        logs: root.join("logs"),
     }
 }
 pub(super) fn budget(bytes: u64) -> CacheBudget {

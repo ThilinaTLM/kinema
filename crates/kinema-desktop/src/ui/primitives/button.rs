@@ -7,6 +7,7 @@
 //! highlight) and glows on hover. Ghost buttons are ink only until hovered.
 //! Disabled buttons drop to `surface_2` with `ink_4` (a dimmed lamp for the
 //! primary); busy ones keep their width and swap the label for a spinner.
+//! A labelled button is at least as wide as it is tall.
 //!
 //! Built on [`Pressable`]: `Role::Button`; the accessible name is `name(..)`,
 //! else the tooltip, else the label (icon-only buttons therefore need a
@@ -481,6 +482,8 @@ impl RenderOnce for Button {
             })
             .text(role)
             .weight(Weight::Semibold)
+            // A short label never makes a target narrower than it is tall.
+            .when(!square, |el| el.min_w(height))
             .when(square && self.badge.is_none(), |el| {
                 el.w(height).px(Pixels::ZERO)
             })

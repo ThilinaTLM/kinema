@@ -213,14 +213,18 @@ movie hash and `PlaybackTarget` conversion live in `kinema_core::subtitle_search
 ## Credentials
 
 - Credentials are stored **only in the OS keyring** through the `keyring` crate,
-  under service name `kinema`, one entry per account (`credentials.rs`).
+  under service name `dev.tlmtech.kinema` (the app ID), one entry per account
+  (`credentials.rs`).
   Linux needs a session D-Bus and an unlocked Secret Service. KDE is not
   required.
 - **MUST: the service name and account names are a persisted contract.**
-  Renaming either orphans every stored credential. The service was renamed
-  from `kinema-next` once, before 1.0, with no copy step: users re-enter their
-  tokens, and old `kinema-next` entries are left untouched. Legacy C++ app
-  entries (KWallet folders) are never read or migrated.
+  Renaming either orphans every stored credential. Before 1.0 the service
+  was renamed twice with no copy step, so users re-enter their tokens: from
+  `kinema-next` (entries left untouched) and from `kinema` to the app ID. The
+  [startup check](data.md#incompatible-data) lists the `kinema` entries and the
+  legacy C++ app's (its KWallet folder and libsecret items, both under the app
+  ID but invisible to keyring-rs) and deletes them only after the user
+  confirms. They are never read or migrated.
 - Credential states are distinct: present, **missing** (normal for optional
   lookups and not logged as a warning), **access denied** and **store
   unavailable**. None of these is ever treated as a cached success.
