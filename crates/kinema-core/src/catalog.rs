@@ -222,14 +222,57 @@ impl TitleFacts {
 }
 
 /// Optional provider-supplied display facts; no inferred ratings or enrichment.
+/// `tmdb_rating` is TMDB's own score and never stands in for `imdb_rating`.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct CatalogDisplay {
     pub year: Option<u16>,
     pub poster_url: Option<String>,
     pub imdb_rating: Option<ImdbRating>,
+    pub tmdb_rating: Option<ImdbRating>,
     pub runtime_minutes: Option<u16>,
     pub genres: Vec<String>,
     pub season_count: Option<u32>,
+}
+impl CatalogDisplay {
+    /// The one score a card shows, with its source: IMDb when known, else TMDB.
+    /// The source always travels with the value so the UI can label it.
+    pub fn card_score(&self) -> Option<CardScore> {
+        card_score(self.imdb_rating, self.tmdb_rating)
+    }
+}
+
+/// Where a displayed score comes from. Each source is labelled, never blended.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ScoreSource {
+    Imdb,
+    Tmdb,
+}
+impl ScoreSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Imdb => "IMDb",
+            Self::Tmdb => "TMDB",
+        }
+    }
+}
+
+/// A score chosen for a compact surface such as a poster card.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CardScore {
+    pub source: ScoreSource,
+    pub value: f32,
+}
+
+/// IMDb wins when present; TMDB fills in only when IMDb is unknown. A zero is
+/// an unrated placeholder on both services, so it is never shown on a card.
+pub fn card_score(imdb: Option<ImdbRating>, tmdb: Option<ImdbRating>) -> Option<CardScore> {
+    let pick = |source, rating: Option<ImdbRating>| {
+        rating
+            .map(ImdbRating::value)
+            .filter(|v| *v > 0.0)
+            .map(|value| CardScore { source, value })
+    };
+    pick(ScoreSource::Imdb, imdb).or_else(|| pick(ScoreSource::Tmdb, tmdb))
 }
 
 /// A catalog title with a nonempty, trimmed name.
@@ -276,6 +319,9 @@ impl CatalogTitle {
     }
     pub fn imdb_rating(&self) -> Option<f32> {
         self.display.imdb_rating.map(ImdbRating::value)
+    }
+    pub fn display(&self) -> &CatalogDisplay {
+        &self.display
     }
     pub fn runtime_minutes(&self) -> Option<u16> {
         self.display.runtime_minutes
@@ -403,6 +449,32 @@ mod tests {
         facts.cast = vec![member(Some("javascript:alert(1)"))];
         assert!(!facts.is_valid());
     }
+    #[test]
+    fn card_score_prefers_imdb_and_labels_tmdb_fallback() {
+        let r = ImdbRating::new;
+        assert_eq!(
+            card_score(r(8.4), r(8.0)),
+            Some(CardScore {
+                source: ScoreSource::Imdb,
+                value: 8.4
+            })
+        );
+        assert_eq!(
+            card_score(None, r(7.7)),
+            Some(CardScore {
+                source: ScoreSource::Tmdb,
+                value: 7.7
+            })
+        );
+        // A zero IMDb placeholder does not hide a real TMDB score.
+        assert_eq!(
+            card_score(r(0.0), r(6.1)).map(|s| s.source),
+            Some(ScoreSource::Tmdb)
+        );
+        assert_eq!(card_score(r(0.0), r(0.0)), None);
+        assert_eq!(card_score(None, None), None);
+    }
+
     #[test]
     fn imdb_rating_preserves_zero_and_rejects_non_scores() {
         assert_eq!(ImdbRating::new(0.0).map(ImdbRating::value), Some(0.0));

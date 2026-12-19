@@ -1059,6 +1059,7 @@ enum RemoteData {
     Details(TitleDetails, Vec<normalized_rich::RichRecord>),
     Sources(crate::sources::SourceResults),
     Tmdb(crate::tmdb::TmdbData, Vec<normalized_rich::RichRecord>),
+    ImdbMappings(Vec<(u64, Option<ImdbId>)>),
 }
 
 impl CatalogService {
@@ -1118,7 +1119,7 @@ impl CatalogService {
                             continue;
                         }
                         if *mode == crate::catalog_worker::EnrichMode::CardFields
-                            && self.card_fields_complete(*kind, id)?
+                            && self.card_fields_complete(*kind, id, providers)?
                         {
                             continue;
                         }
@@ -1199,6 +1200,43 @@ impl CatalogService {
                             failed,
                             inactive,
                         }))
+                    })
+                }
+                A::MapImdb { kind, tmdb } => {
+                    let pending = self.unmapped_tmdb(*kind, tmdb)?;
+                    // Settled titles need neither a credential nor the network.
+                    let client = if pending.is_empty() {
+                        None
+                    } else {
+                        Some(self.tmdb_client(|| {
+                            crate::credentials::MetadataCredentialStore::new().get()
+                        })?)
+                    };
+                    let kind = *kind;
+                    Box::new(move || {
+                        let mut answers = Vec::new();
+                        for id in pending {
+                            check_cancellation(Some(&cancel))?;
+                            let Some(client) = &client else { break };
+                            match client.imdb_for(kind, id) {
+                                Ok(imdb) => answers.push((id, imdb)),
+                                // The client must be rebuilt; report it like any TMDB request.
+                                Err(
+                                    error @ (crate::tmdb::TmdbError::RejectedCredential
+                                    | crate::tmdb::TmdbError::InvalidCredential),
+                                ) => return Err(CatalogError::Tmdb(error)),
+                                // Keep what was answered; the rest stays unknown for later.
+                                Err(crate::tmdb::TmdbError::RateLimited) => break,
+                                Err(category) => {
+                                    tracing::debug!(
+                                        ?category,
+                                        tmdb_id = id,
+                                        "TMDB external IDs lookup failed"
+                                    );
+                                }
+                            }
+                        }
+                        Ok(RemoteData::ImdbMappings(answers))
                     })
                 }
                 A::Browse { kind, offset } => {
@@ -1341,6 +1379,14 @@ impl CatalogService {
                             _ => Err(CatalogError::InvalidResponse),
                         }
                     }
+                    (Ok(RemoteData::ImdbMappings(answers)), Work::Metadata(request)) => {
+                        match &request.action {
+                            A::MapImdb { kind, tmdb } => service
+                                .save_imdb_mappings(*kind, tmdb, answers)
+                                .map(|m| R::metadata(S::ImdbMappings(m))),
+                            _ => Err(CatalogError::InvalidResponse),
+                        }
+                    }
                     (Ok(RemoteData::Tmdb(data, rich)), Work::Metadata(request)) => {
                         match &request.action {
                             A::Tmdb(query) => service
@@ -1381,7 +1427,7 @@ impl CatalogService {
                 }
                 A::Details { kind, id } => normalized_fetches::details(self, *kind, id, error),
                 A::Tmdb(query) => normalized_fetches::tmdb(self, query, error),
-                A::Sources { .. } | A::Enrich { .. } => (),
+                A::Sources { .. } | A::Enrich { .. } | A::MapImdb { .. } => (),
             },
         }
     }
@@ -1894,20 +1940,35 @@ impl CatalogService {
         })
     }
 
+    /// A card needs no enrichment when its facts are complete, or when every
+    /// requested enricher already answered a detail request for the title:
+    /// asking again would learn nothing until an explicit refresh.
     fn card_fields_complete(
         &mut self,
         kind: MediaKind,
         imdb: &ImdbId,
+        providers: &[kinema_core::provider::ProviderId],
     ) -> Result<bool, CatalogError> {
         let tx = self.connection.transaction()?;
         let Some(id) = normalized::title_id(&tx, kind, "imdb", imdb.as_str())? else {
             return Ok(false);
         };
         let record = Self::title_record(&tx, id)?;
-        Ok(complete_card(
-            &Self::display_title(&record)?,
-            record.ratings.iter().any(|r| r.observation.value.is_some()),
-        ))
+        let has_imdb = Self::retained_score(&record.ratings, "imdb").is_some();
+        if complete_card(&Self::display_title(&record)?, has_imdb) {
+            return Ok(true);
+        }
+        for provider in providers {
+            let answered: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM metadata_fetches WHERE title_id=?1 AND provider=?2 AND locale='en-US' AND fetched_at IS NOT NULL AND completeness='detail')",
+                params![id, provider.as_str()],
+                |r| r.get(0),
+            )?;
+            if !answered {
+                return Ok(false);
+            }
+        }
+        Ok(!providers.is_empty())
     }
 
     fn save_enrichment(

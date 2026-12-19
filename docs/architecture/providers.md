@@ -32,8 +32,20 @@ the same boundary.
 - **Detail** shows the primary result first, then enriches it asynchronously
   from the other providers. **The grid** enriches only *visible* cards, and only
   fields that are missing (poster, year, rating, runtime, genres). It works with
-  bounded concurrency, skips titles that are already enriched, and cancels when
-  the user scrolls or changes the query. Enrichment failures are quiet.
+  bounded concurrency, skips titles that are already enriched (complete facts,
+  or every enricher already answered a detail request for the title), and
+  cancels when the user scrolls or changes the query. Enrichment failures are
+  quiet.
+- **TMDB cards are mapped to IMDb first.** TMDB lists carry no IMDb ID, so a
+  visible TMDB card without a retained mapping is looked up with TMDB
+  `/{movie|tv}/{id}/external_ids` (`MetadataAction::MapImdb`, at most 20 per
+  batch, one batch per kind). The answer is retained: an IMDb identifier
+  (reconciling with an existing IMDb row), or a successful *empty* fetch when
+  TMDB states none. A title is settled once it has an IMDb identifier or a
+  successful `external_ids` or details fetch, and is never looked up again
+  until an explicit details refresh. Mapped cards then take part in IMDb
+  enrichment like any other card. Opening TMDB details also gives the grid card
+  its IMDb ID and scores.
 - Detail pages show a footer that names only the providers that actually
   contributed, such as "Data from TMDB and Cinemeta". There is no per-field
   provenance UI.

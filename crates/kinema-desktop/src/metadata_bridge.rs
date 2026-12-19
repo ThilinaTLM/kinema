@@ -111,7 +111,8 @@ pub(crate) enum Polled {
     /// TMDB results go to the TMDB screen untranslated.
     Tmdb(MetadataEvent),
     Cinemeta(MetaEvent),
-    /// Quiet optional enrichment; never turn this into a primary-view failure.
+    /// Quiet optional enrichment and IMDb mapping; never turn this into a
+    /// primary-view failure.
     Enrichment(MetadataEvent),
     /// A source listing asked for by episode-continuity resolution. It has its
     /// own worker slot and never feeds the Streams page's resource.
@@ -120,7 +121,10 @@ pub(crate) enum Polled {
 
 pub(crate) fn poll(worker: &CatalogWorker) -> Option<Polled> {
     let event = worker.poll_metadata()?;
-    if matches!(event.action, MetadataAction::Enrich { .. }) {
+    if matches!(
+        event.action,
+        MetadataAction::Enrich { .. } | MetadataAction::MapImdb { .. }
+    ) {
         return Some(Polled::Enrichment(event));
     }
     if matches!(event.action, MetadataAction::Tmdb(_)) {
@@ -161,7 +165,9 @@ pub(crate) fn translate(event: MetadataEvent) -> Option<MetaEvent> {
     } = event;
     match action {
         // Routed by `poll`; never translated to Cinemeta stages.
-        MetadataAction::Tmdb(_) | MetadataAction::Enrich { .. } => None,
+        MetadataAction::Tmdb(_)
+        | MetadataAction::Enrich { .. }
+        | MetadataAction::MapImdb { .. } => None,
         MetadataAction::Browse { kind, offset } => {
             let result = result.and_then(|snapshot| match snapshot {
                 MetadataSnapshot::Browse(found) => Ok((found.titles, found.fetched_at)),

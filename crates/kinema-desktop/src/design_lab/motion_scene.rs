@@ -1,6 +1,7 @@
 //! `motion` scene: replayable specimens of every transition preset, a Presence
 //! panel, the poster-card hover choreography and the skeleton pulse loop.
 use gpui::{prelude::*, *};
+use kinema_core::catalog::{CardScore, ScoreSource};
 
 use crate::{
     ui::blocks::poster_card::PosterCard,
@@ -96,7 +97,10 @@ impl MotionScene {
         let card = cx.new(|cx| {
             let mut card = PosterCard::new(0, "Hover this poster", window, cx);
             card.set_art(Some(super::art(2, 240, 360)));
-            card.set_rating(Some(7.9));
+            card.set_score(Some(CardScore {
+                source: ScoreSource::Imdb,
+                value: 7.9,
+            }));
             card.year = "2024".into();
             card.facts = "2024 · 118 min".into();
             card.genres = "Drama · Mystery".into();

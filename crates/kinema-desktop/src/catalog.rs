@@ -38,6 +38,8 @@ mod normalized;
 mod normalized_backfill;
 #[path = "catalog_normalized_fetches.rs"]
 mod normalized_fetches;
+#[path = "catalog_normalized_mapping.rs"]
+mod normalized_mapping;
 #[path = "catalog_normalized_merge.rs"]
 mod normalized_merge;
 #[path = "catalog_normalized_pages.rs"]
@@ -708,6 +710,134 @@ mod tests {
         let persist = service.prepare_remote(work, cancel.clone())?();
         service.cancellation = Some(cancel);
         assert!(persist(&mut service).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn tmdb_cards_map_to_imdb_once_and_reconcile_with_cinemeta() -> TestResult {
+        let _guard = crate::credentials::METADATA_TEST_LOCK
+            .lock()
+            .map_err(|_| "metadata test lock")?;
+        use crate::{
+            catalog_worker::*,
+            credentials::SecretString,
+            tmdb::{TmdbData, TmdbPage, TmdbQuery, TmdbTitle},
+        };
+        use kinema_core::provider::ProviderId;
+        let cinemeta = Mock::start(vec![ok(
+            r#"{"meta":{"id":"tt0133093","type":"movie","name":"Cinemeta name","imdbRating":"8.1"}}"#,
+        )])?;
+        let tmdb = Mock::start(vec![
+            ok(r#"{"id":42,"imdb_id":"tt0133093"}"#),
+            ok(r#"{"id":43,"imdb_id":null}"#),
+        ])?;
+        let root = tempfile::tempdir()?;
+        let mut service =
+            CatalogService::open_at(&root.path().join("catalog"), cinemeta.endpoint.clone())?;
+        let imdb = ImdbId::new("tt0133093")?;
+        // An IMDb-only row with a score exists before the TMDB card is mapped.
+        service.refresh_details(MediaKind::Movie, &imdb)?;
+        let card = |id| TmdbTitle {
+            id,
+            kind: MediaKind::Movie,
+            name: format!("TMDB {id}"),
+            overview: None,
+            release_info: None,
+            poster_url: None,
+            display: Default::default(),
+            imdb: None,
+        };
+        service.save_tmdb(
+            &TmdbQuery::Browse {
+                kind: MediaKind::Movie,
+                page: 1,
+            },
+            TmdbData::Page(TmdbPage {
+                titles: vec![card(42), card(43)],
+                page: 1,
+                total_pages: 1,
+            }),
+        )?;
+        service.tmdb = Some((
+            crate::credentials::metadata_generation(),
+            Arc::new(crate::tmdb::TmdbClient::at(
+                SecretString::new("fixture-token".into()),
+                tmdb.endpoint.clone(),
+            )?),
+        ));
+        let map = || {
+            Work::Metadata(MetadataRequest {
+                generation: 1,
+                mode: Mode::Refresh,
+                // 99 is not a stored title: it is never looked up or created.
+                action: MetadataAction::MapImdb {
+                    kind: MediaKind::Movie,
+                    tmdb: vec![42, 43, 99],
+                },
+            })
+        };
+        let run = |service: &mut CatalogService| -> Result<Vec<ImdbMapping>, Box<dyn Error>> {
+            let persist = service.prepare_remote(map(), Arc::new(AtomicBool::new(false)))?();
+            let Refreshed::Metadata(snapshot) = persist(service)? else {
+                return Err("wrong result".into());
+            };
+            let MetadataSnapshot::ImdbMappings(mappings) = *snapshot else {
+                return Err("wrong snapshot".into());
+            };
+            Ok(mappings)
+        };
+        let mappings = run(&mut service)?;
+        assert_eq!(mappings.len(), 2);
+        assert_eq!(mappings[0].tmdb, 42);
+        assert_eq!(mappings[0].imdb.as_ref(), Some(&imdb));
+        // Reconciled with the Cinemeta row: the card gets its IMDb score.
+        assert_eq!(
+            mappings[0].display.imdb_rating.map(|r| r.value()),
+            Some(8.1)
+        );
+        assert_eq!((mappings[1].tmdb, mappings[1].imdb.as_ref()), (43, None));
+        let requests = tmdb.finish()?;
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].starts_with("GET /movie/42/external_ids?"));
+        assert!(requests[1].starts_with("GET /movie/43/external_ids?"));
+        let titles: i64 = service
+            .connection
+            .query_row("SELECT count(*) FROM titles", [], |r| r.get(0))?;
+        assert_eq!(titles, 2, "the TMDB and Cinemeta rows merged");
+        // Both answers are retained: no further lookup, same result from the catalog.
+        assert!(
+            service
+                .unmapped_tmdb(MediaKind::Movie, &[42, 43])?
+                .is_empty()
+        );
+        assert_eq!(run(&mut service)?, mappings);
+        let page = service
+            .read_tmdb(&TmdbQuery::Browse {
+                kind: MediaKind::Movie,
+                page: 1,
+            })?
+            .ok_or("page")?;
+        let TmdbData::Page(page) = page.data else {
+            return Err("page data".into());
+        };
+        assert_eq!(page.titles[0].imdb.as_ref(), Some(&imdb));
+        assert_eq!(page.titles[0].imdb_rating(), Some(8.1));
+        // Cinemeta already answered for the mapped title: card enrichment skips
+        // it without a request (the Cinemeta mock is closed, so a request fails).
+        cinemeta.finish()?;
+        let work = enrich_request(
+            vec![imdb],
+            vec![ProviderId::Cinemeta],
+            EnrichMode::CardFields,
+        );
+        let persist = service.prepare_remote(work, Arc::new(AtomicBool::new(false)))?();
+        let Refreshed::Metadata(snapshot) = persist(&mut service)? else {
+            return Err("wrong result".into());
+        };
+        let MetadataSnapshot::Enrichment(snapshot) = *snapshot else {
+            return Err("wrong snapshot".into());
+        };
+        assert!(snapshot.failed.is_empty());
         Ok(())
     }
 

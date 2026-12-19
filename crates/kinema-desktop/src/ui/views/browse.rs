@@ -197,7 +197,7 @@ pub(crate) struct Browse {
     cols: usize,
     page_request_generation: Option<u64>,
     /// Last visible IMDb IDs reported for enrichment; avoids per-frame calls.
-    last_visible: Vec<kinema_core::catalog::ImdbId>,
+    last_visible: crate::controllers::enrichment::VisibleCards,
     subject: Subject,
     scope: Scope,
     /// Remembered view per scope (indexed by `Scope::index`); Library's search lives here.
@@ -241,7 +241,7 @@ impl Browse {
             selected: None,
             cols: 2,
             page_request_generation: None,
-            last_visible: Vec::new(),
+            last_visible: Default::default(),
             subject: (Scope::Discover, MediaKind::Movie, String::new(), None, None),
             scope: Scope::Discover,
             contexts: Default::default(),
@@ -350,7 +350,7 @@ impl Browse {
         // Cards belong to one scope; the other's list is rebuilt from its source.
         self.cells.clear();
         self.subject = self.current_subject(cx);
-        self.last_visible.clear();
+        self.last_visible = Default::default();
         self.page_request_generation = None;
         if reload && scope == Scope::Library {
             self.reload_library(cx);
@@ -472,7 +472,7 @@ impl Browse {
             self.search_scroll.set_offset(Point::default());
             self.scroll.scroll_to_item_strict(0, ScrollStrategy::Top);
             self.artwork_generation = artwork::begin_generation("v3-browse", cx);
-            self.last_visible.clear();
+            self.last_visible = Default::default();
         }
 
         // Provider facets order results server-side; the local sort only applies
@@ -482,7 +482,12 @@ impl Browse {
             Sort::Provider => {}
             Sort::Title => titles.sort_by_key(|a| a.name().to_lowercase()),
             Sort::Year => titles.sort_by_key(|a| std::cmp::Reverse(a.year())),
-            Sort::Rating => titles.sort_by(|a, b| rating_order(a.rating(), b.rating())),
+            Sort::Rating => titles.sort_by(|a, b| {
+                rating_order(
+                    a.card_score().map(|s| s.value),
+                    b.card_score().map(|s| s.value),
+                )
+            }),
         };
         if let Some(groups) = search_groups {
             // Grouped search sorts within each group; groups keep their order.
@@ -523,7 +528,7 @@ impl Browse {
                     });
                 card.update(cx, |card, cx| {
                     card.set_title(title.name().to_owned());
-                    card.set_rating(title.rating());
+                    card.set_score(title.card_score());
                     card.year = title
                         .year()
                         .map(|y| y.to_string())
@@ -903,10 +908,9 @@ impl Browse {
             .filter_map(|url| artwork::ArtworkKey::new(artwork::ArtworkKind::Poster, url))
             .collect();
         artwork::request_window("v3-browse", self.artwork_generation, keys, cx);
-        let ids: Vec<_> = visible_cards
-            .iter()
-            .filter_map(|i| self.cells[*i].title.imdb().cloned())
-            .collect();
+        let ids = crate::controllers::enrichment::VisibleCards::of(
+            visible_cards.iter().map(|i| &self.cells[*i].title),
+        );
         if ids != self.last_visible {
             self.last_visible.clone_from(&ids);
             let coordinator = self.coordinator.clone();
@@ -1284,10 +1288,11 @@ impl Render for Browse {
                     if range.len() > 1 {
                         // Visible rows only; a changed set is debounced by the
                         // coordinator, never submitted from this render pass.
-                        let ids: Vec<_> = (range.start * cols..(range.end * cols).min(count))
-                            .filter_map(|index| this.cells.get(index))
-                            .filter_map(|cell| cell.title.imdb().cloned())
-                            .collect();
+                        let ids = crate::controllers::enrichment::VisibleCards::of(
+                            (range.start * cols..(range.end * cols).min(count))
+                                .filter_map(|index| this.cells.get(index))
+                                .map(|cell| &cell.title),
+                        );
                         if ids != this.last_visible {
                             this.last_visible.clone_from(&ids);
                             let coordinator = this.coordinator.clone();

@@ -8,8 +8,9 @@
 //! priority, mode }` with `Mode::Refresh`. `imdb` contains one detail target or
 //! up to 20 visible card targets (larger batches are rejected, not truncated).
 //! `providers` must exclude the active primary; `priority` contains the full
-//! configured order. `EnrichMode::CardFields` skips fully known cards before
-//! credential/network work; both modes retain the actual detail resource quality.
+//! configured order. `EnrichMode::CardFields` skips fully known cards, and cards
+//! every requested enricher already answered, before credential/network work;
+//! TMDB cards without an IMDb mapping go through `MetadataAction::MapImdb` first; both modes retain the actual detail resource quality.
 //! The existing four-thread pool and generation/cancellation gates own execution.
 //! One batch is sequential within its pool slot (global HTTP concurrency <= 4).
 //!

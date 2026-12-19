@@ -4,7 +4,7 @@
 //! richer title facts plug into `facts_view` without changing the layout.
 use super::*;
 use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
-use kinema_core::catalog::TitleFacts;
+use kinema_core::catalog::{ScoreSource, TitleFacts};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn now_unix() -> u64 {
@@ -16,6 +16,7 @@ fn now_unix() -> u64 {
 /// One prominent score: `8.1` with its source label and optional detail.
 pub(super) struct RatingTile {
     pub label: &'static str,
+    pub source: ScoreSource,
     pub value: String,
     pub detail: Option<String>,
 }
@@ -140,6 +141,7 @@ impl Detail {
         if let Some(score) = imdb.and_then(rating_label) {
             view.ratings.push(RatingTile {
                 label: "IMDb",
+                source: ScoreSource::Imdb,
                 value: score,
                 detail: None,
             });
@@ -147,6 +149,7 @@ impl Detail {
         if let Some(score) = facts.tmdb_rating.map(|r| r.value()).and_then(rating_label) {
             view.ratings.push(RatingTile {
                 label: "TMDB",
+                source: ScoreSource::Tmdb,
                 value: score,
                 detail: facts.tmdb_vote_count.filter(|n| *n > 0).map(votes_label),
             });
@@ -256,11 +259,11 @@ impl Detail {
                         .flex()
                         .items_center()
                         .gap(s::S4)
-                        .child(
-                            Icon::new(IconName::Star)
-                                .style(crate::ui::primitives::IconStyle::Fill)
-                                .color(p.rating),
-                        )
+                        .child(crate::ui::primitives::badge::rating_star(
+                            tile.source,
+                            false,
+                            &p,
+                        ))
                         .child(
                             div()
                                 .text(TextRole::Title)

@@ -146,6 +146,8 @@ up, pressed two.
 | | `poster_edge` / `poster_edge_hover` | white @ 5 % / 22 % | black @ 8 % / 22 % | Inner poster edge; it brightens on hover |
 | | `rating` | `#F5C451` | `#8A5D00` | Star glyph and score |
 | | `rating_on_art` | `#F5C451` | same | Rating on an `art_chip` |
+| | `rating_tmdb` | `#01B4E4` | `#00708F` | TMDB score star (filled) |
+| | `rating_tmdb_on_art` | `#3CC8E6` | same | TMDB star on an `art_chip` |
 | Brand | `brand_wash` | violet h 274° s 40 % l 46 % | same | Second hue of the Browse ambient light (the first is `accent`) |
 
 `ink_3` is the board's `#70737C` lifted to `#81848D`, so captions keep 4.5:1
@@ -545,7 +547,7 @@ lists it too).
 | `Segmented` / `Tabs` | Segmented: a `well` track with a gliding `surface_4` thumb (`rim_strong`); `.icons`, `.counts`, `.size(ControlSize)`, `.icon_only(bool)` (glyphs only, names kept; segments stay at least `min_target`), `.label(..)` (the group's accessible name, required). Tabs: text tabs with a gliding lamp underline that glows. Both are one tab stop with arrow keys (`segmented::navigate`) |
 | `Switch` / `Checkbox` / `Radio` | Switch: a 34×20 sunken `surface_5` track that blends to the lamp, a white knob springing across (`TOGGLE`, with overshoot). Checkbox: an 18 px `surface_4` box with a rim that fills with the lamp while the check scales in from 0.6. Disabled dims the indicator to `DISABLED_LAMP` and the label to `ink_4` |
 | Fields (`TextInput`, `SearchField`, `field::Field`) | A sunken `well` with `lighting::field`; hover lifts it, focus brightens it to `surface_2` with a 1.5 px `accent_text` inset ring and a glow (`field_focus`), invalid draws the ring in `err`. `Field` stacks a label, the control and a hint or error. `Kbd` is the keycap hint (fields, menu rows, tooltips) |
-| `Badge` | `Neutral`, `Primary`, `Success`, `Warning`, `Destructive`, `OnArt`; never outlined. Labels are capitals in the wide display face (`Overline`); `Badge::status(label, tone)` adds the tone's wash and filled glyph; the rating chip is the UI face with the filled star; `.strong(true)` raises a neutral badge |
+| `Badge` | `Neutral`, `Primary`, `Success`, `Warning`, `Destructive`, `OnArt`; never outlined. Labels are capitals in the wide display face (`Overline`); `Badge::status(label, tone)` adds the tone's wash and filled glyph; the rating chip is the UI face with a star per source (`Badge::rating(score, source)` / `Badge::score(Option<CardScore>)`): IMDb is the filled gold `rating` star, TMDB is the filled star in `rating_tmdb` (blue); the accessible label names the source; `.strong(true)` raises a neutral badge |
 | `Menu` | `surface_3`, radius 12, 5 px padding, `rim_strong` + `lift_3`; 30 px rows (`Metrics::menu_row`) with a 15 px `ink_2` glyph and a `surface_5` highlight; separators are inset 6 % ink lines; `MenuItem::Header` is an overline; `.shortcut(..)` draws a `Kbd`; `.danger(true)` uses `err` |
 | `ListRow` | Transparent at rest, `surface_2` on hover; selected is `surface_3` with a glowing 3 px lamp marker. Semibold title, `ink_3` facts (`.subtitle` or rich `.detail`). Group rows in a `Card` with 4 px padding |
 | Loading | `Spinner`: an SVG arc over a faint track, rotated as a sprite (no relayout). `Progress`: a 3 px bar with a `lamp_head` bead and glow; indeterminate is a comet. `Skeleton`: the content's tint (`.tint(..)`) with a top light and a diagonal sheen sweep, synced across the window and throttled |
