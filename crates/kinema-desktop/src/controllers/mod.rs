@@ -5,3 +5,4 @@ pub(crate) mod enrichment;
 pub mod lifecycle;
 pub(crate) mod play_session;
 pub(crate) mod playback_progress;
+pub mod startup;

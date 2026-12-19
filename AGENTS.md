@@ -6,7 +6,7 @@
 
 **Design rules**
 
-- Prefer clean designs over compatibility shims. Do not migrate the legacy `~/.config/kinemarc`, `kinema.db` or keyring entries.
+- Prefer clean designs over compatibility shims. Do not migrate the legacy `~/.config/kinemarc`, `kinema.db` or keyring entries, or any data a build cannot use; the startup check deletes it with consent (`docs/architecture/data.md#incompatible-data`).
 - Keep domain types and pure policies in `kinema-core`, and GPUI and platform code in `kinema-desktop`. Add no framework layer or subsystem that no shipped feature uses.
 - Build UI directly on `gpui` (package `gpui-pre =0.3.9`) and `gpui_platform`. Components go in `crates/kinema-desktop/src/ui/{theme,motion,primitives,blocks,views}` and orchestration in `src/controllers`. Read `docs/architecture/design-system.md` and `docs/architecture/ui.md` before UI work. Do not bring back a legacy UI, a UI version switch or `gpui-kit`.
 - Put style values (`px(..)`, colors, opacity, durations, GPUI shorthand sizing) in `ui/theme` and animate only through `ui::motion` presets. `cargo test -p kinema-desktop --test design_tokens --locked` enforces this; a same-line `// token-exempt: <reason>` is the rare escape.

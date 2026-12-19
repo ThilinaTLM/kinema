@@ -18,6 +18,7 @@ use std::{
 use kinema_core::{
     MediaKind,
     catalog::{CatalogEpisode, CatalogTitle, ImdbId, SearchQuery, TitleDetails},
+    data_cleanup::CATALOG_APPLICATION_ID,
     sources::{IndexerKind, PlaybackTarget, SourceCandidate},
 };
 use reqwest::{Url, blocking::Client, redirect::Policy};
@@ -57,7 +58,7 @@ mod schema;
 pub(crate) mod stream_memory;
 
 const ENDPOINT: &str = "https://v3-cinemeta.strem.io/";
-const SCHEMA_VERSION: i64 = 9;
+pub(crate) const SCHEMA_VERSION: i64 = 9;
 const MAX_EPISODES: usize = 20_000;
 const MAX_URL_BYTES: usize = 4096;
 const MAX_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
@@ -275,6 +276,12 @@ impl CatalogService {
         if version < 0 {
             return Err(CatalogError::InvalidCache);
         }
+        // Catalogs from before the marker have 0; anything else is another program's.
+        let application_id: i32 =
+            connection.pragma_query_value(None, "application_id", |row| row.get(0))?;
+        if application_id != 0 && application_id != CATALOG_APPLICATION_ID {
+            return Err(CatalogError::InvalidCache);
+        }
         let migration_started = std::time::Instant::now();
         if version < SCHEMA_VERSION {
             tracing::info!(
@@ -334,6 +341,9 @@ impl CatalogService {
                 duration_ms = migration_started.elapsed().as_millis() as u64,
                 "Catalog schema migration completed"
             );
+        }
+        if application_id == 0 {
+            connection.pragma_update(None, "application_id", CATALOG_APPLICATION_ID)?;
         }
         Ok(Self {
             connection,
@@ -1768,6 +1778,35 @@ mod tests {
         drop(service);
         let service = CatalogService::open(&path)?;
         assert_retired(&service.connection)?;
+        Ok(())
+    }
+
+    #[test]
+    fn catalogs_carry_the_application_marker_and_foreign_ones_are_refused() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let fresh = dir.path().join("fresh");
+        let service = CatalogService::open(&fresh)?;
+        let marker = |connection: &Connection| {
+            connection.pragma_query_value(None, "application_id", |row| row.get::<_, i32>(0))
+        };
+        assert_eq!(marker(&service.connection)?, CATALOG_APPLICATION_ID);
+        // A catalog from before the marker gets it on the next open.
+        service
+            .connection
+            .pragma_update(None, "application_id", 0)?;
+        drop(service);
+        assert_eq!(
+            marker(&CatalogService::open(&fresh)?.connection)?,
+            CATALOG_APPLICATION_ID
+        );
+        let foreign = dir.path().join("foreign");
+        let connection = Connection::open(&foreign)?;
+        connection.pragma_update(None, "application_id", 7)?;
+        assert!(matches!(
+            CatalogService::open(&foreign),
+            Err(CatalogError::InvalidCache)
+        ));
+        assert_eq!(marker(&connection)?, 7);
         Ok(())
     }
 

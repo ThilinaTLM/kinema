@@ -3809,6 +3809,7 @@ dependencies = [
  "image",
  "keepawake",
  "keyring",
+ "keyring-core",
  "kinema-core",
  "kinema-mpv",
  "librqbit",

@@ -1,5 +1,6 @@
 //! Offline v3 native design lab. No application services or legacy presentation.
 use crate::{app_state::Resource, ui, ui::views::settings};
+mod data_cleanup_scene;
 mod frame_probe;
 mod gallery;
 mod layout_scene;
@@ -134,7 +135,11 @@ pub fn run_native() {
         .position(|a| a == "--scene")
         .map(|i| {
             args.get(i + 1)
-                .filter(|s| SCENES.contains(&s.as_str()) || SETTINGS_SCENES.contains(&s.as_str()))
+                .filter(|s| {
+                    SCENES.contains(&s.as_str())
+                        || SETTINGS_SCENES.contains(&s.as_str())
+                        || data_cleanup_scene::SCENES.contains(&s.as_str())
+                })
                 .unwrap_or_else(|| panic!("--scene requires one of {}", SCENES.join(", ")))
                 .clone()
         })
@@ -248,7 +253,9 @@ pub fn run_native() {
             }
             // Production windows draw their own frame; lab component scenes
             // keep the window manager's.
-            let production = scene.contains("-live") || SETTINGS_SCENES.contains(&scene.as_str());
+            let production = scene.contains("-live")
+                || SETTINGS_SCENES.contains(&scene.as_str())
+                || data_cleanup_scene::SCENES.contains(&scene.as_str());
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: point(px(0.), px(0.)),
@@ -268,6 +275,11 @@ pub fn run_native() {
             // P4: production Settings scenes (registration lives in the appended block).
             if SETTINGS_SCENES.contains(&scene.as_str()) {
                 open_settings_fixture(&scene, options, light, reduce, cx);
+                return;
+            }
+            if data_cleanup_scene::SCENES.contains(&scene.as_str()) {
+                ui::views::data_cleanup::bind_keys(cx);
+                data_cleanup_scene::open(&scene, options, cx);
                 return;
             }
             if scene.contains("-live")

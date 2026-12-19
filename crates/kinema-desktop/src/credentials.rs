@@ -609,8 +609,20 @@ fn debrid_account(kind: DebridKind) -> &'static str {
     }
 }
 struct OsVault;
-/// Persisted contract: renaming orphans every stored credential.
-const SERVICE: &str = "kinema";
+/// Persisted contract: renaming orphans every stored credential. It is the
+/// app ID; the startup cleanup removes entries under the earlier `kinema`.
+pub(crate) const SERVICE: &str = kinema_core::data_cleanup::APP_ID;
+/// The service name that releases up to v0.5 used.
+pub(crate) const PREVIOUS_SERVICE: &str = "kinema";
+/// Every account name this app has stored, under either service.
+pub(crate) const ACCOUNTS: [&str; 6] = [
+    "real-debrid",
+    "all-debrid",
+    "tmdb",
+    OS_API_KEY,
+    OS_USERNAME,
+    OS_PASSWORD,
+];
 fn entry(account: &str) -> Result<keyring::Entry, CredentialError> {
     keyring::Entry::new(SERVICE, account).map_err(safe_error)
 }
@@ -893,6 +905,7 @@ mod tests {
             data: root.path().into(),
             config: root.path().into(),
             cache: root.path().into(),
+            logs: root.path().join("logs"),
         };
         let store = SettingsStore::open(&paths)?;
         store.save(&Settings {

@@ -25,7 +25,7 @@ const MAX_LOG_FILES: usize = 7;
 /// Filesystem setup happens before entering the UI event loop, never in rendering.
 /// Only subscriber installation failure is fatal; file/path failures use stderr.
 pub fn init() -> Result<Option<WorkerGuard>, Box<dyn std::error::Error + Send + Sync>> {
-    let log_dir = AppPaths::resolve().map(|paths| paths.cache.join("logs"));
+    let log_dir = AppPaths::resolve().map(|paths| paths.logs);
     let file = match &log_dir {
         Ok(path) => file_writer(path),
         Err(_) => Err(std::io::Error::other("application paths unavailable")),
@@ -102,7 +102,7 @@ fn file_writer(
     std::fs::create_dir_all(directory)?;
     let appender = rolling::Builder::new()
         .rotation(rolling::Rotation::DAILY)
-        .filename_prefix("kinema")
+        .filename_prefix(kinema_core::data_cleanup::LOG_PREFIX)
         .max_log_files(MAX_LOG_FILES)
         .build(directory)
         .map_err(std::io::Error::other)?;

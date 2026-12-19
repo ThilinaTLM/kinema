@@ -38,8 +38,11 @@ release builds use native app directories. See
 
 ## Data and compatibility
 
-Kinema starts fresh: old `~/.config/kinemarc`, `kinema.db`, and keyring entries
-are not migrated.
+Kinema starts fresh: data from the old C++ app (`~/.config/kinemarc`,
+`kinema.db`, keyring entries), from earlier versions at old locations, or that
+this version cannot read is never migrated. At startup Kinema lists it and
+deletes it once you confirm; Exit leaves it untouched. See
+[incompatible data](docs/architecture/data.md#incompatible-data).
 
 ## License
 

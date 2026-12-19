@@ -6,6 +6,7 @@
 pub mod artwork;
 pub mod catalog;
 pub mod catalog_normalized;
+pub mod data_cleanup;
 pub mod debrid_cache;
 pub mod discover;
 pub mod episode_continuity;

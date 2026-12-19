@@ -103,7 +103,8 @@ wins. Each one is short so you can apply it quickly.
    needs it. *Why:* every layer has a maintenance cost, and the MVP does not need
    one.
 10. **Clean breaks over compatibility shims.** There is no migration from the
-    legacy C++ app (`~/.config/kinemarc`, `kinema.db`, keyring entries). There is
+    legacy C++ app (`~/.config/kinemarc`, `kinema.db`, keyring entries) or from
+    data this build cannot use; the startup check offers to delete it. There is
     no UI-version switch and no second GPUI engine. Remove superseded code instead
     of keeping it behind flags. *Why:* shims accumulate faster than they retire.
 11. **Cross-platform by construction.** Launch processes with argument lists, not
