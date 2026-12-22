@@ -41,7 +41,8 @@ use crate::{
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Mode {
-    /// Show saved results; fetch on a miss or unacquired detail facts.
+    /// Show saved results; fetch on a miss, unacquired detail facts or a feed
+    /// past its freshness deadline.
     Load,
     /// Show saved results first, then always fetch remotely.
     Refresh,
@@ -849,7 +850,8 @@ pub(crate) trait Backend: Sized + 'static {
     ) -> Result<Option<MetadataSnapshot>, String> {
         Err("Metadata is unavailable from this backend.".into())
     }
-    /// Called only after a successful Load-mode metadata cache hit. Unknown
+    /// Called only after a successful Load-mode metadata cache hit: details
+    /// whose facts were never acquired, or a feed past its deadline. Unknown
     /// facts are not necessarily unacquired; storage owns that distinction.
     fn metadata_needs_refresh(&mut self, _action: &MetadataAction) -> Result<bool, String> {
         Ok(false)
@@ -937,7 +939,7 @@ impl Backend for CatalogService {
 
     fn metadata_needs_refresh(&mut self, action: &MetadataAction) -> Result<bool, String> {
         CatalogService::metadata_needs_refresh(self, action).map_err(|error| {
-            tracing::debug!(category = ?error, "Detail facts acquisition check failed");
+            tracing::debug!(category = ?error, "Metadata refresh check failed");
             error.to_string()
         })
     }
@@ -1489,17 +1491,17 @@ fn metadata_refresh_required<B: Backend>(backend: &mut B, action: &MetadataActio
     match backend.metadata_needs_refresh(action) {
         Ok(true) => {
             tracing::debug!(
-                refresh_reason = "facts_unacquired",
-                "Saved metadata needs remote detail facts"
+                refresh_reason = "incomplete_or_old",
+                "Saved metadata needs a remote refresh"
             );
             true
         }
         Ok(false) => false,
         Err(_) => {
             tracing::debug!(
-                category = "facts_acquisition_check_failed",
+                category = "refresh_check_failed",
                 outcome = "cache_only",
-                "Keeping saved metadata after acquisition check failed"
+                "Keeping saved metadata after the refresh check failed"
             );
             false
         }
@@ -3198,8 +3200,8 @@ mod facts_refresh_tests {
                 &request(1, Mode::Load).action
             ));
         });
-        assert!(output.contains("facts_unacquired"));
-        assert!(output.contains("facts_acquisition_check_failed"));
+        assert!(output.contains("incomplete_or_old"));
+        assert!(output.contains("refresh_check_failed"));
         excludes(&output, &["secret.invalid", "error-secret", "token="]);
     }
 }

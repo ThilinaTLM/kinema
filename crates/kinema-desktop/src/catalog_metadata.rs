@@ -2,6 +2,7 @@
 //! only bounded, validated summaries/details and sanitized source identities.
 
 use super::*;
+use kinema_core::freshness::{FeedHistory, FeedKind, is_due};
 
 pub(super) fn migrate_metadata(connection: &mut Connection) -> Result<(), CatalogError> {
     let tx = connection.transaction()?;
@@ -768,12 +769,15 @@ impl CatalogService {
         normalized_tmdb::read(self, query)
     }
 
-    /// Acquisition completeness, not an age/TTL or nonempty-facts check. A NULL
+    /// Details: acquisition completeness, not an age or nonempty-facts check. A NULL
     /// payload identifies details cached before facts were fetched; a validated
     /// non-NULL payload (even all unknown values) records a successful attempt.
     /// Call only after a successful metadata cache hit: misses and corrupt cache
     /// payloads keep their existing worker semantics. The worker must use this
     /// result to show the saved copy with `refreshing=true` and then fetch.
+    ///
+    /// Browse pages: age, by the `kinema_core::freshness` deadlines. Searches and
+    /// every other resource refresh only when the user asks.
     pub(crate) fn metadata_needs_refresh(
         &self,
         action: &crate::catalog_worker::MetadataAction,
@@ -794,6 +798,16 @@ impl CatalogService {
                 "tmdb",
                 crate::tmdb::cache_query_identity(query).map_err(CatalogError::Tmdb)?,
             ),
+            MetadataAction::Browse { kind, offset } => {
+                let key = normalized_pages::cinemeta_browse_key(*kind, *offset);
+                return self.page_is_due(FeedKind::Catalog, "cinemeta", &key);
+            }
+            MetadataAction::Tmdb(
+                query @ (TmdbQuery::Browse { .. } | TmdbQuery::Discover { .. }),
+            ) => {
+                let key = crate::tmdb::cache_query_identity(query).map_err(CatalogError::Tmdb)?;
+                return self.page_is_due(FeedKind::Catalog, "tmdb", &key);
+            }
             _ => return Ok(false),
         };
         self.connection.query_row(
@@ -801,6 +815,35 @@ impl CatalogService {
             params![kind_text(kind), namespace, external, provider, resource],
             |row| row.get(0),
         ).map_err(|_| CatalogError::Storage)
+    }
+
+    /// A provider page's fetch history. `resource_key` encodes the page itself.
+    pub(super) fn page_history(
+        connection: &Connection,
+        provider: &str,
+        key: &str,
+    ) -> Result<FeedHistory, CatalogError> {
+        let row: Option<(Option<i64>, Option<i64>)> = connection
+            .query_row(
+                "SELECT fetched_at,CASE WHEN last_error_code IS NOT NULL THEN last_attempt_at END FROM metadata_fetches WHERE page_id IS NOT NULL AND provider=?1 AND resource_key=?2 AND locale='en-US'",
+                params![provider, key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let (fetched_at, failed_at) = row.unwrap_or_default();
+        Ok(FeedHistory {
+            fetched_at: fetched_at.map(saved_timestamp).transpose()?,
+            failed_at: failed_at.map(saved_timestamp).transpose()?,
+        })
+    }
+
+    fn page_is_due(&self, feed: FeedKind, provider: &str, key: &str) -> Result<bool, CatalogError> {
+        let (now, _) = timestamp_now()?;
+        Ok(is_due(
+            feed,
+            Self::page_history(&self.connection, provider, key)?,
+            now,
+        ))
     }
 
     pub(crate) fn refresh_tmdb(

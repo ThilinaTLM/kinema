@@ -124,6 +124,11 @@ impl<T> Resource<T> {
         self.phase = Phase::Idle;
     }
 
+    /// Ends the current request and keeps the value already shown.
+    pub(crate) fn settle(&mut self) {
+        self.phase = Phase::Idle;
+    }
+
     /// Applies a worker stage; false when it belongs to a superseded request.
     pub(crate) fn apply(&mut self, generation: u64, stage: Stage<T>) -> bool {
         match stage {

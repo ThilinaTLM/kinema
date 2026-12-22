@@ -352,10 +352,32 @@ impl Browse {
         self.subject = self.current_subject(cx);
         self.last_visible = Default::default();
         self.page_request_generation = None;
-        if reload && scope == Scope::Library {
-            self.reload_library(cx);
+        if reload {
+            match scope {
+                Scope::Library => self.reload_library(cx),
+                Scope::Discover => self.revisit(cx),
+            }
         }
         cx.notify();
+    }
+    /// The provider grid is shown again: start over from the top when its
+    /// titles are old or a refresh was waiting.
+    fn revisit(&mut self, cx: &mut Context<Self>) {
+        if self.coordinator.update(cx, |c, cx| c.revisit_browse(cx)) {
+            self.selected = None;
+            self.pending_scroll = None;
+            self.scroll.scroll_to_item_strict(0, ScrollStrategy::Top);
+        }
+    }
+    /// The user scrolled the grid or focused a card, so its cards must stay put.
+    fn touched(&self, window: &Window, cx: &App) -> bool {
+        self.scrolled_under_header() > Pixels::ZERO || self.focused_cell(window, cx).is_some()
+    }
+    /// The window came back to the foreground, possibly after a long time.
+    pub(crate) fn window_activated(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.scope == Scope::Discover && !self.touched(window, cx) {
+            self.revisit(cx);
+        }
     }
     fn current_subject(&self, cx: &App) -> Subject {
         let state = self.coordinator.read(cx);
@@ -432,6 +454,12 @@ impl Browse {
     }
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let subject = self.current_subject(cx);
+        if self.scope == Scope::Discover {
+            let touched = self.touched(window, cx);
+            // A plain flag for the next page result; nothing needs a redraw.
+            self.coordinator
+                .update(cx, |c, _| c.note_browse_touched(touched));
+        }
         let state = self.coordinator.read(cx);
         let search_mode = self.scope == Scope::Discover && state.searching();
         let search_groups =

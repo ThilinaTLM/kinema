@@ -137,6 +137,12 @@ impl MainWindow {
         let toasts = cx.new(|_| ToastHost::new());
         let subscriptions = vec![
             cx.observe(&toasts, |_, _, cx| cx.notify()),
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() && matches!(this.route, Route::Browse) {
+                    this.browse
+                        .update(cx, |b, cx| b.window_activated(window, cx));
+                }
+            }),
             cx.subscribe_in(
                 &coordinator,
                 window,

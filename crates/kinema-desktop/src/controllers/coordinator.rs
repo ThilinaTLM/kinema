@@ -10,6 +10,7 @@
 //! `needs_quit_confirmation` includes pending launches, not just active sessions.
 mod continuity;
 mod credentials;
+mod feed_refresh;
 mod library_export;
 mod neighbours;
 mod personal;
@@ -357,6 +358,8 @@ pub struct AppCoordinator {
     exhausted: bool,
     request: Option<(Ask, u64)>,
     tmdb_request: Option<TmdbQuery>,
+    /// Automatic refresh of old Browse pages (see `feed_refresh`).
+    page_refresh: feed_refresh::PageRefresh,
     detail_request: Option<(MetadataAction, u64)>,
     source_request: Option<(Ask, u64)>,
     fixture: Option<Vec<BrowseTitle>>,
@@ -474,6 +477,7 @@ impl AppCoordinator {
             exhausted: false,
             request: None,
             tmdb_request: None,
+            page_refresh: Default::default(),
             detail_request: None,
             source_request: None,
             fixture: None,
@@ -573,6 +577,7 @@ impl AppCoordinator {
             exhausted: true,
             request: None,
             tmdb_request: None,
+            page_refresh: Default::default(),
             detail_request: None,
             source_request: None,
             fixture: Some(titles),
@@ -758,6 +763,7 @@ impl AppCoordinator {
         };
         let generation = self.collection.begin(replace);
         let mode = if refresh { Mode::Refresh } else { Mode::Load };
+        self.page_refresh.begin(!refresh);
         let result = (|| {
             let worker = self.worker.as_ref().map_err(Clone::clone)?;
             // Searches run per kind in `search`; this is the browse grid only.
@@ -803,7 +809,27 @@ impl AppCoordinator {
         }
         cx.notify();
     }
+    /// A saved or fetched Browse page. An automatic refresh never moves cards
+    /// the user is looking at: see `feed_refresh`.
     fn apply_page(&mut self, generation: u64, stage: Stage<Vec<BrowseTitle>>) {
+        if generation != self.collection.generation() || !self.collection.busy() {
+            self.merge_stage(generation, stage);
+            return;
+        }
+        for step in self.page_refresh.admit(self.page_start == 0, stage) {
+            match step {
+                feed_refresh::Step::Apply(stage) => self.merge_stage(generation, stage),
+                feed_refresh::Step::Keep => {
+                    tracing::debug!(
+                        outcome = "deferred",
+                        "Refreshed page waits for the next visit"
+                    );
+                    self.collection.settle();
+                }
+            }
+        }
+    }
+    fn merge_stage(&mut self, generation: u64, stage: Stage<Vec<BrowseTitle>>) {
         if let Some(exhausted) = merge_page(
             &mut self.collection,
             &mut self.titles,

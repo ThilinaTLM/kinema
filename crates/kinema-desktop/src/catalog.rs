@@ -2091,6 +2091,42 @@ mod tests {
     }
 
     #[test]
+    fn browse_pages_are_due_after_a_day_unless_a_refresh_just_failed() -> TestResult {
+        use crate::catalog_worker::MetadataAction;
+        let mock = Mock::start(vec![ok(MOVIE), ok("{}")])?;
+        let dir = tempfile::tempdir()?;
+        let mut service =
+            CatalogService::open_at(&dir.path().join("catalog"), mock.endpoint.clone())?;
+        let page = MetadataAction::Browse {
+            kind: MediaKind::Movie,
+            offset: 0,
+        };
+        service.refresh_browse(MediaKind::Movie, 0)?;
+        assert!(!service.metadata_needs_refresh(&page)?);
+        let age = |service: &CatalogService, seconds: i64| {
+            service.connection.execute(
+                "UPDATE metadata_fetches SET fetched_at=fetched_at-?1,last_attempt_at=last_attempt_at-?1",
+                [seconds],
+            )
+        };
+        age(&service, 24 * 60 * 60)?;
+        assert!(service.metadata_needs_refresh(&page)?);
+        // The failure keeps the saved page and pauses automatic attempts.
+        assert!(service.refresh_browse(MediaKind::Movie, 0).is_err());
+        assert!(service.read_browse(MediaKind::Movie, 0)?.is_some());
+        assert!(!service.metadata_needs_refresh(&page)?);
+        age(&service, 60 * 60)?;
+        assert!(service.metadata_needs_refresh(&page)?);
+        // Another page of the same feed has its own history.
+        assert!(service.metadata_needs_refresh(&MetadataAction::Browse {
+            kind: MediaKind::Movie,
+            offset: 100,
+        })?);
+        mock.finish()?;
+        Ok(())
+    }
+
+    #[test]
     fn browse_pages_and_search_are_distinct_and_empty_is_saved() -> TestResult {
         let mock = Mock::start(vec![
             ok(MOVIE),
