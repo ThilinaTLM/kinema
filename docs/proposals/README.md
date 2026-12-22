@@ -99,6 +99,7 @@ What exists today (link the architecture page), and the constraints that apply.
 | Proposal | Area | Status |
 | --- | --- | --- |
 | [Refresh, freshness and retention](refresh-and-retention.md) | data | Draft |
+| [Personalized Discover](personalized-discover.md) | providers / data / UI | Draft |
 | [Debrid availability and rollout](debrid-availability.md) | providers | Draft |
 | [Metadata coverage: locales, providers and facts](metadata-coverage.md) | providers / UI | Draft |
 | [Media storage options](media-storage-options.md) | media | Draft |
@@ -142,6 +143,9 @@ design. Remove an item once it ships and its rules are in `architecture/`.
 - [ ] Turn primitives and blocks into Kinema's component library (density
   metrics, a `Pressable` base, layout and overlay primitives, adaptive
   components), desktop first: [component library](component-library.md)
+- [ ] A personalized Discover page, with today's grid renamed to Browse and
+  feeds that refresh when they are old:
+  [personalized Discover](personalized-discover.md)
 - [ ] A title-responsive backdrop on Browse:
   [title backdrop](browse-backdrop.md)
 

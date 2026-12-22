@@ -15,6 +15,10 @@ database grows without limit, and old data looks just as trustworthy as new data
   `updated_at` and `fetched_at` are already stored separately.
 - `indexer_snapshots` store the latest indexer results. There is no pruning
   policy for snapshots, saved pages or old fetch rows.
+- TMDB's [terms](https://www.themoviedb.org/api-terms-of-use) forbid caching
+  its data for longer than 6 months. Nothing enforces that today.
+- [Personalized Discover](personalized-discover.md#freshness) proposes
+  deadlines (option 2) for catalog feeds only.
 - Cleanup must never delete canonical identities, ratings, provenance or
   personal records. It also must not remove the page and fetch stubs that
   provenance references.
