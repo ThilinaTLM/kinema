@@ -1,10 +1,10 @@
-//! Pure Discover facets. Genre IDs are TMDB's stable movie/TV catalogue IDs.
+//! Pure Browse facets. Genre IDs are TMDB's stable movie/TV catalogue IDs.
 use std::collections::BTreeSet;
 
 use crate::MediaKind;
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-pub enum DiscoverSort {
+pub enum BrowseSort {
     #[default]
     Popular,
     TopRated,
@@ -24,21 +24,21 @@ impl YearRange {
 }
 
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
-pub struct DiscoverFilters {
-    pub sort: DiscoverSort,
+pub struct BrowseFilters {
+    pub sort: BrowseSort,
     /// All selected genres must match (AND semantics).
     pub genres: BTreeSet<u32>,
     pub years: Option<YearRange>,
     /// Minimum TMDB score on its 0–10 scale, not an IMDb rating.
     pub min_rating: Option<u8>,
 }
-impl DiscoverFilters {
+impl BrowseFilters {
     pub fn is_default(&self) -> bool {
         self.active_count() == 0
     }
     /// Counts facets, not individual genres or year endpoints.
     pub fn active_count(&self) -> usize {
-        usize::from(self.sort != DiscoverSort::Popular)
+        usize::from(self.sort != BrowseSort::Popular)
             + usize::from(!self.genres.is_empty())
             + usize::from(self.years.is_some())
             + usize::from(self.min_rating.is_some())
@@ -221,11 +221,11 @@ mod tests {
     use super::*;
     #[test]
     fn counts_facets_and_defaults() {
-        let mut filters = DiscoverFilters::default();
+        let mut filters = BrowseFilters::default();
         assert!(filters.is_default());
         filters.genres.extend([28, 18]);
         assert_eq!(filters.active_count(), 1);
-        filters.sort = DiscoverSort::TopRated;
+        filters.sort = BrowseSort::TopRated;
         filters.years = Some(YearRange {
             from: 1990,
             to: 1999,
@@ -236,8 +236,8 @@ mod tests {
     }
     #[test]
     fn kind_switch_keeps_shared_genres_and_other_facets() {
-        let mut filters = DiscoverFilters {
-            sort: DiscoverSort::Newest,
+        let mut filters = BrowseFilters {
+            sort: BrowseSort::Newest,
             genres: [28, 18, 10765].into(),
             ..Default::default()
         };
@@ -245,7 +245,7 @@ mod tests {
         assert_eq!(filters.genres, [18, 10765].into());
         filters.retain_genres_for(MediaKind::Movie);
         assert_eq!(filters.genres, [18].into());
-        assert_eq!(filters.sort, DiscoverSort::Newest);
+        assert_eq!(filters.sort, BrowseSort::Newest);
     }
     #[test]
     fn rejects_invalid_ranges_ratings_and_genres() {
@@ -261,7 +261,7 @@ mod tests {
             },
         ] {
             assert!(
-                !DiscoverFilters {
+                !BrowseFilters {
                     years: Some(years),
                     ..Default::default()
                 }
@@ -269,14 +269,14 @@ mod tests {
             );
         }
         assert!(
-            !DiscoverFilters {
+            !BrowseFilters {
                 min_rating: Some(11),
                 ..Default::default()
             }
             .is_valid_for(MediaKind::Movie)
         );
         assert!(
-            !DiscoverFilters {
+            !BrowseFilters {
                 genres: [10759].into(),
                 ..Default::default()
             }

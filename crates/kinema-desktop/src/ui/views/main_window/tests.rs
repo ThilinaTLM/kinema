@@ -302,9 +302,9 @@ fn library_scope_reads_local_results_and_restores_each_scopes_context(cx: &mut T
     cx.run_until_parked();
     browse.read_with(cx, |b, _| assert_eq!(b.library_search(), "saved"));
     coordinator.read_with(cx, |c, _| assert_eq!(c.query, "Provider"));
-    // Back in Discover the provider query is restored, not Library text.
+    // Back in Browse the provider query is restored, not Library text.
     main.update(cx, |view, window, cx| {
-        view.switch_scope(Scope::Discover, window, cx)
+        view.switch_scope(Scope::Browse, window, cx)
     })
     .unwrap();
     draw(main, cx);
@@ -328,10 +328,10 @@ fn stale_discover_search_cannot_leak_into_library_or_provider(cx: &mut TestAppCo
         .advance_clock(Duration::from_millis(400));
     cx.run_until_parked();
     main.update(cx, |view, window, cx| {
-        view.switch_scope(Scope::Discover, window, cx)
+        view.switch_scope(Scope::Browse, window, cx)
     })
     .unwrap();
-    // A Discover edit is still inside its debounce window when the user
+    // A Browse edit is still inside its debounce window when the user
     // flips back to Library.
     type_in_search(main, "Other", cx);
     main.update(cx, |view, window, cx| {
@@ -349,7 +349,7 @@ fn stale_discover_search_cannot_leak_into_library_or_provider(cx: &mut TestAppCo
         assert_eq!(c.query, "Provider", "no provider fetch")
     });
     // Rapid back-and-forth settles on the provider's own query.
-    for scope in [Scope::Discover, Scope::Library, Scope::Discover] {
+    for scope in [Scope::Browse, Scope::Library, Scope::Browse] {
         main.update(cx, |view, window, cx| view.switch_scope(scope, window, cx))
             .unwrap();
     }
@@ -422,8 +422,8 @@ fn one_filters_chip_per_scope_collapses_to_icon_at_960(cx: &mut TestAppContext) 
     let (_, main) = fixture_window(cx);
     let mut visual = VisualTestContext::from_window(main.into(), cx);
     for (scope, selector, other) in [
-        (Scope::Library, "library-filters", "discover-filters"),
-        (Scope::Discover, "discover-filters", "library-filters"),
+        (Scope::Library, "library-filters", "browse-filters"),
+        (Scope::Browse, "browse-filters", "library-filters"),
     ] {
         main.update(cx, |view, window, cx| view.switch_scope(scope, window, cx))
             .unwrap();
@@ -449,17 +449,17 @@ fn one_filters_chip_per_scope_collapses_to_icon_at_960(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn scope_tab_click_switches_discover_and_library(cx: &mut TestAppContext) {
+fn scope_tab_click_switches_scope(cx: &mut TestAppContext) {
     let (_, main) = fixture_window(cx);
     let mut visual = VisualTestContext::from_window(main.into(), cx);
     visual.simulate_resize(size(px(1280.), px(800.)));
     let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
-    for expected in [Scope::Library, Scope::Discover, Scope::Library] {
+    for expected in [Scope::Library, Scope::Browse, Scope::Library] {
         draw(main, cx);
-        // Discover is the first tab, Library the second.
+        // Browse is the first tab, Library the second.
         let tabs = visual.debug_bounds("scope-toggle").expect("scope tabs");
         let x = match expected {
-            Scope::Discover => tabs.left() + tabs.size.width * 0.25,
+            Scope::Browse => tabs.left() + tabs.size.width * 0.25,
             Scope::Library => tabs.left() + tabs.size.width * 0.75,
         };
         visual.simulate_click(point(x, tabs.center().y), Modifiers::default());
@@ -475,7 +475,7 @@ fn header_tools_and_global_group_fit_inside_the_row(cx: &mut TestAppContext) {
     for width in [1280., 960.] {
         visual.simulate_resize(size(px(width), px(800.)));
         draw(main, cx);
-        let filters = visual.debug_bounds("discover-filters").unwrap();
+        let filters = visual.debug_bounds("browse-filters").unwrap();
         let global = visual.debug_bounds("toolbar-global").unwrap();
         // Transfers, divider, Settings and overflow: three icon targets at least.
         assert!(
@@ -519,9 +519,7 @@ fn header_is_a_title_bar_above_the_scrolling_page(cx: &mut TestAppContext) {
     // The header is a title bar: the wheel over it does not scroll the page.
     // Use the gap between the Filters chip and the global group, which is
     // empty title bar whatever the platform's leading inset.
-    let filters = visual
-        .debug_bounds("discover-filters")
-        .expect("filters chip");
+    let filters = visual.debug_bounds("browse-filters").expect("filters chip");
     let global = visual.debug_bounds("toolbar-global").expect("global group");
     let empty_header = point((filters.right() + global.left()) / 2., filters.center().y);
     visual.simulate_event(ScrollWheelEvent {

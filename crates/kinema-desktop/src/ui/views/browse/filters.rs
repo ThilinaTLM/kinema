@@ -1,7 +1,7 @@
 //! Header Filters popover bodies for both Browse scopes. Choices apply
 //! immediately; the host owns state and receives the next value.
 //!
-//! - Discover: provider-backed facets (sort, genres, release, rating) when TMDB
+//! - Browse: provider-backed facets (sort, genres, release, rating) when TMDB
 //!   Discover can serve them; otherwise only a sort of the loaded results, with
 //!   a note saying why the other facets are unavailable.
 //! - Library: watch status and sort of the local query.
@@ -13,20 +13,20 @@ use crate::{
 use gpui::{prelude::*, *};
 use kinema_core::{
     MediaKind,
-    discover::{DiscoverFilters, DiscoverSort, YearRange, genres_for},
+    browse_filters::{BrowseFilters, BrowseSort, YearRange, genres_for},
     library::{LibrarySort, WatchFilter},
 };
 use std::rc::Rc;
 
 type Apply<T> = Rc<dyn Fn(T, &mut Window, &mut App)>;
 
-/// Server-side Discover sorts, in display order.
-pub(crate) fn discover_sorts() -> [(DiscoverSort, &'static str); 4] {
+/// Server-side Browse sorts, in display order.
+pub(crate) fn browse_sorts() -> [(BrowseSort, &'static str); 4] {
     [
-        (DiscoverSort::Popular, "Popular"),
-        (DiscoverSort::TopRated, "Top rated"),
-        (DiscoverSort::Newest, "Newest"),
-        (DiscoverSort::Title, "Title A–Z"),
+        (BrowseSort::Popular, "Popular"),
+        (BrowseSort::TopRated, "Top rated"),
+        (BrowseSort::Newest, "Newest"),
+        (BrowseSort::Title, "Title A–Z"),
     ]
 }
 
@@ -55,34 +55,34 @@ pub(crate) fn rating_presets() -> [(Option<u8>, &'static str); 4] {
 
 /// Why provider facets are unavailable, if they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DiscoverMode {
+pub(crate) enum FilterMode {
     /// TMDB Discover serves every facet.
     Provider,
     /// A search is active; provider facets pause, loaded results can be sorted.
     Searching,
-    /// The active provider has no faceted Discover endpoint.
+    /// The active provider has no filtered endpoint.
     Unsupported,
 }
 
-/// Active count shown on the Discover chip for the current mode.
-pub(crate) fn discover_active(mode: DiscoverMode, filters: &DiscoverFilters, local: Sort) -> usize {
+/// Active count shown on the Browse chip for the current mode.
+pub(crate) fn browse_active(mode: FilterMode, filters: &BrowseFilters, local: Sort) -> usize {
     match mode {
-        DiscoverMode::Provider => filters.active_count(),
+        FilterMode::Provider => filters.active_count(),
         _ => usize::from(local != Sort::Provider),
     }
 }
 
-pub(crate) struct DiscoverPanel {
-    pub mode: DiscoverMode,
+pub(crate) struct BrowsePanel {
+    pub mode: FilterMode,
     pub kind: MediaKind,
-    pub filters: DiscoverFilters,
+    pub filters: BrowseFilters,
     /// Client-side order of loaded results, used when facets are unavailable.
     pub local: Sort,
-    pub apply: Apply<DiscoverFilters>,
+    pub apply: Apply<BrowseFilters>,
     pub apply_local: Apply<Sort>,
 }
 
-impl DiscoverPanel {
+impl BrowsePanel {
     pub(crate) fn render(self) -> FilterPanel {
         let Self {
             mode,
@@ -92,7 +92,7 @@ impl DiscoverPanel {
             apply,
             apply_local,
         } = self;
-        if mode != DiscoverMode::Provider {
+        if mode != FilterMode::Provider {
             let mut sort = FilterSection::new("Sort").hint("loaded results");
             for (value, label) in Sort::options() {
                 let apply_local = apply_local.clone();
@@ -105,10 +105,10 @@ impl DiscoverPanel {
             let panel = FilterPanel::new("Filters")
                 .section(sort)
                 .footer(match mode {
-                    DiscoverMode::Searching => {
+                    FilterMode::Searching => {
                         "Genre, release and rating filters pause while searching."
                     }
-                    _ => "Genre, release and rating filters need TMDB as the Discover provider.",
+                    _ => "Genre, release and rating filters need TMDB as the Browse provider.",
                 });
             return if local == Sort::Provider {
                 panel
@@ -120,8 +120,8 @@ impl DiscoverPanel {
         let choose = |id: String,
                       label: SharedString,
                       selected: bool,
-                      next: DiscoverFilters,
-                      apply: &Apply<DiscoverFilters>| {
+                      next: BrowseFilters,
+                      apply: &Apply<BrowseFilters>| {
             let apply = apply.clone();
             ChoiceChip::new(SharedString::from(id), label)
                 .selected(selected)
@@ -129,11 +129,11 @@ impl DiscoverPanel {
         };
 
         let mut sort = FilterSection::new("Sort");
-        for (value, label) in discover_sorts() {
+        for (value, label) in browse_sorts() {
             let mut next = filters.clone();
             next.sort = value;
             sort = sort.child(choose(
-                format!("discover-sort-{label}"),
+                format!("browse-sort-{label}"),
                 label.into(),
                 filters.sort == value,
                 next,
@@ -152,7 +152,7 @@ impl DiscoverPanel {
             }
             genres = genres.child(
                 choose(
-                    format!("discover-genre-{}", genre.id),
+                    format!("browse-genre-{}", genre.id),
                     genre.name.into(),
                     selected,
                     next,
@@ -167,7 +167,7 @@ impl DiscoverPanel {
             let mut next = filters.clone();
             next.years = value;
             release = release.child(choose(
-                format!("discover-release-{label}"),
+                format!("browse-release-{label}"),
                 label.into(),
                 filters.years == value,
                 next,
@@ -180,7 +180,7 @@ impl DiscoverPanel {
             let mut next = filters.clone();
             next.min_rating = value;
             rating = rating.child(choose(
-                format!("discover-rating-{label}"),
+                format!("browse-rating-{label}"),
                 label.into(),
                 filters.min_rating == value,
                 next,
@@ -196,7 +196,7 @@ impl DiscoverPanel {
         if filters.is_default() {
             panel
         } else {
-            panel.on_reset(move |window, cx| apply(DiscoverFilters::default(), window, cx))
+            panel.on_reset(move |window, cx| apply(BrowseFilters::default(), window, cx))
         }
     }
 }
@@ -265,24 +265,24 @@ mod tests {
                 .all(YearRange::is_valid)
         );
         assert_eq!(rating_presets()[0].0, None);
-        assert_eq!(discover_sorts()[0].0, DiscoverSort::default());
+        assert_eq!(browse_sorts()[0].0, BrowseSort::default());
     }
 
     #[::core::prelude::v1::test]
     fn active_count_follows_mode() {
-        let mut filters = DiscoverFilters::default();
+        let mut filters = BrowseFilters::default();
         filters.genres.insert(28);
         assert_eq!(
-            discover_active(DiscoverMode::Provider, &filters, Sort::Title),
+            browse_active(FilterMode::Provider, &filters, Sort::Title),
             1
         );
         // Provider facets are paused while searching; only the local sort counts.
         assert_eq!(
-            discover_active(DiscoverMode::Searching, &filters, Sort::Title),
+            browse_active(FilterMode::Searching, &filters, Sort::Title),
             1
         );
         assert_eq!(
-            discover_active(DiscoverMode::Unsupported, &filters, Sort::Provider),
+            browse_active(FilterMode::Unsupported, &filters, Sort::Provider),
             0
         );
     }

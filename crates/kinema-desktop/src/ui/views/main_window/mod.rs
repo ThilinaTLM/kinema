@@ -2,7 +2,7 @@
 use super::{
     browse::{
         Browse, BrowseRequest, LibraryFilters, OpenTitle, Scope, Sort,
-        filters::{self, DiscoverMode, DiscoverPanel},
+        filters::{self, BrowsePanel, FilterMode},
     },
     detail::{Detail, OpenDetailTitle},
 };
@@ -130,7 +130,7 @@ impl MainWindow {
         let browse = cx.new(|cx| Browse::new(coordinator.clone(), cx));
         let search = cx.new(|cx| {
             let mut s = SearchField::new(window, cx).shortcut_hint(SEARCH_HINT);
-            s.set_placeholder(Scope::Discover.search_placeholder(), cx);
+            s.set_placeholder(Scope::Browse.search_placeholder(), cx);
             s
         });
         let editor = search.read(cx).input();
@@ -181,8 +181,8 @@ impl MainWindow {
             ),
             cx.observe(&coordinator, |this, coordinator, cx| {
                 let query = coordinator.read(cx).query.clone();
-                // Library keeps its own search text; Discover's query never overwrites it.
-                if query != this.observed_query && this.browse.read(cx).scope() == Scope::Discover {
+                // Library keeps its own search text; Browse's query never overwrites it.
+                if query != this.observed_query && this.browse.read(cx).scope() == Scope::Browse {
                     this.observed_query = query.clone();
                     if this.search.read(cx).text(cx) != query {
                         this.search.update(cx, |s, cx| s.set_text(query, cx));
@@ -207,7 +207,7 @@ impl MainWindow {
                                 .update(cx, |b, cx| b.set_library(filters, &text, cx));
                         }
                     }
-                    Scope::Discover => {
+                    Scope::Browse => {
                         if submitted || this.coordinator.read(cx).query != text {
                             this.coordinator
                                 .update(cx, |c, cx| c.load(c.kind, text, false, cx));
@@ -219,7 +219,7 @@ impl MainWindow {
                 &browse,
                 window,
                 |this, _, request: &BrowseRequest, window, cx| match request {
-                    BrowseRequest::ShowDiscover => this.switch_scope(Scope::Discover, window, cx),
+                    BrowseRequest::ShowBrowse => this.switch_scope(Scope::Browse, window, cx),
                     BrowseRequest::ClearLibraryFilters => this.clear_library(cx),
                 },
             ),

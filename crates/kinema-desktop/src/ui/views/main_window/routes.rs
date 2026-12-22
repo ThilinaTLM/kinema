@@ -94,7 +94,7 @@ impl MainWindow {
         });
         cx.notify();
     }
-    /// Switch Discover/Library; each scope keeps its own search text, filters,
+    /// Switch scope; each scope keeps its own search text, filters,
     /// scroll and selection, so only the visible scope's state is shown.
     pub(super) fn switch_scope(
         &mut self,
@@ -112,7 +112,7 @@ impl MainWindow {
                 self.browse.read(cx).library_search().to_owned(),
                 scope.search_placeholder(),
             ),
-            Scope::Discover => (
+            Scope::Browse => (
                 self.coordinator.read(cx).query.clone(),
                 scope.search_placeholder(),
             ),

@@ -1,4 +1,4 @@
-//! Discover search across both kinds. A non-empty Discover query runs one
+//! Browse search across both kinds. A non-empty Browse query runs one
 //! request per kind in parallel on the catalog worker's per-kind search slots
 //! (Cinemeta) or per-kind TMDB search slots. Each [`SearchGroup`] owns its own
 //! `Resource`, generation space, pages and failure, so a late, failed or empty
@@ -172,7 +172,7 @@ impl SearchGroups {
 }
 
 impl AppCoordinator {
-    /// Discover shows grouped search results (both kinds) for a non-empty query.
+    /// Browse shows grouped search results (both kinds) for a non-empty query.
     pub(crate) fn searching(&self) -> bool {
         !self.query.trim().is_empty()
     }

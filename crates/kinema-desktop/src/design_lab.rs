@@ -100,7 +100,7 @@ const SCENES: [&str; 65] = [
     "browse-live-tmdb",
     "browse-live-empty",
     "browse-live-failure",
-    // Discover search grouped by kind: both groups, Series failed, Series loading.
+    // Browse search grouped by kind: both groups, Series failed, Series loading.
     "browse-live-search",
     "browse-live-search-partial",
     "browse-live-search-loading",

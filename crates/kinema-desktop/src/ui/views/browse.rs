@@ -25,7 +25,7 @@ use crate::{
 use gpui::{prelude::*, *};
 use kinema_core::{
     MediaKind,
-    discover::DiscoverFilters,
+    browse_filters::BrowseFilters,
     search_groups::{GROUP_ORDER, GroupFooter, GroupView, SearchView, group_index, search_view},
 };
 use layout::{LoadingLayout, SearchRow, card_rows, navigate_rows, search_rows};
@@ -136,7 +136,7 @@ impl EventEmitter<OpenTitle> for Browse {}
 /// Empty-state actions the window handles because it owns the toolbar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BrowseRequest {
-    ShowDiscover,
+    ShowBrowse,
     ClearLibraryFilters,
 }
 impl EventEmitter<BrowseRequest> for Browse {}
@@ -170,14 +170,14 @@ impl MenuSig {
     }
 }
 
-/// What the grid shows; a change resets scroll and selection. Discover facets
+/// What the grid shows; a change resets scroll and selection. Browse facets
 /// are part of it because a new facet set is a new result list.
 type Subject = (
     Scope,
     MediaKind,
     String,
     Option<LibraryFilters>,
-    Option<DiscoverFilters>,
+    Option<BrowseFilters>,
 );
 
 struct Cell {
@@ -206,7 +206,7 @@ pub(crate) struct Browse {
     /// Row to scroll to once the restored scope has cards again.
     pending_scroll: Option<usize>,
     artwork_generation: u64,
-    /// Discover is showing grouped search results (both kinds).
+    /// Browse is showing grouped search results (both kinds).
     search_mode: bool,
     /// Scroller for grouped search; its direct children are `search_rows`.
     search_scroll: ScrollHandle,
@@ -242,8 +242,8 @@ impl Browse {
             cols: 2,
             page_request_generation: None,
             last_visible: Default::default(),
-            subject: (Scope::Discover, MediaKind::Movie, String::new(), None, None),
-            scope: Scope::Discover,
+            subject: (Scope::Browse, MediaKind::Movie, String::new(), None, None),
+            scope: Scope::Browse,
             contexts: Default::default(),
             library: LibraryFilters::default(),
             pending_scroll: None,
@@ -258,7 +258,7 @@ impl Browse {
             _observation: observation,
         }
     }
-    /// Fixed brand wash over the canvas: identical for Discover and Library and
+    /// Fixed brand wash over the canvas: identical for Browse and Library and
     /// never derived from artwork. GPUI has no radial gradient, so each glow is a
     /// diagonal linear fade anchored in its corner.
     fn brand_wash(&self, cx: &App) -> impl IntoElement {
@@ -355,7 +355,7 @@ impl Browse {
         if reload {
             match scope {
                 Scope::Library => self.reload_library(cx),
-                Scope::Discover => self.revisit(cx),
+                Scope::Browse => self.revisit(cx),
             }
         }
         cx.notify();
@@ -375,15 +375,15 @@ impl Browse {
     }
     /// The window came back to the foreground, possibly after a long time.
     pub(crate) fn window_activated(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.scope == Scope::Discover && !self.touched(window, cx) {
+        if self.scope == Scope::Browse && !self.touched(window, cx) {
             self.revisit(cx);
         }
     }
     fn current_subject(&self, cx: &App) -> Subject {
         let state = self.coordinator.read(cx);
         match self.scope {
-            Scope::Discover => (
-                Scope::Discover,
+            Scope::Browse => (
+                Scope::Browse,
                 // Search covers both kinds: the kind control is not its subject.
                 if state.searching() {
                     MediaKind::Movie
@@ -393,8 +393,8 @@ impl Browse {
                 state.query.clone(),
                 None,
                 state
-                    .discover_filters_apply()
-                    .then(|| state.discover_filters().clone()),
+                    .browse_filters_apply()
+                    .then(|| state.browse_filters().clone()),
             ),
             Scope::Library => (
                 Scope::Library,
@@ -454,19 +454,19 @@ impl Browse {
     }
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let subject = self.current_subject(cx);
-        if self.scope == Scope::Discover {
+        if self.scope == Scope::Browse {
             let touched = self.touched(window, cx);
             // A plain flag for the next page result; nothing needs a redraw.
             self.coordinator
                 .update(cx, |c, _| c.note_browse_touched(touched));
         }
         let state = self.coordinator.read(cx);
-        let search_mode = self.scope == Scope::Discover && state.searching();
+        let search_mode = self.scope == Scope::Browse && state.searching();
         let search_groups =
             search_mode.then(|| GROUP_ORDER.map(|kind| state.search.group(kind).titles.clone()));
         let browse_kind = state.kind;
         let mut titles = match self.scope {
-            Scope::Discover => state.titles.clone(),
+            Scope::Browse => state.titles.clone(),
             Scope::Library => state.library_titles.clone(),
         };
         // A same-query Library reload (or a failed one) with no rows yet keeps the
@@ -504,7 +504,7 @@ impl Browse {
         }
 
         // Provider facets order results server-side; the local sort only applies
-        // where they cannot (search, or a provider without faceted Discover).
+        // where they cannot (search, or a provider without server-side filters).
         let sort = self.sort;
         let sort_titles = |titles: &mut Vec<BrowseTitle>| match sort {
             Sort::Provider => {}
@@ -527,9 +527,7 @@ impl Browse {
                     group
                 })
                 .collect();
-        } else if self.scope == Scope::Discover
-            && !self.coordinator.read(cx).discover_filters_apply()
-        {
+        } else if self.scope == Scope::Browse && !self.coordinator.read(cx).browse_filters_apply() {
             sort_titles(&mut titles);
         }
         if self.cells.iter().map(|c| &c.title).eq(titles.iter()) {
@@ -825,7 +823,7 @@ impl Browse {
                 if library {
                     "browse-stale-library"
                 } else {
-                    "browse-stale-discover"
+                    "browse-stale-page"
                 },
                 AlertTone::Warning,
                 "Showing previous results",
@@ -856,7 +854,7 @@ fn group_label(kind: MediaKind) -> (&'static str, &'static str) {
 }
 
 impl Browse {
-    /// Grouped Discover search: Movies then Series, each with its own loading,
+    /// Grouped search: Movies then Series, each with its own loading,
     /// failure, empty and "show more" state. Returns the element and whether
     /// it is the scrolling list (which insets itself under the header).
     fn search_content(
@@ -1214,8 +1212,8 @@ impl Render for Browse {
                     (
                         "Your Library is empty".to_owned(),
                         "Save movies and series with the bookmark on their posters.",
-                        "Browse Discover",
-                        BrowseRequest::ShowDiscover,
+                        "Open Browse",
+                        BrowseRequest::ShowBrowse,
                     )
                 };
                 div()

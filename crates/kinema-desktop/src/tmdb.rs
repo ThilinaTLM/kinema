@@ -7,10 +7,10 @@ use std::{collections::HashSet, fmt, io::Read, time::Duration};
 
 use kinema_core::{
     MediaKind,
+    browse_filters::{BrowseFilters, BrowseSort},
     catalog::{
         CastMember, CatalogDisplay, CatalogEpisode, ImdbId, ImdbRating, SearchQuery, TitleFacts,
     },
-    discover::{DiscoverFilters, DiscoverSort},
 };
 use reqwest::{
     Url,
@@ -40,7 +40,7 @@ pub enum TmdbQuery {
     Discover {
         kind: MediaKind,
         page: u32,
-        filters: DiscoverFilters,
+        filters: BrowseFilters,
     },
     Search {
         query: SearchQuery,
@@ -611,14 +611,14 @@ fn civil_date(days_since_epoch: i64) -> String {
 fn discover_request(
     kind: MediaKind,
     page: u32,
-    filters: &DiscoverFilters,
+    filters: &BrowseFilters,
 ) -> (String, Vec<(&'static str, String)>) {
     discover_request_on(kind, page, filters, &utc_today())
 }
 fn discover_request_on(
     kind: MediaKind,
     page: u32,
-    filters: &DiscoverFilters,
+    filters: &BrowseFilters,
     today: &str,
 ) -> (String, Vec<(&'static str, String)>) {
     if filters.is_default() {
@@ -628,12 +628,12 @@ fn discover_request_on(
         );
     }
     let sort = match (filters.sort, kind) {
-        (DiscoverSort::Popular, _) => "popularity.desc",
-        (DiscoverSort::TopRated, _) => "vote_average.desc",
-        (DiscoverSort::Newest, MediaKind::Movie) => "primary_release_date.desc",
-        (DiscoverSort::Newest, MediaKind::Series) => "first_air_date.desc",
-        (DiscoverSort::Title, MediaKind::Movie) => "title.asc",
-        (DiscoverSort::Title, MediaKind::Series) => "name.asc",
+        (BrowseSort::Popular, _) => "popularity.desc",
+        (BrowseSort::TopRated, _) => "vote_average.desc",
+        (BrowseSort::Newest, MediaKind::Movie) => "primary_release_date.desc",
+        (BrowseSort::Newest, MediaKind::Series) => "first_air_date.desc",
+        (BrowseSort::Title, MediaKind::Movie) => "title.asc",
+        (BrowseSort::Title, MediaKind::Series) => "name.asc",
     };
     let mut params = vec![
         ("sort_by", sort.into()),
@@ -661,7 +661,7 @@ fn discover_request_on(
     // Newest means already released: without a ceiling TMDB lists announced
     // titles with far-future dates first. ISO dates compare lexically.
     let ceiling = filters.years.map(|years| format!("{:04}-12-31", years.to));
-    let ceiling = match (filters.sort == DiscoverSort::Newest, ceiling) {
+    let ceiling = match (filters.sort == BrowseSort::Newest, ceiling) {
         (true, Some(end)) => Some(end.min(today.to_owned())),
         (true, None) => Some(today.to_owned()),
         (false, end) => end,
@@ -672,7 +672,7 @@ fn discover_request_on(
     if let Some(rating) = filters.min_rating {
         params.push(("vote_average.gte", rating.to_string()));
     }
-    if filters.sort == DiscoverSort::TopRated || filters.min_rating.is_some() {
+    if filters.sort == BrowseSort::TopRated || filters.min_rating.is_some() {
         params.push(("vote_count.gte", DISCOVER_VOTE_FLOOR.into()));
     }
     (format!("discover/{}", kind_path(kind)), params)
@@ -1381,7 +1381,7 @@ mod tests {
     }
     #[test]
     fn discover_requests_encode_all_facets_for_each_kind() {
-        use kinema_core::discover::YearRange;
+        use kinema_core::browse_filters::YearRange;
         for (kind, genre, date, sort) in [
             (MediaKind::Movie, 28, "primary_release_date", "title.asc"),
             (MediaKind::Series, 10759, "first_air_date", "name.asc"),
@@ -1389,8 +1389,8 @@ mod tests {
             let query = TmdbQuery::Discover {
                 kind,
                 page: 2,
-                filters: DiscoverFilters {
-                    sort: DiscoverSort::Title,
+                filters: BrowseFilters {
+                    sort: BrowseSort::Title,
                     genres: [18, genre].into(),
                     years: Some(YearRange {
                         from: 1990,
@@ -1436,14 +1436,14 @@ mod tests {
         assert_eq!(civil_date(0), "1970-01-01");
         assert_eq!(civil_date(11_016), "2000-02-29");
         assert_eq!(civil_date(20_753), "2026-10-27");
-        let params = |filters: &DiscoverFilters| {
+        let params = |filters: &BrowseFilters| {
             discover_request_on(MediaKind::Movie, 1, filters, "2026-10-27")
                 .1
                 .into_iter()
                 .collect::<std::collections::HashMap<_, _>>()
         };
-        let mut filters = DiscoverFilters {
-            sort: DiscoverSort::Newest,
+        let mut filters = BrowseFilters {
+            sort: BrowseSort::Newest,
             ..Default::default()
         };
         assert_eq!(
@@ -1452,7 +1452,7 @@ mod tests {
                 .map(String::as_str),
             Some("2026-10-27")
         );
-        filters.years = Some(kinema_core::discover::YearRange {
+        filters.years = Some(kinema_core::browse_filters::YearRange {
             from: 2020,
             to: 2029,
         });
@@ -1462,7 +1462,7 @@ mod tests {
                 .map(String::as_str),
             Some("2026-10-27")
         );
-        filters.years = Some(kinema_core::discover::YearRange {
+        filters.years = Some(kinema_core::browse_filters::YearRange {
             from: 1990,
             to: 1999,
         });
@@ -1473,7 +1473,7 @@ mod tests {
             Some("1999-12-31")
         );
         // Other sorts keep the decade ceiling and never add one by themselves.
-        filters.sort = DiscoverSort::Title;
+        filters.sort = BrowseSort::Title;
         filters.years = None;
         assert!(!params(&filters).contains_key("primary_release_date.lte"));
     }
@@ -1481,11 +1481,11 @@ mod tests {
     fn discover_sort_requests_and_default_popular_fallback() {
         for kind in [MediaKind::Movie, MediaKind::Series] {
             for sort in [
-                DiscoverSort::Popular,
-                DiscoverSort::TopRated,
-                DiscoverSort::Newest,
+                BrowseSort::Popular,
+                BrowseSort::TopRated,
+                BrowseSort::Newest,
             ] {
-                let filters = DiscoverFilters {
+                let filters = BrowseFilters {
                     sort,
                     ..Default::default()
                 };
@@ -1499,7 +1499,7 @@ mod tests {
                         c.fetch(&query)
                     });
                 ok(result);
-                if sort == DiscoverSort::Popular {
+                if sort == BrowseSort::Popular {
                     assert!(request.starts_with(&format!("GET /3/{}/popular?", kind_path(kind))));
                     assert!(!request.contains("sort_by="));
                     assert_eq!(
@@ -1507,7 +1507,7 @@ mod tests {
                         ok(cache_query_identity(&TmdbQuery::Browse { kind, page: 1 }))
                     );
                 } else {
-                    let expected = if sort == DiscoverSort::TopRated {
+                    let expected = if sort == BrowseSort::TopRated {
                         "vote_average.desc"
                     } else if kind == MediaKind::Movie {
                         "primary_release_date.desc"
@@ -1517,7 +1517,7 @@ mod tests {
                     assert!(request.contains(&format!("sort_by={expected}")));
                     assert_eq!(
                         request.contains("vote_count.gte=100"),
-                        sort == DiscoverSort::TopRated
+                        sort == BrowseSort::TopRated
                     );
                 }
             }
@@ -1525,35 +1525,35 @@ mod tests {
     }
     #[test]
     fn discover_cache_keys_separate_every_facet_and_validate_decode() {
-        use kinema_core::discover::YearRange;
-        let base = DiscoverFilters::default();
+        use kinema_core::browse_filters::YearRange;
+        let base = BrowseFilters::default();
         let mut identities = HashSet::new();
         for filters in [
             base.clone(),
-            DiscoverFilters {
-                sort: DiscoverSort::TopRated,
+            BrowseFilters {
+                sort: BrowseSort::TopRated,
                 ..base.clone()
             },
-            DiscoverFilters {
+            BrowseFilters {
                 genres: [18].into(),
                 ..base.clone()
             },
-            DiscoverFilters {
+            BrowseFilters {
                 genres: [18, 35].into(),
                 ..base.clone()
             },
-            DiscoverFilters {
+            BrowseFilters {
                 years: Some(YearRange {
                     from: 1990,
                     to: 1999,
                 }),
                 ..base.clone()
             },
-            DiscoverFilters {
+            BrowseFilters {
                 min_rating: Some(7),
                 ..base.clone()
             },
-            DiscoverFilters {
+            BrowseFilters {
                 min_rating: Some(8),
                 ..base.clone()
             },
@@ -1571,11 +1571,11 @@ mod tests {
             }
         }
         for filters in [
-            DiscoverFilters {
+            BrowseFilters {
                 min_rating: Some(11),
                 ..base.clone()
             },
-            DiscoverFilters {
+            BrowseFilters {
                 genres: [10759].into(),
                 ..base
             },

@@ -16,26 +16,26 @@ pub(crate) const PAGE_SIZE: usize = 60;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Scope {
     #[default]
-    Discover,
+    Browse,
     Library,
 }
 impl Scope {
     pub(crate) const fn index(self) -> usize {
         match self {
-            Self::Discover => 0,
+            Self::Browse => 0,
             Self::Library => 1,
         }
     }
-    /// Discover search covers both kinds, whatever the kind control shows.
+    /// Browse search covers both kinds, whatever the kind control shows.
     pub(crate) fn search_placeholder(self) -> &'static str {
         match self {
             Self::Library => "Search your Library…",
-            Self::Discover => "Search movies and series…",
+            Self::Browse => "Search movies and series…",
         }
     }
 }
 
-/// Library controls; Discover keeps its own provider kind/sort in the coordinator.
+/// Library controls; Browse keeps its own provider kind/sort in the coordinator.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LibraryFilters {
     pub kind: LibraryKind,

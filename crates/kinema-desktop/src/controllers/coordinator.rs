@@ -54,8 +54,8 @@ use crate::{
 use gpui::*;
 use kinema_core::{
     MediaKind,
+    browse_filters::BrowseFilters,
     catalog::{CatalogTitle, ImdbId, TitleDetails},
-    discover::DiscoverFilters,
     provider::ProviderId,
     sources::{IndexerKind, PlaybackTarget},
 };
@@ -340,14 +340,14 @@ pub struct AppCoordinator {
     embedded_replays: std::collections::HashMap<u64, String>,
     pub(crate) collection: Resource<Vec<BrowseTitle>>,
     pub(crate) titles: Vec<BrowseTitle>,
-    /// Discover search results, one group per kind (see `search`).
+    /// Browse search results, one group per kind (see `search`).
     pub(crate) search: search::SearchGroups,
     pub(crate) details: Resource<TitleDetails>,
     pub(crate) sources: Resource<SourceSet>,
     pub(crate) tmdb_details: Resource<TmdbDetails>,
     pub kind: MediaKind,
     pub query: String,
-    discover_filters: DiscoverFilters,
+    browse_filters: BrowseFilters,
     pub notice: Option<String>,
     /// What [`Self::notice`] is about; its toast label and tone.
     pub(crate) notice_topic: NoticeTopic,
@@ -467,7 +467,7 @@ impl AppCoordinator {
             tmdb_details: Resource::default(),
             kind: MediaKind::Movie,
             query: String::new(),
-            discover_filters: DiscoverFilters::default(),
+            browse_filters: BrowseFilters::default(),
             notice: None,
             notice_topic: NoticeTopic::Service,
             quit_requested: false,
@@ -567,7 +567,7 @@ impl AppCoordinator {
             tmdb_details: Resource::default(),
             kind: MediaKind::Movie,
             query: String::new(),
-            discover_filters: DiscoverFilters::default(),
+            browse_filters: BrowseFilters::default(),
             notice: None,
             notice_topic: NoticeTopic::Service,
             quit_requested: false,
@@ -606,19 +606,19 @@ impl AppCoordinator {
             fixture_sources: Default::default(),
         }
     }
-    pub fn discover_filters(&self) -> &DiscoverFilters {
-        &self.discover_filters
+    pub fn browse_filters(&self) -> &BrowseFilters {
+        &self.browse_filters
     }
-    /// Facets apply only to TMDB Discover, never search or Cinemeta.
-    pub fn discover_filters_apply(&self) -> bool {
+    /// Facets apply only to TMDB Browse, never search or Cinemeta.
+    pub fn browse_filters_apply(&self) -> bool {
         self.query.trim().is_empty() && self.provider() == ProviderId::Tmdb
     }
-    pub fn set_discover_filters(&mut self, mut filters: DiscoverFilters, cx: &mut Context<Self>) {
+    pub fn set_browse_filters(&mut self, mut filters: BrowseFilters, cx: &mut Context<Self>) {
         filters.retain_genres_for(self.kind);
-        if !filters.is_valid_for(self.kind) || self.discover_filters == filters {
+        if !filters.is_valid_for(self.kind) || self.browse_filters == filters {
             return;
         }
-        self.discover_filters = filters;
+        self.browse_filters = filters;
         // Cancel against the old resource generation before replacing it.
         self.cancel_collection();
         self.reload_collection(cx);
@@ -640,7 +640,7 @@ impl AppCoordinator {
             searching = !query.trim().is_empty(),
             "UI collection load requested"
         );
-        self.discover_filters.retain_genres_for(kind);
+        self.browse_filters.retain_genres_for(kind);
         if let Some(source) = &self.fixture {
             self.kind = kind;
             self.query = query;
@@ -768,7 +768,7 @@ impl AppCoordinator {
             let worker = self.worker.as_ref().map_err(Clone::clone)?;
             // Searches run per kind in `search`; this is the browse grid only.
             if self.provider() == ProviderId::Tmdb {
-                let query = if self.discover_filters.is_default() {
+                let query = if self.browse_filters.is_default() {
                     TmdbQuery::Browse {
                         kind: self.kind,
                         page: self.offset + 1,
@@ -777,7 +777,7 @@ impl AppCoordinator {
                     TmdbQuery::Discover {
                         kind: self.kind,
                         page: self.offset + 1,
-                        filters: self.discover_filters.clone(),
+                        filters: self.browse_filters.clone(),
                     }
                 };
                 self.tmdb_request = Some(query.clone());
@@ -3904,7 +3904,7 @@ mod discover_filter_tests {
     use super::*;
     use ::core::prelude::v1::test;
     use gpui::{AppContext, TestAppContext};
-    use kinema_core::discover::DiscoverSort;
+    use kinema_core::browse_filters::BrowseSort;
 
     #[test]
     fn filter_changes_replace_generation_search_ignores_and_kind_prunes_genres() {
@@ -3921,27 +3921,27 @@ mod discover_filter_tests {
             c.settings = Some(settings);
             c.tmdb_credential = Some(CredentialState::Present);
             let old = c.collection.generation();
-            let filters = DiscoverFilters {
-                sort: DiscoverSort::Newest,
+            let filters = BrowseFilters {
+                sort: BrowseSort::Newest,
                 genres: [18, 28].into(),
                 ..Default::default()
             };
-            c.set_discover_filters(filters.clone(), cx);
-            assert_eq!(c.discover_filters(), &filters);
-            assert!(c.discover_filters_apply());
+            c.set_browse_filters(filters.clone(), cx);
+            assert_eq!(c.browse_filters(), &filters);
+            assert!(c.browse_filters_apply());
             assert!(c.collection.generation() > old);
             assert!(!c.collection.fetched(old, vec![], 0));
             let current = c.collection.generation();
-            c.set_discover_filters(filters, cx);
+            c.set_browse_filters(filters, cx);
             assert_eq!(c.collection.generation(), current);
             c.load(MediaKind::Series, " query ".into(), false, cx);
-            assert!(!c.discover_filters_apply());
-            assert_eq!(c.discover_filters().genres, [18].into());
-            assert_eq!(c.discover_filters().sort, DiscoverSort::Newest);
+            assert!(!c.browse_filters_apply());
+            assert_eq!(c.browse_filters().genres, [18].into());
+            assert_eq!(c.browse_filters().sort, BrowseSort::Newest);
             c.load(MediaKind::Series, "  ".into(), false, cx);
-            assert!(c.discover_filters_apply());
+            assert!(c.browse_filters_apply());
             c.tmdb_credential = Some(CredentialState::Missing);
-            assert!(!c.discover_filters_apply());
+            assert!(!c.browse_filters_apply());
         });
     }
 }

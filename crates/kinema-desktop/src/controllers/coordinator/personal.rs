@@ -1028,7 +1028,7 @@ impl AppCoordinator {
             _ => None,
         }
     }
-    /// Same lazy season path as Discover; local canonical rows remain visible on failure.
+    /// Same lazy season path as provider titles; local canonical rows remain visible on failure.
     pub(crate) fn load_local_season(
         &mut self,
         title: &BrowseTitle,

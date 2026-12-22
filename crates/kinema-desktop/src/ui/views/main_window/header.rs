@@ -4,7 +4,7 @@ use super::*;
 /// Header controls. Every view composes the same primitives (see
 /// `ui::blocks::toolbar`), so only the slot contents differ between routes.
 impl MainWindow {
-    /// Discover/Library as text tabs with the lamp underline; the
+    /// Browse/Library as text tabs with the lamp underline; the
     /// selected tab is the current scope.
     pub(super) fn scope_control(&self, scope: Scope, cx: &mut Context<Self>) -> AnyElement {
         let weak = cx.entity().downgrade();
@@ -14,7 +14,7 @@ impl MainWindow {
             .child(
                 Tabs::new(
                     "scope",
-                    [Scope::Discover, Scope::Library]
+                    [Scope::Browse, Scope::Library]
                         .map(|scope| (scope, SharedString::from(scope_face(scope).1))),
                     scope,
                 )
@@ -27,7 +27,7 @@ impl MainWindow {
             .into_any_element()
     }
 
-    /// Movies/Series (Discover) or All/Movies/Series (Library), always
+    /// Movies/Series (Browse) or All/Movies/Series (Library), always
     /// visible; glyphs only in a compact header.
     pub(super) fn kind_control(
         &self,
@@ -94,13 +94,13 @@ impl MainWindow {
                 "library-filters",
                 filters::library_active(&self.browse.read(cx).library_filters()),
             ),
-            Scope::Discover => {
+            Scope::Browse => {
                 let c = self.coordinator.read(cx);
                 (
-                    "discover-filters",
-                    filters::discover_active(
-                        self.discover_mode(cx),
-                        c.discover_filters(),
+                    "browse-filters",
+                    filters::browse_active(
+                        self.filter_mode(cx),
+                        c.browse_filters(),
                         self.browse.read(cx).sort,
                     ),
                 )
@@ -108,7 +108,7 @@ impl MainWindow {
         };
         let browse = self.browse.clone();
         let coordinator = self.coordinator.clone();
-        let mode = self.discover_mode(cx);
+        let mode = self.filter_mode(cx);
         div()
             .debug_selector(move || selector.into())
             .child(
@@ -130,17 +130,17 @@ impl MainWindow {
                             })
                             .into_any_element()
                         }
-                        Scope::Discover => {
+                        Scope::Browse => {
                             let c = coordinator.read(cx);
                             let apply_to = coordinator.clone();
                             let sort_in = browse.clone();
-                            DiscoverPanel {
+                            BrowsePanel {
                                 mode,
                                 kind: c.kind,
-                                filters: c.discover_filters().clone(),
+                                filters: c.browse_filters().clone(),
                                 local: browse.read(cx).sort,
                                 apply: Rc::new(move |next, _, cx| {
-                                    apply_to.update(cx, |c, cx| c.set_discover_filters(next, cx))
+                                    apply_to.update(cx, |c, cx| c.set_browse_filters(next, cx))
                                 }),
                                 apply_local: Rc::new(move |sort: Sort, _, cx| {
                                     sort_in.update(cx, |b, cx| {
@@ -157,14 +157,14 @@ impl MainWindow {
             .into_any_element()
     }
 
-    pub(super) fn discover_mode(&self, cx: &App) -> DiscoverMode {
+    pub(super) fn filter_mode(&self, cx: &App) -> FilterMode {
         let c = self.coordinator.read(cx);
-        if c.discover_filters_apply() {
-            DiscoverMode::Provider
+        if c.browse_filters_apply() {
+            FilterMode::Provider
         } else if c.provider() == ProviderId::Tmdb {
-            DiscoverMode::Searching
+            FilterMode::Searching
         } else {
-            DiscoverMode::Unsupported
+            FilterMode::Unsupported
         }
     }
 
@@ -247,7 +247,7 @@ impl MainWindow {
 
 pub(super) fn scope_face(scope: Scope) -> (IconName, &'static str) {
     match scope {
-        Scope::Discover => (IconName::Compass, "Discover"),
+        Scope::Browse => (IconName::Film, "Browse"),
         Scope::Library => (IconName::Library, "Library"),
     }
 }
