@@ -289,7 +289,7 @@ impl RenderOnce for Carousel {
                     div()
                         .w_full()
                         .px(inset)
-                        .child(header(&p, &m, title, self.count, trailing)),
+                        .child(header(&p, &m, title, false, self.count, trailing)),
                 )
             })
             .child(

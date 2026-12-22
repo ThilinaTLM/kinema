@@ -1163,7 +1163,7 @@ impl Browse {
                 GroupRow::Header(group) => {
                     let kind = GROUP_ORDER[*group];
                     let count = self.group_sizes[*group];
-                    let mut section = Section::new(group_label(kind).0);
+                    let mut section = Section::new(group_label(kind).0).overline();
                     if count > 0 {
                         section = section.count(count);
                     }
