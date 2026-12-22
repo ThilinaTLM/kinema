@@ -10,6 +10,8 @@
 //! `needs_quit_confirmation` includes pending launches, not just active sessions.
 mod continuity;
 mod credentials;
+mod discover;
+mod feed_refresh;
 mod library_export;
 mod neighbours;
 mod personal;
@@ -20,6 +22,7 @@ pub(crate) use continuity::EpisodeLaunch;
 #[cfg(all(test, feature = "ui-probe-test"))]
 pub(crate) use continuity::{NeighbourEvent, SessionProbe, SwapError, SwapRequest, SwapStep};
 pub use credentials::CredentialCheck;
+pub(crate) use discover::DiscoverRow;
 pub(crate) use library_export::ExportStatus;
 pub use neighbours::DirectPlay;
 use neighbours::FlowStore;
@@ -53,8 +56,8 @@ use crate::{
 use gpui::*;
 use kinema_core::{
     MediaKind,
+    browse_filters::BrowseFilters,
     catalog::{CatalogTitle, ImdbId, TitleDetails},
-    discover::DiscoverFilters,
     provider::ProviderId,
     sources::{IndexerKind, PlaybackTarget},
 };
@@ -339,14 +342,16 @@ pub struct AppCoordinator {
     embedded_replays: std::collections::HashMap<u64, String>,
     pub(crate) collection: Resource<Vec<BrowseTitle>>,
     pub(crate) titles: Vec<BrowseTitle>,
-    /// Discover search results, one group per kind (see `search`).
+    /// The personalized Discover page (see `discover`).
+    pub(crate) discover: discover::Discover,
+    /// Browse search results, one group per kind (see `search`).
     pub(crate) search: search::SearchGroups,
     pub(crate) details: Resource<TitleDetails>,
     pub(crate) sources: Resource<SourceSet>,
     pub(crate) tmdb_details: Resource<TmdbDetails>,
     pub kind: MediaKind,
     pub query: String,
-    discover_filters: DiscoverFilters,
+    browse_filters: BrowseFilters,
     pub notice: Option<String>,
     /// What [`Self::notice`] is about; its toast label and tone.
     pub(crate) notice_topic: NoticeTopic,
@@ -357,6 +362,10 @@ pub struct AppCoordinator {
     exhausted: bool,
     request: Option<(Ask, u64)>,
     tmdb_request: Option<TmdbQuery>,
+    /// Browse has to load, but Discover is shown: it loads when it is opened.
+    browse_deferred: bool,
+    /// Automatic refresh of old Browse pages (see `feed_refresh`).
+    page_refresh: feed_refresh::PageRefresh,
     detail_request: Option<(MetadataAction, u64)>,
     source_request: Option<(Ask, u64)>,
     fixture: Option<Vec<BrowseTitle>>,
@@ -458,13 +467,14 @@ impl AppCoordinator {
             embedded_replays: Default::default(),
             collection: Resource::default(),
             titles: Vec::new(),
+            discover: Default::default(),
             search: Default::default(),
             details: Resource::default(),
             sources: Resource::default(),
             tmdb_details: Resource::default(),
             kind: MediaKind::Movie,
             query: String::new(),
-            discover_filters: DiscoverFilters::default(),
+            browse_filters: BrowseFilters::default(),
             notice: None,
             notice_topic: NoticeTopic::Service,
             quit_requested: false,
@@ -474,6 +484,8 @@ impl AppCoordinator {
             exhausted: false,
             request: None,
             tmdb_request: None,
+            browse_deferred: false,
+            page_refresh: Default::default(),
             detail_request: None,
             source_request: None,
             fixture: None,
@@ -557,13 +569,14 @@ impl AppCoordinator {
             embedded_replays: Default::default(),
             collection,
             titles: titles.clone(),
+            discover: Default::default(),
             search: Default::default(),
             details: Resource::default(),
             sources: Resource::default(),
             tmdb_details: Resource::default(),
             kind: MediaKind::Movie,
             query: String::new(),
-            discover_filters: DiscoverFilters::default(),
+            browse_filters: BrowseFilters::default(),
             notice: None,
             notice_topic: NoticeTopic::Service,
             quit_requested: false,
@@ -573,6 +586,8 @@ impl AppCoordinator {
             exhausted: true,
             request: None,
             tmdb_request: None,
+            browse_deferred: false,
+            page_refresh: Default::default(),
             detail_request: None,
             source_request: None,
             fixture: Some(titles),
@@ -601,19 +616,19 @@ impl AppCoordinator {
             fixture_sources: Default::default(),
         }
     }
-    pub fn discover_filters(&self) -> &DiscoverFilters {
-        &self.discover_filters
+    pub fn browse_filters(&self) -> &BrowseFilters {
+        &self.browse_filters
     }
-    /// Facets apply only to TMDB Discover, never search or Cinemeta.
-    pub fn discover_filters_apply(&self) -> bool {
+    /// Facets apply only to TMDB Browse, never search or Cinemeta.
+    pub fn browse_filters_apply(&self) -> bool {
         self.query.trim().is_empty() && self.provider() == ProviderId::Tmdb
     }
-    pub fn set_discover_filters(&mut self, mut filters: DiscoverFilters, cx: &mut Context<Self>) {
+    pub fn set_browse_filters(&mut self, mut filters: BrowseFilters, cx: &mut Context<Self>) {
         filters.retain_genres_for(self.kind);
-        if !filters.is_valid_for(self.kind) || self.discover_filters == filters {
+        if !filters.is_valid_for(self.kind) || self.browse_filters == filters {
             return;
         }
-        self.discover_filters = filters;
+        self.browse_filters = filters;
         // Cancel against the old resource generation before replacing it.
         self.cancel_collection();
         self.reload_collection(cx);
@@ -635,7 +650,7 @@ impl AppCoordinator {
             searching = !query.trim().is_empty(),
             "UI collection load requested"
         );
-        self.discover_filters.retain_genres_for(kind);
+        self.browse_filters.retain_genres_for(kind);
         if let Some(source) = &self.fixture {
             self.kind = kind;
             self.query = query;
@@ -680,6 +695,7 @@ impl AppCoordinator {
             return;
         }
         self.cancel_collection();
+        self.browse_deferred = false;
         let replace = kind != self.kind || query != self.query;
         self.kind = kind;
         self.query = query;
@@ -722,7 +738,10 @@ impl AppCoordinator {
         self.titles.clear();
         self.search.forget();
         self.reset_card_enrichment();
-        self.load(self.kind, self.query.clone(), false, cx);
+        self.browse_deferred = self.discover_shown();
+        if !self.browse_deferred {
+            self.load(self.kind, self.query.clone(), false, cx);
+        }
     }
     /// A changed token can change which provider is primary: reload only then.
     pub(crate) fn apply_credential_status(
@@ -731,10 +750,12 @@ impl AppCoordinator {
         cx: &mut Context<Self>,
     ) {
         let before = self.provider();
+        let discover = self.discover_subject();
         self.tmdb_credential = Some(status);
         if self.provider() != before {
             self.reload_collection(cx);
         }
+        self.discover_settings_changed(discover, cx);
         self.refresh_detail_enrichment();
     }
     /// The effective primary provider: first in priority order that is active.
@@ -758,11 +779,12 @@ impl AppCoordinator {
         };
         let generation = self.collection.begin(replace);
         let mode = if refresh { Mode::Refresh } else { Mode::Load };
+        self.page_refresh.begin(!refresh);
         let result = (|| {
             let worker = self.worker.as_ref().map_err(Clone::clone)?;
             // Searches run per kind in `search`; this is the browse grid only.
             if self.provider() == ProviderId::Tmdb {
-                let query = if self.discover_filters.is_default() {
+                let query = if self.browse_filters.is_default() {
                     TmdbQuery::Browse {
                         kind: self.kind,
                         page: self.offset + 1,
@@ -771,7 +793,7 @@ impl AppCoordinator {
                     TmdbQuery::Discover {
                         kind: self.kind,
                         page: self.offset + 1,
-                        filters: self.discover_filters.clone(),
+                        filters: self.browse_filters.clone(),
                     }
                 };
                 self.tmdb_request = Some(query.clone());
@@ -803,7 +825,27 @@ impl AppCoordinator {
         }
         cx.notify();
     }
+    /// A saved or fetched Browse page. An automatic refresh never moves cards
+    /// the user is looking at: see `feed_refresh`.
     fn apply_page(&mut self, generation: u64, stage: Stage<Vec<BrowseTitle>>) {
+        if generation != self.collection.generation() || !self.collection.busy() {
+            self.merge_stage(generation, stage);
+            return;
+        }
+        for step in self.page_refresh.admit(self.page_start == 0, stage) {
+            match step {
+                feed_refresh::Step::Apply(stage) => self.merge_stage(generation, stage),
+                feed_refresh::Step::Keep => {
+                    tracing::debug!(
+                        outcome = "deferred",
+                        "Refreshed page waits for the next visit"
+                    );
+                    self.collection.settle();
+                }
+            }
+        }
+    }
+    fn merge_stage(&mut self, generation: u64, stage: Stage<Vec<BrowseTitle>>) {
         if let Some(exhausted) = merge_page(
             &mut self.collection,
             &mut self.titles,
@@ -844,7 +886,9 @@ impl AppCoordinator {
             Polled::Cinemeta(MetaEvent::Details { stage, .. }) => {
                 !matches!(stage, Stage::Failed(_))
             }
-            Polled::Tmdb(event) | Polled::Enrichment(event) => event.result.is_ok(),
+            Polled::Tmdb(event) | Polled::Enrichment(event) | Polled::Discover(event) => {
+                event.result.is_ok()
+            }
         });
         let mut changed = self.drain_personal(cx) || !search.is_empty() || !metadata.is_empty();
         for event in search {
@@ -946,6 +990,7 @@ impl AppCoordinator {
                 }
                 // ── enrichment: quiet; never a primary-view failure ──
                 Polled::Enrichment(event) => self.apply_enrichment(event),
+                Polled::Discover(event) => self.apply_discover(event),
                 // ── episode continuity: its own slot and generation space ──
                 Polled::Continuity(event) => self.flow_indexer_event(event, cx),
                 // ── search: per-kind groups with their own generations ──
@@ -1025,6 +1070,7 @@ impl AppCoordinator {
             changed |= self
                 .collection
                 .failed(g, "Catalog worker stopped. Restart Kinema.");
+            changed |= self.fail_discover();
             changed |= self.fail_search("Catalog worker stopped. Restart Kinema.");
             let g = self.details.generation();
             changed |= self
@@ -1352,6 +1398,8 @@ impl AppCoordinator {
                 ..
             } => {
                 let before = self.provider();
+                let discover = self.discover_subject();
+                let first = self.settings.is_none();
                 let reload = self
                     .settings
                     .as_ref()
@@ -1360,6 +1408,12 @@ impl AppCoordinator {
                 self.accepted_settings = Some(settings.clone());
                 self.credentials = credentials.clone();
                 self.tmdb_credential = Some(tmdb_credential.clone());
+                if first && self.query.is_empty() && self.discover_available() {
+                    // The app opens on Discover: the window follows this.
+                    self.open_discover(cx);
+                } else {
+                    self.discover_settings_changed(discover, cx);
+                }
                 if reload || self.provider() != before {
                     self.reload_collection(cx);
                 }
@@ -2275,6 +2329,8 @@ impl AppCoordinator {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SettingsDestination {
     General,
+    /// Accounts, with the TMDB token row open.
+    Tmdb,
     Account(kinema_core::sources::DebridKind),
     /// Accounts, focused on the OpenSubtitles API key row.
     Subtitles,
@@ -3084,7 +3140,12 @@ impl AppCoordinator {
             }
             EnrichMode::CardFields => {
                 for found in snapshot.titles {
-                    for card in self.titles.iter_mut().chain(self.search.titles_mut()) {
+                    for card in self
+                        .titles
+                        .iter_mut()
+                        .chain(self.search.titles_mut())
+                        .chain(self.discover.titles_mut())
+                    {
                         if card.imdb() == Some(found.title.id())
                             && let Some(filled) = enrichment::fill_card(card, &found.title)
                         {
@@ -3164,19 +3225,17 @@ impl AppCoordinator {
             return;
         }
         self.cancel_card_enrichment();
-        let providers = self.enrichers_for(self.provider());
+        let source = if self.discover_shown() {
+            ProviderId::Tmdb
+        } else {
+            self.provider()
+        };
+        let providers = self.enrichers_for(source);
         let Some(settings) = self.settings.as_ref() else {
             return;
         };
-        let mut actions = Vec::new();
-        if let Some(action) = enrichment::card_action(
-            self.kind,
-            cards.imdb.clone(),
-            providers,
-            &settings.metadata_priority,
-        ) {
-            actions.push(action);
-        }
+        let mut actions =
+            enrichment::card_actions(&cards.imdb, &providers, &settings.metadata_priority);
         // Mapping needs TMDB itself: without its credential the cards stay as they are.
         if self.provider_active(ProviderId::Tmdb) {
             actions.extend(enrichment::map_actions(&cards.unmapped));
@@ -3231,7 +3290,12 @@ impl AppCoordinator {
             },
         };
         let kind = details.title.kind;
-        for card in self.titles.iter_mut().chain(self.search.titles_mut()) {
+        for card in self
+            .titles
+            .iter_mut()
+            .chain(self.search.titles_mut())
+            .chain(self.discover.titles_mut())
+        {
             if let Some(mapped) = enrichment::map_card(card, &mapping, kind) {
                 *card = mapped;
             }
@@ -3248,7 +3312,12 @@ impl AppCoordinator {
                 }
                 self.card_unmappable.insert((kind, mapping.tmdb));
             }
-            for card in self.titles.iter_mut().chain(self.search.titles_mut()) {
+            for card in self
+                .titles
+                .iter_mut()
+                .chain(self.search.titles_mut())
+                .chain(self.discover.titles_mut())
+            {
                 if let Some(mapped) = enrichment::map_card(card, &mapping, kind) {
                     *card = mapped;
                 }
@@ -3461,6 +3530,7 @@ mod detail_request_tests {
         let detail = |id: i64| LocalDetail {
             metadata: canonical(id),
             personal: PersonalTitle {
+                dismissed: false,
                 title_id: TitleId::new(id).unwrap_or_else(|| panic!("id")),
                 kind: MediaKind::Movie,
                 added_at: None,
@@ -3707,7 +3777,8 @@ mod enrichment_tests {
         c.update(&mut cx, |c, _| {
             c.tmdb_credential = Some(CredentialState::Present);
             let ids: Vec<_> = (0..30).map(id).collect();
-            c.card_pending.imdb = enrichment::visible_batch(ids);
+            c.card_pending.imdb =
+                enrichment::visible_batch(ids.into_iter().map(|id| (MediaKind::Movie, id)));
             assert_eq!(c.card_pending.imdb.len(), enrichment::CARD_BATCH);
             c.submit_card_enrichment();
             let [(action, g)] = c.card_enrichment.clone().try_into().unwrap_or_else(|_| {
@@ -3727,7 +3798,7 @@ mod enrichment_tests {
             c.apply_enrichment(stale);
             assert_eq!(c.titles.first().and_then(BrowseTitle::year), Some(2001));
             // Resubmitting a new batch supersedes the previous generation.
-            c.card_pending.imdb = vec![id(2)];
+            c.card_pending.imdb = vec![(MediaKind::Movie, id(2))];
             c.submit_card_enrichment();
             assert!(c.card_enrichment.iter().all(|(_, n)| *n > g));
             assert_eq!(c.card_enrichment.len(), 1);
@@ -3815,7 +3886,7 @@ mod enrichment_tests {
             assert!(c.card_enrichment.is_empty());
             // The mapped card joins IMDb enrichment; the unmappable one is never re-asked.
             c.note_visible_titles(enrichment::VisibleCards::of(c.titles.iter()), cx);
-            assert_eq!(c.card_pending.imdb, vec![id(42)]);
+            assert_eq!(c.card_pending.imdb, vec![(MediaKind::Movie, id(42))]);
             assert!(c.card_pending.unmapped.is_empty());
         });
     }
@@ -3878,7 +3949,7 @@ mod discover_filter_tests {
     use super::*;
     use ::core::prelude::v1::test;
     use gpui::{AppContext, TestAppContext};
-    use kinema_core::discover::DiscoverSort;
+    use kinema_core::browse_filters::BrowseSort;
 
     #[test]
     fn filter_changes_replace_generation_search_ignores_and_kind_prunes_genres() {
@@ -3895,27 +3966,27 @@ mod discover_filter_tests {
             c.settings = Some(settings);
             c.tmdb_credential = Some(CredentialState::Present);
             let old = c.collection.generation();
-            let filters = DiscoverFilters {
-                sort: DiscoverSort::Newest,
+            let filters = BrowseFilters {
+                sort: BrowseSort::Newest,
                 genres: [18, 28].into(),
                 ..Default::default()
             };
-            c.set_discover_filters(filters.clone(), cx);
-            assert_eq!(c.discover_filters(), &filters);
-            assert!(c.discover_filters_apply());
+            c.set_browse_filters(filters.clone(), cx);
+            assert_eq!(c.browse_filters(), &filters);
+            assert!(c.browse_filters_apply());
             assert!(c.collection.generation() > old);
             assert!(!c.collection.fetched(old, vec![], 0));
             let current = c.collection.generation();
-            c.set_discover_filters(filters, cx);
+            c.set_browse_filters(filters, cx);
             assert_eq!(c.collection.generation(), current);
             c.load(MediaKind::Series, " query ".into(), false, cx);
-            assert!(!c.discover_filters_apply());
-            assert_eq!(c.discover_filters().genres, [18].into());
-            assert_eq!(c.discover_filters().sort, DiscoverSort::Newest);
+            assert!(!c.browse_filters_apply());
+            assert_eq!(c.browse_filters().genres, [18].into());
+            assert_eq!(c.browse_filters().sort, BrowseSort::Newest);
             c.load(MediaKind::Series, "  ".into(), false, cx);
-            assert!(c.discover_filters_apply());
+            assert!(c.browse_filters_apply());
             c.tmdb_credential = Some(CredentialState::Missing);
-            assert!(!c.discover_filters_apply());
+            assert!(!c.browse_filters_apply());
         });
     }
 }

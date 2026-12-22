@@ -209,10 +209,18 @@ pub(super) fn write(
     Ok(())
 }
 fn title(tx: &Transaction<'_>, id: i64, kind: MediaKind) -> Result<TmdbTitle, CatalogError> {
+    any_title(tx, id).and_then(|title| {
+        if title.kind == kind {
+            Ok(title)
+        } else {
+            Err(CatalogError::InvalidCache)
+        }
+    })
+}
+/// The card of one canonical title that has a TMDB ID, whatever its kind.
+pub(super) fn any_title(tx: &Transaction<'_>, id: i64) -> Result<TmdbTitle, CatalogError> {
     let record = CatalogService::title_record(tx, id)?;
-    if record.kind != kind {
-        return Err(CatalogError::InvalidCache);
-    }
+    let kind = record.kind;
     let external = record
         .identifiers
         .iter()
@@ -289,6 +297,23 @@ pub(super) fn read(
                         .map(|id| title(&tx, id, *kind))
                         .collect::<Result<_, _>>()?,
                     page: *page,
+                    total_pages: saved.total.ok_or(CatalogError::InvalidCache)?,
+                }),
+                saved.fetched_at,
+            )
+        }
+        TmdbQuery::Feed(feed) => {
+            let Some(saved) = read_page(&tx, "tmdb", &resource, 1)? else {
+                return Ok(None);
+            };
+            (
+                TmdbData::Page(TmdbPage {
+                    titles: saved
+                        .ids
+                        .into_iter()
+                        .map(|id| title(&tx, id, feed.media_kind()))
+                        .collect::<Result<_, _>>()?,
+                    page: 1,
                     total_pages: saved.total.ok_or(CatalogError::InvalidCache)?,
                 }),
                 saved.fetched_at,
@@ -429,6 +454,18 @@ pub(super) fn write_rich(
                 &crate::tmdb::cache_query_identity(query).map_err(CatalogError::Tmdb)?,
                 *page,
                 *kind,
+                rich,
+                time,
+                priority,
+            );
+        }
+        TmdbQuery::Feed(feed) => {
+            return super::normalized_rich::write_page_rich(
+                tx,
+                "tmdb",
+                &crate::tmdb::cache_query_identity(query).map_err(CatalogError::Tmdb)?,
+                1,
+                feed.media_kind(),
                 rich,
                 time,
                 priority,

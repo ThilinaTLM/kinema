@@ -219,6 +219,9 @@ pub(crate) fn tmdb(
         | TmdbQuery::Similar { kind, .. } => {
             records = tmdb_summaries(value, *kind)?;
         }
+        TmdbQuery::Feed(feed) => {
+            records = tmdb_summaries(value, feed.media_kind())?;
+        }
         TmdbQuery::Search { query, .. } => {
             records = tmdb_summaries(value, query.kind())?;
         }

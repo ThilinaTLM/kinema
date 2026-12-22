@@ -1,5 +1,6 @@
 //! Pure loading footprint and viewport request policy. Skeleton rows never
 //! participate in selection, artwork lookup or pagination thresholds.
+use kinema_core::discover::RowState;
 use kinema_core::search_groups::{GroupFooter, GroupView};
 use std::ops::Range;
 
@@ -58,11 +59,12 @@ impl LoadingLayout {
     }
 }
 
-/// One child of the grouped search scroller. Each is a direct child of the
-/// tracked element, so scroll handles address them by position.
+/// One child of a scroller with headed groups (search results, Discover). Each
+/// is a direct child of the tracked element, so scroll handles address them by
+/// position.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum SearchRow {
-    /// The group's heading (index into `GROUP_ORDER`).
+pub(super) enum GroupRow {
+    /// The group's heading (search: index into `GROUP_ORDER`).
     Header(usize),
     /// Cards `start..end` of the flat cell list (one grid row).
     Cards(Range<usize>),
@@ -80,26 +82,26 @@ pub(super) fn search_rows(
     views: [GroupView; 2],
     sizes: [usize; 2],
     columns: usize,
-) -> Vec<SearchRow> {
+) -> Vec<GroupRow> {
     let columns = columns.max(1);
     let mut rows = Vec::new();
     let mut start = 0;
     for (group, (view, size)) in views.into_iter().zip(sizes).enumerate() {
-        rows.push(SearchRow::Header(group));
+        rows.push(GroupRow::Header(group));
         match view {
-            GroupView::Loading => rows.push(SearchRow::Skeleton(group)),
-            GroupView::Failed | GroupView::Empty => rows.push(SearchRow::Notice(group)),
+            GroupView::Loading => rows.push(GroupRow::Skeleton(group)),
+            GroupView::Failed | GroupView::Empty => rows.push(GroupRow::Notice(group)),
             GroupView::Results { footer } => {
                 let end = start + size;
                 let mut row = start;
                 while row < end {
-                    rows.push(SearchRow::Cards(row..(row + columns).min(end)));
+                    rows.push(GroupRow::Cards(row..(row + columns).min(end)));
                     row += columns;
                 }
                 match footer {
                     GroupFooter::None => {}
-                    GroupFooter::Loading => rows.push(SearchRow::Skeleton(group)),
-                    GroupFooter::Failed | GroupFooter::More => rows.push(SearchRow::Footer(group)),
+                    GroupFooter::Loading => rows.push(GroupRow::Skeleton(group)),
+                    GroupFooter::Failed | GroupFooter::More => rows.push(GroupRow::Footer(group)),
                 }
             }
         }
@@ -108,11 +110,33 @@ pub(super) fn search_rows(
     rows
 }
 
+/// Builds the Discover rows. `sizes` are the cards shown per row, in order.
+pub(super) fn discover_rows(states: &[RowState], sizes: &[usize], columns: usize) -> Vec<GroupRow> {
+    let columns = columns.max(1);
+    let mut rows = Vec::new();
+    let mut start = 0;
+    for (index, state) in states.iter().enumerate() {
+        rows.push(GroupRow::Header(index));
+        let end = start + sizes.get(index).copied().unwrap_or(0);
+        match state {
+            RowState::Loading => rows.push(GroupRow::Skeleton(index)),
+            RowState::Failed => rows.push(GroupRow::Notice(index)),
+            RowState::Ready => rows.extend(
+                (start..end)
+                    .step_by(columns)
+                    .map(|at| GroupRow::Cards(at..(at + columns).min(end))),
+            ),
+        }
+        start = end;
+    }
+    rows
+}
+
 /// The card ranges of `rows`, in order: the visual grid rows across groups.
-pub(super) fn card_rows(rows: &[SearchRow]) -> Vec<Range<usize>> {
+pub(super) fn card_rows(rows: &[GroupRow]) -> Vec<Range<usize>> {
     rows.iter()
         .filter_map(|row| match row {
-            SearchRow::Cards(range) => Some(range.clone()),
+            GroupRow::Cards(range) => Some(range.clone()),
             _ => None,
         })
         .collect()
@@ -222,13 +246,13 @@ mod tests {
         assert_eq!(
             rows,
             [
-                SearchRow::Header(0),
-                SearchRow::Cards(0..3),
-                SearchRow::Cards(3..6),
-                SearchRow::Cards(6..7),
-                SearchRow::Footer(0),
-                SearchRow::Header(1),
-                SearchRow::Notice(1),
+                GroupRow::Header(0),
+                GroupRow::Cards(0..3),
+                GroupRow::Cards(3..6),
+                GroupRow::Cards(6..7),
+                GroupRow::Footer(0),
+                GroupRow::Header(1),
+                GroupRow::Notice(1),
             ]
         );
         let rows = search_rows(
@@ -239,15 +263,32 @@ mod tests {
         assert_eq!(
             rows,
             [
-                SearchRow::Header(0),
-                SearchRow::Skeleton(0),
-                SearchRow::Header(1),
-                SearchRow::Cards(0..2),
-                SearchRow::Skeleton(1),
+                GroupRow::Header(0),
+                GroupRow::Skeleton(0),
+                GroupRow::Header(1),
+                GroupRow::Cards(0..2),
+                GroupRow::Skeleton(1),
             ]
         );
         let cards = card_rows(&rows);
         assert_eq!((cards.len(), cards.first()), (1, Some(&(0..2))));
+    }
+
+    #[test]
+    fn discover_rows_number_cards_across_rows() {
+        let states = [RowState::Ready, RowState::Loading, RowState::Ready];
+        assert_eq!(
+            discover_rows(&states, &[4, 0, 2], 3),
+            [
+                GroupRow::Header(0),
+                GroupRow::Cards(0..3),
+                GroupRow::Cards(3..4),
+                GroupRow::Header(1),
+                GroupRow::Skeleton(1),
+                GroupRow::Header(2),
+                GroupRow::Cards(4..6),
+            ]
+        );
     }
 
     #[test]

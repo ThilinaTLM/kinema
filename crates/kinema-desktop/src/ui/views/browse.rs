@@ -1,5 +1,7 @@
-//! Virtualized poster browse with stable loaded cards and static loading rows,
+//! The Home screen: Discover rows, the provider grid (Browse) and the Library.
+//! Virtualized poster grids with stable loaded cards and static loading rows,
 //! over a fixed brand wash.
+mod discover;
 pub(crate) mod filters;
 mod layout;
 pub(crate) mod library;
@@ -25,13 +27,14 @@ use crate::{
 use gpui::{prelude::*, *};
 use kinema_core::{
     MediaKind,
-    discover::DiscoverFilters,
+    browse_filters::BrowseFilters,
+    discover::RowKey,
     search_groups::{GROUP_ORDER, GroupFooter, GroupView, SearchView, group_index, search_view},
 };
-use layout::{LoadingLayout, SearchRow, card_rows, navigate_rows, search_rows};
+use layout::{GroupRow, LoadingLayout, card_rows, discover_rows, navigate_rows, search_rows};
 pub(crate) use library::{LibraryFilters, Scope};
 use library::{ScopeContext, membership_status, movie_watched, refocus};
-use std::cmp::Ordering;
+use std::{cmp::Ordering, collections::HashSet, ops::Range};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Sort {
@@ -136,7 +139,7 @@ impl EventEmitter<OpenTitle> for Browse {}
 /// Empty-state actions the window handles because it owns the toolbar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BrowseRequest {
-    ShowDiscover,
+    ShowBrowse,
     ClearLibraryFilters,
 }
 impl EventEmitter<BrowseRequest> for Browse {}
@@ -146,6 +149,7 @@ impl EventEmitter<BrowseRequest> for Browse {}
 pub(crate) enum CardWrite {
     Membership(BrowseTitle, bool),
     Watched(BrowseTitle, bool),
+    Dismissed(BrowseTitle, bool),
 }
 
 /// Everything the card context menu depends on; a change rebuilds the menu.
@@ -155,10 +159,15 @@ struct MenuSig {
     watched: Option<bool>,
     pending: bool,
     failed: bool,
+    dismissed: bool,
+    /// The card is on the Discover page.
+    discover: bool,
 }
 impl MenuSig {
-    fn of(view: &PersonalView) -> Self {
+    fn of(view: &PersonalView, scope: Scope) -> Self {
         Self {
+            discover: scope == Scope::Discover,
+            dismissed: matches!(&view.state, PersonalLoad::Ready(t) if t.dismissed),
             saved: match &view.state {
                 PersonalLoad::Ready(t) => Some(t.added_at.is_some()),
                 _ => None,
@@ -170,14 +179,14 @@ impl MenuSig {
     }
 }
 
-/// What the grid shows; a change resets scroll and selection. Discover facets
+/// What the grid shows; a change resets scroll and selection. Browse facets
 /// are part of it because a new facet set is a new result list.
 type Subject = (
     Scope,
     MediaKind,
     String,
     Option<LibraryFilters>,
-    Option<DiscoverFilters>,
+    Option<BrowseFilters>,
 );
 
 struct Cell {
@@ -201,20 +210,29 @@ pub(crate) struct Browse {
     subject: Subject,
     scope: Scope,
     /// Remembered view per scope (indexed by `Scope::index`); Library's search lives here.
-    contexts: [ScopeContext; 2],
+    contexts: [ScopeContext; 3],
     library: LibraryFilters,
     /// Row to scroll to once the restored scope has cards again.
     pending_scroll: Option<usize>,
     artwork_generation: u64,
-    /// Discover is showing grouped search results (both kinds).
+    /// Browse is showing grouped search results (both kinds).
     search_mode: bool,
     /// Scroller for grouped search; its direct children are `search_rows`.
     search_scroll: ScrollHandle,
     search_wheel: SmoothWheel,
     /// Cards per group in `cells` (Movies first, then Series) in search mode.
     group_sizes: [usize; 2],
-    /// Rows of the last grouped search render, for keyboard and visibility.
-    search_rows: Vec<SearchRow>,
+    /// Discover rows that show all their titles.
+    expanded: HashSet<RowKey>,
+    /// Columns of this frame, and cards per Discover row in `cells`.
+    discover_cols: usize,
+    discover_sizes: Vec<usize>,
+    /// The page last shown; a rebuilt one starts from the top.
+    discover_revision: u64,
+    discover_scroll: ScrollHandle,
+    discover_wheel: SmoothWheel,
+    /// Rows of the last grouped search or Discover render, for keyboard and visibility.
+    group_rows: Vec<GroupRow>,
     /// Browse kind last seen in search mode; a change scrolls to its group.
     search_kind: MediaKind,
     /// Group whose header should be scrolled to once rows are laid out.
@@ -224,10 +242,21 @@ pub(crate) struct Browse {
 impl Browse {
     /// How far the grid has scrolled under the floating header.
     pub(crate) fn scrolled_under_header(&self) -> Pixels {
-        if self.search_mode {
-            return (-self.search_scroll.offset().y).max(Pixels::ZERO);
+        if self.grouped() {
+            return (-self.group_scroll().offset().y).max(Pixels::ZERO);
         }
         (-self.scroll.0.borrow().base_handle.offset().y).max(Pixels::ZERO)
+    }
+    /// Headed groups instead of the flat grid: Discover and search results.
+    fn grouped(&self) -> bool {
+        self.search_mode || self.scope == Scope::Discover
+    }
+    fn group_scroll(&self) -> &ScrollHandle {
+        if self.scope == Scope::Discover {
+            &self.discover_scroll
+        } else {
+            &self.search_scroll
+        }
     }
     pub fn new(coordinator: Entity<AppCoordinator>, cx: &mut Context<Self>) -> Self {
         let observation = cx.observe(&coordinator, |_, _, cx| cx.notify());
@@ -242,8 +271,8 @@ impl Browse {
             cols: 2,
             page_request_generation: None,
             last_visible: Default::default(),
-            subject: (Scope::Discover, MediaKind::Movie, String::new(), None, None),
-            scope: Scope::Discover,
+            subject: (Scope::Browse, MediaKind::Movie, String::new(), None, None),
+            scope: Scope::Browse,
             contexts: Default::default(),
             library: LibraryFilters::default(),
             pending_scroll: None,
@@ -252,13 +281,19 @@ impl Browse {
             search_scroll: ScrollHandle::new(),
             search_wheel: SmoothWheel::new(),
             group_sizes: [0; 2],
-            search_rows: Vec::new(),
+            expanded: HashSet::new(),
+            discover_cols: 2,
+            discover_sizes: Vec::new(),
+            discover_revision: 0,
+            discover_scroll: ScrollHandle::new(),
+            discover_wheel: SmoothWheel::new(),
+            group_rows: Vec::new(),
             search_kind: MediaKind::Movie,
             pending_group: None,
             _observation: observation,
         }
     }
-    /// Fixed brand wash over the canvas: identical for Discover and Library and
+    /// Fixed brand wash over the canvas: identical for Browse and Library and
     /// never derived from artwork. GPUI has no radial gradient, so each glow is a
     /// diagonal linear fade anchored in its corner.
     fn brand_wash(&self, cx: &App) -> impl IntoElement {
@@ -352,16 +387,52 @@ impl Browse {
         self.subject = self.current_subject(cx);
         self.last_visible = Default::default();
         self.page_request_generation = None;
-        if reload && scope == Scope::Library {
-            self.reload_library(cx);
+        self.group_rows.clear();
+        if scope != Scope::Discover {
+            self.coordinator.update(cx, |c, _| c.close_discover());
+        }
+        if reload {
+            match scope {
+                Scope::Discover => self.coordinator.update(cx, |c, cx| {
+                    c.note_discover_touched(false);
+                    c.open_discover(cx);
+                }),
+                Scope::Library => self.reload_library(cx),
+                Scope::Browse => self.revisit(cx),
+            }
         }
         cx.notify();
+    }
+    /// The provider grid is shown again: start over from the top when its
+    /// titles are old or a refresh was waiting.
+    fn revisit(&mut self, cx: &mut Context<Self>) {
+        if self.coordinator.update(cx, |c, cx| c.revisit_browse(cx)) {
+            self.selected = None;
+            self.pending_scroll = None;
+            self.scroll.scroll_to_item_strict(0, ScrollStrategy::Top);
+        }
+    }
+    /// The user scrolled the grid or focused a card, so its cards must stay put.
+    fn touched(&self, window: &Window, cx: &App) -> bool {
+        self.scrolled_under_header() > Pixels::ZERO || self.focused_cell(window, cx).is_some()
+    }
+    /// The window came back to the foreground, possibly after a long time.
+    pub(crate) fn window_activated(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.touched(window, cx) {
+            return;
+        }
+        match self.scope {
+            Scope::Discover => self.coordinator.update(cx, |c, cx| c.open_discover(cx)),
+            Scope::Browse => self.revisit(cx),
+            Scope::Library => {}
+        }
     }
     fn current_subject(&self, cx: &App) -> Subject {
         let state = self.coordinator.read(cx);
         match self.scope {
-            Scope::Discover => (
-                Scope::Discover,
+            Scope::Discover => (Scope::Discover, MediaKind::Movie, String::new(), None, None),
+            Scope::Browse => (
+                Scope::Browse,
                 // Search covers both kinds: the kind control is not its subject.
                 if state.searching() {
                     MediaKind::Movie
@@ -371,8 +442,8 @@ impl Browse {
                 state.query.clone(),
                 None,
                 state
-                    .discover_filters_apply()
-                    .then(|| state.discover_filters().clone()),
+                    .browse_filters_apply()
+                    .then(|| state.browse_filters().clone()),
             ),
             Scope::Library => (
                 Scope::Library,
@@ -417,6 +488,7 @@ impl Browse {
         let _ = self.coordinator.update(cx, |c, cx| match &write {
             CardWrite::Membership(t, saved) => c.set_membership(t, *saved, cx),
             CardWrite::Watched(t, watched) => c.set_movie_watched(t, *watched, cx),
+            CardWrite::Dismissed(t, dismissed) => c.set_dismissed(t, *dismissed, cx),
         });
     }
     pub fn restore_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -432,13 +504,30 @@ impl Browse {
     }
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let subject = self.current_subject(cx);
+        // Plain flags for the next page result; nothing needs a redraw.
+        let touched = self.touched(window, cx);
+        self.coordinator.update(cx, |c, _| match self.scope {
+            Scope::Discover => c.note_discover_touched(touched),
+            Scope::Browse => c.note_browse_touched(touched),
+            Scope::Library => {}
+        });
+        if self.scope == Scope::Discover {
+            let revision = self.coordinator.read(cx).discover.revision;
+            if revision != self.discover_revision {
+                self.discover_revision = revision;
+                self.discover_scroll.set_offset(Point::default());
+            }
+            let rows = self.discover_titles(cx);
+            self.discover_sizes = rows.iter().map(Vec::len).collect();
+        }
         let state = self.coordinator.read(cx);
-        let search_mode = self.scope == Scope::Discover && state.searching();
+        let search_mode = self.scope == Scope::Browse && state.searching();
         let search_groups =
             search_mode.then(|| GROUP_ORDER.map(|kind| state.search.group(kind).titles.clone()));
         let browse_kind = state.kind;
         let mut titles = match self.scope {
-            Scope::Discover => state.titles.clone(),
+            Scope::Discover => self.discover_titles(cx).concat(),
+            Scope::Browse => state.titles.clone(),
             Scope::Library => state.library_titles.clone(),
         };
         // A same-query Library reload (or a failed one) with no rows yet keeps the
@@ -476,7 +565,7 @@ impl Browse {
         }
 
         // Provider facets order results server-side; the local sort only applies
-        // where they cannot (search, or a provider without faceted Discover).
+        // where they cannot (search, or a provider without server-side filters).
         let sort = self.sort;
         let sort_titles = |titles: &mut Vec<BrowseTitle>| match sort {
             Sort::Provider => {}
@@ -499,9 +588,7 @@ impl Browse {
                     group
                 })
                 .collect();
-        } else if self.scope == Scope::Discover
-            && !self.coordinator.read(cx).discover_filters_apply()
-        {
+        } else if self.scope == Scope::Browse && !self.coordinator.read(cx).browse_filters_apply() {
             sort_titles(&mut titles);
         }
         if self.cells.iter().map(|c| &c.title).eq(titles.iter()) {
@@ -632,6 +719,7 @@ impl Browse {
                 .collect()
         };
         let weak = cx.entity().downgrade();
+        let scope = self.scope;
         for (cell, view) in self.cells.iter_mut().zip(views) {
             let status = membership_status(&view);
             cell.card.update(cx, |card, cx| {
@@ -640,7 +728,7 @@ impl Browse {
                     cx.notify();
                 }
             });
-            let sig = MenuSig::of(&view);
+            let sig = MenuSig::of(&view, scope);
             if cell.sig != Some(sig) {
                 cell.sig = Some(sig);
                 let items = card_menu(weak.clone(), self.coordinator.clone(), &cell.title, sig);
@@ -748,6 +836,25 @@ fn card_menu(
             },
         ));
     }
+    if sig.discover || sig.dismissed {
+        let dismiss = !sig.dismissed;
+        let weak = browse.clone();
+        let target = title.clone();
+        items.push(action_item(
+            if dismiss {
+                "Not interested"
+            } else {
+                "Show in Discover again"
+            },
+            blocked,
+            move |_, cx| {
+                let target = target.clone();
+                let _ = weak.update(cx, |this, cx| {
+                    this.write(CardWrite::Dismissed(target, dismiss), cx)
+                });
+            },
+        ));
+    }
     if sig.failed {
         let retry = title.clone();
         let coordinator = coordinator.clone();
@@ -780,6 +887,9 @@ impl Browse {
     /// Stale results: loaded cards stay on screen after a failed request, and a
     /// sticky toast names the failure and offers Retry.
     pub(crate) fn toast_spec(&self, cx: &mut Context<Self>) -> Option<ToastSpec> {
+        if self.scope == Scope::Discover {
+            return self.discover_toast(cx);
+        }
         let library = self.scope == Scope::Library;
         let error = {
             let state = self.coordinator.read(cx);
@@ -797,7 +907,7 @@ impl Browse {
                 if library {
                     "browse-stale-library"
                 } else {
-                    "browse-stale-discover"
+                    "browse-stale-page"
                 },
                 AlertTone::Warning,
                 "Showing previous results",
@@ -819,73 +929,34 @@ impl Browse {
     }
 }
 
-/// Group heading and the plural noun used in its notices.
-fn group_label(kind: MediaKind) -> (&'static str, &'static str) {
-    match kind {
-        MediaKind::Movie => ("Movies", "movies"),
-        MediaKind::Series => ("Series", "series"),
-    }
+/// Placeholder cards for one row of posters.
+fn skeleton_row(cols: usize, width: f32) -> AnyElement {
+    div()
+        .h(px(width * theme::layout::poster::POSTER_ASPECT))
+        .flex()
+        .gap(theme::layout::GRID_GAP)
+        .children((0..cols).map(|_| SkeletonCard::new(width).into_any_element()))
+        .into_any_element()
 }
 
+/// Headed groups, shared by search results and Discover.
 impl Browse {
-    /// Grouped Discover search: Movies then Series, each with its own loading,
-    /// failure, empty and "show more" state. Returns the element and whether
-    /// it is the scrolling list (which insets itself under the header).
-    fn search_content(
+    /// Requests artwork and enrichment for the rows on screen and returns the
+    /// cards that may show their artwork.
+    fn prepare_rows(
         &mut self,
-        cols: usize,
-        width: f32,
+        rows: &[GroupRow],
         row_height: f32,
-        window: &mut Window,
+        window: &Window,
         cx: &mut Context<Self>,
-    ) -> (AnyElement, bool) {
-        let m = theme::metrics(cx);
-        let state = self.coordinator.read(cx);
-        let query = state.query.trim().to_owned();
-        let errors =
-            GROUP_ORDER.map(|kind| state.search.group(kind).resource.error().map(str::to_owned));
-        let first_error = state.search.error().map(str::to_owned);
-        let coordinator = self.coordinator.clone();
-        let views = match search_view(state.search.statuses()) {
-            SearchView::NoMatches => {
-                self.search_rows.clear();
-                let element = div()
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .child(StateView::new("search-empty", ViewState::Empty).empty(
-                        IconName::Search,
-                        format!("No movies or series match “{query}”"),
-                        Some("Check the spelling or try a different search.".into()),
-                    ))
-                    .child(
-                        Button::new("search-clear", "Clear search").on_click(move |_, _, cx| {
-                            coordinator.update(cx, |c, cx| c.load(c.kind, String::new(), true, cx))
-                        }),
-                    )
-                    .into_any_element();
-                return (element, false);
-            }
-            SearchView::Unavailable => {
-                // Both kinds failed: a service failure, never "no results".
-                self.search_rows.clear();
-                let element = StateView::new("search-error", ViewState::Error)
-                    .message(first_error.unwrap_or_else(|| "Search failed.".into()))
-                    .on_retry(move |_, cx| coordinator.update(cx, |c, cx| c.retry_search(None, cx)))
-                    .into_any_element();
-                return (element, false);
-            }
-            SearchView::Groups(views) => views,
-        };
-        let rows = search_rows(views, self.group_sizes, cols);
+    ) -> Vec<usize> {
         let overscan = theme::layout::browse::SEARCH_OVERSCAN_ROWS;
+        let scroll = self.group_scroll();
         // Visible children come from the previous layout; until the rows are
         // laid out, assume the first screenful.
-        let visible = if !rows.is_empty() && self.search_scroll.children_count() == rows.len() {
-            self.search_scroll.top_item().saturating_sub(overscan)
-                ..(self.search_scroll.bottom_item() + 1 + overscan).min(rows.len())
+        let visible = if !rows.is_empty() && scroll.children_count() == rows.len() {
+            scroll.top_item().saturating_sub(overscan)
+                ..(scroll.bottom_item() + 1 + overscan).min(rows.len())
         } else {
             let screen =
                 (f32::from(crate::ui::blocks::window_frame::content_size(window, cx).height)
@@ -896,7 +967,7 @@ impl Browse {
         let visible_cards: Vec<usize> = rows[visible]
             .iter()
             .filter_map(|row| match row {
-                SearchRow::Cards(range) => Some(range.clone()),
+                GroupRow::Cards(range) => Some(range.clone()),
                 _ => None,
             })
             .flatten()
@@ -918,11 +989,164 @@ impl Browse {
                 coordinator.update(cx, |c, cx| c.note_visible_titles(ids, cx));
             });
         }
+        visible_cards
+    }
+
+    fn cards_row(
+        &self,
+        range: Range<usize>,
+        visible_cards: &[usize],
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut cards = Vec::with_capacity(range.len());
+        for index in range {
+            let Some(cell) = self.cells.get(index) else {
+                continue;
+            };
+            let image = if visible_cards.contains(&index) {
+                cell.title.poster_url().and_then(|url| {
+                    match artwork::lookup_or_request("v3-browse", self.artwork_generation, url, cx)
+                    {
+                        ArtworkState::Ready(image) => Some(image),
+                        _ => None,
+                    }
+                })
+            } else {
+                None
+            };
+            #[cfg(feature = "ui-probe")]
+            let image = self
+                .coordinator
+                .read(cx)
+                .fixture_art
+                .get(&cell.title.key())
+                .cloned()
+                .or(image);
+            cell.card.update(cx, |card, cx| {
+                // Cached views re-render only when notified.
+                if card.set_layout(width, image) {
+                    cx.notify();
+                }
+            });
+            cards.push(
+                div()
+                    .id(("poster-cell", index))
+                    .flex_none()
+                    .w(px(width))
+                    .child(PosterCard::cached_in(&cell.card, width))
+                    .into_any_element(),
+            );
+        }
+        div()
+            .h(px(width * 1.5))
+            .flex()
+            .gap(theme::layout::GRID_GAP)
+            .children(cards)
+            .into_any_element()
+    }
+
+    /// The scroller; `children` are its direct children, one per group row.
+    fn group_list(
+        &mut self,
+        id: &'static str,
+        children: Vec<AnyElement>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let m = theme::metrics(cx);
+        let scroll = self.group_scroll().clone();
+        let wheel = if self.scope == Scope::Discover {
+            &mut self.discover_wheel
+        } else {
+            &mut self.search_wheel
+        };
+        let wheel = wheel.listener(&scroll, Axis::Y, window, cx);
+        div()
+            .id(id)
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .on_scroll_wheel(wheel)
+            // Rows scroll under the transparent header; the inset keeps the
+            // first header clear of it at scroll top.
+            .pt(m.page_top())
+            .pb(m.page_inset.y)
+            .px(m.page_inset.x)
+            .flex()
+            .flex_col()
+            .gap(theme::layout::GRID_GAP)
+            .children(children)
+            .into_any_element()
+    }
+}
+
+/// Group heading and the plural noun used in its notices.
+fn group_label(kind: MediaKind) -> (&'static str, &'static str) {
+    match kind {
+        MediaKind::Movie => ("Movies", "movies"),
+        MediaKind::Series => ("Series", "series"),
+    }
+}
+
+impl Browse {
+    /// Grouped search: Movies then Series, each with its own loading,
+    /// failure, empty and "show more" state. Returns the element and whether
+    /// it is the scrolling list (which insets itself under the header).
+    fn search_content(
+        &mut self,
+        cols: usize,
+        width: f32,
+        row_height: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, bool) {
+        let state = self.coordinator.read(cx);
+        let query = state.query.trim().to_owned();
+        let errors =
+            GROUP_ORDER.map(|kind| state.search.group(kind).resource.error().map(str::to_owned));
+        let first_error = state.search.error().map(str::to_owned);
+        let coordinator = self.coordinator.clone();
+        let views = match search_view(state.search.statuses()) {
+            SearchView::NoMatches => {
+                self.group_rows.clear();
+                let element = div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .child(StateView::new("search-empty", ViewState::Empty).empty(
+                        IconName::Search,
+                        format!("No movies or series match “{query}”"),
+                        Some("Check the spelling or try a different search.".into()),
+                    ))
+                    .child(
+                        Button::new("search-clear", "Clear search").on_click(move |_, _, cx| {
+                            coordinator.update(cx, |c, cx| c.load(c.kind, String::new(), true, cx))
+                        }),
+                    )
+                    .into_any_element();
+                return (element, false);
+            }
+            SearchView::Unavailable => {
+                // Both kinds failed: a service failure, never "no results".
+                self.group_rows.clear();
+                let element = StateView::new("search-error", ViewState::Error)
+                    .message(first_error.unwrap_or_else(|| "Search failed.".into()))
+                    .on_retry(move |_, cx| coordinator.update(cx, |c, cx| c.retry_search(None, cx)))
+                    .into_any_element();
+                return (element, false);
+            }
+            SearchView::Groups(views) => views,
+        };
+        let rows = search_rows(views, self.group_sizes, cols);
+        let visible_cards = self.prepare_rows(&rows, row_height, window, cx);
         if let Some(group) = self.pending_group
             && self.search_scroll.children_count() == rows.len()
         {
             self.pending_group = None;
-            let header = rows.iter().position(|r| *r == SearchRow::Header(group));
+            let header = rows.iter().position(|r| *r == GroupRow::Header(group));
             if let (Some(first), Some(target)) = (
                 self.search_scroll.bounds_for_item(0),
                 header.and_then(|ix| self.search_scroll.bounds_for_item(ix)),
@@ -936,7 +1160,7 @@ impl Browse {
         let mut children = Vec::with_capacity(rows.len());
         for row in &rows {
             let element = match row {
-                SearchRow::Header(group) => {
+                GroupRow::Header(group) => {
                     let kind = GROUP_ORDER[*group];
                     let count = self.group_sizes[*group];
                     let mut section = Section::new(group_label(kind).0);
@@ -951,13 +1175,8 @@ impl Browse {
                         .child(section)
                         .into_any_element()
                 }
-                SearchRow::Skeleton(_) => div()
-                    .h(px(width * 1.5))
-                    .flex()
-                    .gap(theme::layout::GRID_GAP)
-                    .children((0..cols).map(|_| SkeletonCard::new(width).into_any_element()))
-                    .into_any_element(),
-                SearchRow::Notice(group) => {
+                GroupRow::Skeleton(_) => skeleton_row(cols, width),
+                GroupRow::Notice(group) => {
                     let kind = GROUP_ORDER[*group];
                     let noun = group_label(kind).1;
                     if views[*group] == GroupView::Failed {
@@ -986,7 +1205,7 @@ impl Browse {
                             .into_any_element()
                     }
                 }
-                SearchRow::Footer(group) => {
+                GroupRow::Footer(group) => {
                     let kind = GROUP_ORDER[*group];
                     let noun = group_label(kind).1;
                     let coordinator = self.coordinator.clone();
@@ -1024,87 +1243,18 @@ impl Browse {
                             .into_any_element(),
                     }
                 }
-                SearchRow::Cards(range) => {
-                    let mut cards = Vec::with_capacity(range.len());
-                    for index in range.clone() {
-                        let Some(cell) = self.cells.get(index) else {
-                            continue;
-                        };
-                        let image = if visible_cards.contains(&index) {
-                            cell.title.poster_url().and_then(
-                                |url| match artwork::lookup_or_request(
-                                    "v3-browse",
-                                    self.artwork_generation,
-                                    url,
-                                    cx,
-                                ) {
-                                    ArtworkState::Ready(image) => Some(image),
-                                    _ => None,
-                                },
-                            )
-                        } else {
-                            None
-                        };
-                        #[cfg(feature = "ui-probe")]
-                        let image = self
-                            .coordinator
-                            .read(cx)
-                            .fixture_art
-                            .get(&cell.title.key())
-                            .cloned()
-                            .or(image);
-                        cell.card.update(cx, |card, cx| {
-                            // Cached views re-render only when notified.
-                            if card.set_layout(width, image) {
-                                cx.notify();
-                            }
-                        });
-                        cards.push(
-                            div()
-                                .id(("poster-cell", index))
-                                .flex_none()
-                                .w(px(width))
-                                .child(PosterCard::cached_in(&cell.card, width))
-                                .into_any_element(),
-                        );
-                    }
-                    div()
-                        .h(px(width * 1.5))
-                        .flex()
-                        .gap(theme::layout::GRID_GAP)
-                        .children(cards)
-                        .into_any_element()
-                }
+                GroupRow::Cards(range) => self.cards_row(range.clone(), &visible_cards, width, cx),
             };
             children.push(element);
         }
-        self.search_rows = rows;
-        let wheel = self
-            .search_wheel
-            .listener(&self.search_scroll, Axis::Y, window, cx);
-        let element = div()
-            .id("v3-search-groups")
-            .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.search_scroll)
-            .on_scroll_wheel(wheel)
-            // Rows scroll under the transparent header; the inset keeps the
-            // first header clear of it at scroll top.
-            .pt(m.page_top())
-            .pb(m.page_inset.y)
-            .px(m.page_inset.x)
-            .flex()
-            .flex_col()
-            .gap(theme::layout::GRID_GAP)
-            .children(children)
-            .into_any_element();
+        self.group_rows = rows;
+        let element = self.group_list("v3-search-groups", children, window, cx);
         (element, true)
     }
 }
 
 impl Render for Browse {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.sync(window, cx);
         let p = *theme::palette(cx);
         let m = theme::metrics(cx);
         let preferred = self
@@ -1119,6 +1269,8 @@ impl Render for Browse {
             preferred,
             m.page_inset.x,
         );
+        self.discover_cols = cols;
+        self.sync(window, cx);
         if cols != self.cols {
             let anchor = self.scroll.0.borrow().base_handle.logical_scroll_top().0 * self.cols;
             self.cols = cols;
@@ -1126,9 +1278,12 @@ impl Render for Browse {
                 .scroll_to_item_strict(anchor / cols, ScrollStrategy::Top);
         }
         let row_height = width * 1.5 + f32::from(theme::layout::GRID_GAP);
-        let search = self
-            .search_mode
-            .then(|| self.search_content(cols, width, row_height, window, cx));
+        let groups = if self.scope == Scope::Discover {
+            Some(self.discover_content(cols, width, row_height, window, cx))
+        } else {
+            self.search_mode
+                .then(|| self.search_content(cols, width, row_height, window, cx))
+        };
         let state = self.coordinator.read(cx);
         let scope = self.scope;
         let library = scope == Scope::Library;
@@ -1154,7 +1309,7 @@ impl Render for Browse {
         let filtered = library && self.library.is_filtered(&query);
         let mut is_list = !(count == 0 && !busy);
         let top_inset = m.page_top();
-        let content = if let Some((content, list)) = search {
+        let content = if let Some((content, list)) = groups {
             is_list = list;
             content
         } else if count == 0 && !busy {
@@ -1186,8 +1341,8 @@ impl Render for Browse {
                     (
                         "Your Library is empty".to_owned(),
                         "Save movies and series with the bookmark on their posters.",
-                        "Browse Discover",
-                        BrowseRequest::ShowDiscover,
+                        "Open Browse",
+                        BrowseRequest::ShowBrowse,
                     )
                 };
                 div()
@@ -1429,6 +1584,7 @@ impl Render for Browse {
             .child(self.brand_wash(cx))
             .child(self.wheel.probe(&self.scroll.0.borrow().base_handle))
             .child(self.search_wheel.probe(&self.search_scroll))
+            .child(self.discover_wheel.probe(&self.discover_scroll))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 let current = this
                     .cells
@@ -1461,19 +1617,19 @@ impl Render for Browse {
                     (f32::from(crate::ui::blocks::window_frame::content_size(window, cx).height)
                         / row_height)
                         .floor() as usize;
-                let target = if this.search_mode {
-                    navigate_rows(current, key, &card_rows(&this.search_rows), page_rows)
+                let target = if this.grouped() {
+                    navigate_rows(current, key, &card_rows(&this.group_rows), page_rows)
                 } else {
                     navigate(current, key, cols, this.cells.len(), page_rows)
                 };
                 if let Some(i) = target.filter(|i| *i < this.cells.len()) {
                     let key = this.cells[i].title.key();
                     this.selected = Some(key.clone());
-                    if this.search_mode {
-                        if let Some(child) = this.search_rows.iter().position(
-                            |row| matches!(row, SearchRow::Cards(range) if range.contains(&i)),
+                    if this.grouped() {
+                        if let Some(child) = this.group_rows.iter().position(
+                            |row| matches!(row, GroupRow::Cards(range) if range.contains(&i)),
                         ) {
-                            this.search_scroll.scroll_to_item(child);
+                            this.group_scroll().scroll_to_item(child);
                         }
                     } else {
                         this.scroll.scroll_to_item(i / cols, ScrollStrategy::Top);

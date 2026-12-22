@@ -30,6 +30,8 @@ mod metadata;
 use metadata::migrate_metadata;
 pub(crate) use metadata::provider_cinemeta;
 pub(crate) use normalized_tmdb::observation as provider_tmdb_observation;
+#[path = "catalog_discover.rs"]
+pub(crate) mod discover;
 #[path = "catalog_library.rs"]
 pub(crate) mod library;
 #[path = "catalog_normalized.rs"]
@@ -60,7 +62,7 @@ mod schema;
 pub(crate) mod stream_memory;
 
 const ENDPOINT: &str = "https://v3-cinemeta.strem.io/";
-pub(crate) const SCHEMA_VERSION: i64 = 9;
+pub(crate) const SCHEMA_VERSION: i64 = 10;
 const MAX_EPISODES: usize = 20_000;
 const MAX_URL_BYTES: usize = 4096;
 const MAX_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
@@ -200,6 +202,7 @@ fn initialize_catalog(connection: &mut Connection) -> Result<(), CatalogError> {
     schema::migrate_library(&tx)?;
     schema::migrate_playback_progress(&tx)?;
     schema::migrate_stream_memory(&tx)?;
+    schema::migrate_dismissed(&tx)?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
     Ok(())
@@ -318,6 +321,7 @@ impl CatalogService {
                 // Backfill may reconcile verified graphs, whose merge boundary
                 // now preserves personal rows even though these start empty.
                 schema::migrate_library(&tx)?;
+                schema::migrate_dismissed(&tx)?;
                 normalized_backfill::backfill(&tx)?;
             } else if version == 4 {
                 tx.execute_batch("ALTER TABLE metadata_fetches ADD COLUMN facts_json TEXT;")?;
@@ -332,7 +336,12 @@ impl CatalogService {
             if version < 8 {
                 schema::migrate_playback_progress(&tx)?;
             }
-            schema::migrate_stream_memory(&tx)?;
+            if version < 9 {
+                schema::migrate_stream_memory(&tx)?;
+            }
+            if version >= 4 {
+                schema::migrate_dismissed(&tx)?;
+            }
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             tx.commit()?;
         }
@@ -1603,7 +1612,7 @@ mod tests {
             [],
             |row| row.get(0),
         )?;
-        assert_eq!(tables, 19);
+        assert_eq!(tables, 20);
         assert_eq!(
             service
                 .connection
@@ -1660,7 +1669,7 @@ mod tests {
             [],
             |row| row.get(0),
         )?;
-        assert_eq!(tables, 19);
+        assert_eq!(tables, 20);
         assert_eq!(
             connection.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))?,
             SCHEMA_VERSION
@@ -1903,7 +1912,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("v5");
         let service = CatalogService::open(&path)?;
-        service.connection.execute_batch("DROP TABLE season_release_memory; DROP TABLE episode_stream_memory; DROP TABLE movie_playback_progress; DROP TABLE episode_playback_progress; DROP TABLE library_entries; DROP TABLE movie_watch_state; DROP TABLE episode_watch_state;")?;
+        service.connection.execute_batch("DROP TABLE dismissed_titles; DROP TABLE season_release_memory; DROP TABLE episode_stream_memory; DROP TABLE movie_playback_progress; DROP TABLE episode_playback_progress; DROP TABLE library_entries; DROP TABLE movie_watch_state; DROP TABLE episode_watch_state;")?;
         service.connection.pragma_update(None, "user_version", 5)?;
         drop(service);
         let service = CatalogService::open(&path)?;
@@ -2086,6 +2095,42 @@ mod tests {
             service.read_details(MediaKind::Series, &id),
             Err(CatalogError::InvalidCache)
         );
+        mock.finish()?;
+        Ok(())
+    }
+
+    #[test]
+    fn browse_pages_are_due_after_a_day_unless_a_refresh_just_failed() -> TestResult {
+        use crate::catalog_worker::MetadataAction;
+        let mock = Mock::start(vec![ok(MOVIE), ok("{}")])?;
+        let dir = tempfile::tempdir()?;
+        let mut service =
+            CatalogService::open_at(&dir.path().join("catalog"), mock.endpoint.clone())?;
+        let page = MetadataAction::Browse {
+            kind: MediaKind::Movie,
+            offset: 0,
+        };
+        service.refresh_browse(MediaKind::Movie, 0)?;
+        assert!(!service.metadata_needs_refresh(&page)?);
+        let age = |service: &CatalogService, seconds: i64| {
+            service.connection.execute(
+                "UPDATE metadata_fetches SET fetched_at=fetched_at-?1,last_attempt_at=last_attempt_at-?1",
+                [seconds],
+            )
+        };
+        age(&service, 24 * 60 * 60)?;
+        assert!(service.metadata_needs_refresh(&page)?);
+        // The failure keeps the saved page and pauses automatic attempts.
+        assert!(service.refresh_browse(MediaKind::Movie, 0).is_err());
+        assert!(service.read_browse(MediaKind::Movie, 0)?.is_some());
+        assert!(!service.metadata_needs_refresh(&page)?);
+        age(&service, 60 * 60)?;
+        assert!(service.metadata_needs_refresh(&page)?);
+        // Another page of the same feed has its own history.
+        assert!(service.metadata_needs_refresh(&MetadataAction::Browse {
+            kind: MediaKind::Movie,
+            offset: 100,
+        })?);
         mock.finish()?;
         Ok(())
     }

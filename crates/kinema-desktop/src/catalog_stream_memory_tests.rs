@@ -385,6 +385,9 @@ fn synthetic(path: &std::path::Path, version: i64) -> TestResult {
     if version >= 8 {
         schema::migrate_playback_progress(&tx)?;
     }
+    if version >= 9 {
+        schema::migrate_stream_memory(&tx)?;
+    }
     if version < 5 {
         tx.execute_batch("ALTER TABLE metadata_fetches DROP COLUMN facts_json;")?;
     }
@@ -416,6 +419,7 @@ fn migrates_in_place_from_every_older_normalized_version() -> TestResult {
         assert_eq!(stored, SCHEMA_VERSION, "from v{version}");
         assert_eq!(count(&service, "season_release_memory")?, 0);
         assert_eq!(count(&service, "episode_stream_memory")?, 0);
+        assert_eq!(count(&service, "dismissed_titles")?, 0);
         let strict: i64 = service.connection.query_row(
             "SELECT count(*) FROM pragma_table_list WHERE name IN ('season_release_memory','episode_stream_memory') AND strict=1",
             [],

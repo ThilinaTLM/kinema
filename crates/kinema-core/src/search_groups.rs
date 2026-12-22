@@ -1,4 +1,4 @@
-//! Discover search across both media kinds: group order, what each group shows,
+//! Browse search across both media kinds: group order, what each group shows,
 //! and when the whole page collapses to one state.
 //!
 //! A search runs one request per kind in parallel. Each group keeps its own

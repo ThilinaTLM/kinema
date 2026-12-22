@@ -1,6 +1,6 @@
 //! Retained TMDB → IMDb mappings for Browse cards.
 //!
-//! TMDB list endpoints carry no IMDb ID, so a TMDB Discover card cannot be
+//! TMDB list endpoints carry no IMDb ID, so a TMDB Browse card cannot be
 //! enriched by IMDb (Cinemeta) until its mapping is known. A title's mapping is
 //! *settled* when an IMDb identifier is retained, or when a successful TMDB
 //! resource that states external IDs (`external_ids` or the title details) has

@@ -94,7 +94,12 @@ impl MainWindow {
         });
         cx.notify();
     }
-    /// Switch Discover/Library; each scope keeps its own search text, filters,
+    /// Native fixture seam: open the seeded Discover page.
+    #[cfg(feature = "ui-probe")]
+    pub(crate) fn show_discover_fixture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.switch_scope(Scope::Discover, window, cx);
+    }
+    /// Switch scope; each scope keeps its own search text, filters,
     /// scroll and selection, so only the visible scope's state is shown.
     pub(super) fn switch_scope(
         &mut self,
@@ -112,7 +117,8 @@ impl MainWindow {
                 self.browse.read(cx).library_search().to_owned(),
                 scope.search_placeholder(),
             ),
-            Scope::Discover => (
+            Scope::Discover => (String::new(), scope.search_placeholder()),
+            Scope::Browse => (
                 self.coordinator.read(cx).query.clone(),
                 scope.search_placeholder(),
             ),
@@ -229,7 +235,7 @@ impl MainWindow {
                 c.personal_notice_label,
                 failed,
                 failed && c.can_retry_personal_write(),
-                !failed && c.can_undo_membership(),
+                !failed && c.can_undo_personal_write(),
             )
         };
         let tone = match (failed, undo) {
@@ -262,7 +268,7 @@ impl MainWindow {
                     let result = if retry {
                         c.retry_personal_write(cx)
                     } else {
-                        c.undo_membership(cx)
+                        c.undo_personal_write(cx)
                     };
                     if let Err(error) = result {
                         c.report_personal_failure(error, cx);
@@ -353,6 +359,9 @@ impl MainWindow {
         match &self.route {
             Route::Browse if self.browse.read(cx).scope() == Scope::Library => {
                 self.browse.update(cx, |b, cx| b.reload_library(cx))
+            }
+            Route::Browse if self.browse.read(cx).scope() == Scope::Discover => {
+                self.coordinator.update(cx, |c, cx| c.refresh_discover(cx))
             }
             Route::Browse => self
                 .coordinator

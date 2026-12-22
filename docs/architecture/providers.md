@@ -21,7 +21,7 @@ the same boundary.
   (`kinema-core::provider::ProviderPriority`). The first enabled, *active*
   provider is the **primary** provider and owns search and browse. The others
   only **enrich**. Search asks the primary once per kind, in parallel (see
-  [Discover search](ui.md#discover-search)).
+  [search](ui.md#search)).
 - A provider is inactive when its required credential is missing. It is shown
   as inactive and skipped. That is not an error, and it never erases local rows.
 - Each provider declares its capabilities (search, browse/discover, title
@@ -60,6 +60,36 @@ the same boundary.
 - **Limits:** connect timeout 10 s, total timeout 15 s, 2 MiB response cap,
   500 titles per page. TMDB redirects are disabled so the bearer token can never
   be forwarded.
+
+### Discover feeds
+
+Discover uses TMDB whenever it is active, even when Cinemeta is primary, because
+Cinemeta has no such feeds. `kinema_core::discover` decides what the page shows,
+and `catalog_discover.rs` reads activity and fetches.
+
+- **Feeds** (`TmdbQuery::Feed`): `/trending/{kind}/week`,
+  `/{kind}/{id}/recommendations`, and `/discover/{kind}` for one genre's releases
+  of the last six months, by popularity with a vote floor.
+- **Seeds** are up to 10 titles per kind: watched and started titles, newest
+  first, with 3 places kept for titles that were only saved. Watched counts more
+  than started, and started more than saved. A seed known only by its IMDb ID is
+  looked up with TMDB `find` once, and the answer is kept.
+- **Top picks** add up, for each title, `seed weight / (10 + position)` over the
+  seeds that recommend it. One seed can lead at most 4 picks. With a single seed
+  there is no such row, because it would repeat "Because you…".
+- **Daily rotation** picks the "Because you…" seeds and the genres by **UTC
+  date** (Kinema has no local-time library), so a page is stable within a day.
+- A title appears once per page. Saved, watched, started and dismissed titles
+  are hidden.
+- **MUST: ranking stays rule-based.** TMDB's
+  [terms](https://www.themoviedb.org/api-terms-of-use) forbid use in ML or AI
+  applications.
+- **Rounds:** `MetadataAction::Discover` fetches at most 8 due feeds in its one
+  slot, answers with the page, and is asked again until nothing is due. Every
+  attempt is recorded, so an outage costs one request and the rounds end.
+- **Privacy:** ranking stays on the device, but TMDB sees which titles Kinema
+  asks recommendations for. Settings says so, and **Personal picks** turns it off.
+  **MUST:** never log seeds or reasons, only counts and outcomes.
 
 ## Indexers
 

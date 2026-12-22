@@ -832,7 +832,7 @@ fn unknown_field_suppliers_rank_below_known_providers() {
 
 #[test]
 fn discover_filter_pages_keep_distinct_saved_membership() -> TestResult {
-    use kinema_core::discover::{DiscoverFilters, DiscoverSort, YearRange};
+    use kinema_core::browse_filters::{BrowseFilters, BrowseSort, YearRange};
     let dir = tempfile::tempdir()?;
     let mut service = CatalogService::open(&dir.path().join("catalog"))?;
     let mut queries = vec![TmdbQuery::Browse {
@@ -840,22 +840,22 @@ fn discover_filter_pages_keep_distinct_saved_membership() -> TestResult {
         page: 1,
     }];
     for filters in [
-        DiscoverFilters {
-            sort: DiscoverSort::TopRated,
+        BrowseFilters {
+            sort: BrowseSort::TopRated,
             ..Default::default()
         },
-        DiscoverFilters {
+        BrowseFilters {
             genres: [18, 35].into(),
             ..Default::default()
         },
-        DiscoverFilters {
+        BrowseFilters {
             years: Some(YearRange {
                 from: 1990,
                 to: 1999,
             }),
             ..Default::default()
         },
-        DiscoverFilters {
+        BrowseFilters {
             min_rating: Some(7),
             ..Default::default()
         },

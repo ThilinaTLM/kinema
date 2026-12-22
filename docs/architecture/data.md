@@ -74,7 +74,7 @@ govern changes to it:
 | Identity | `title_identifiers`, `season_identifiers`, `episode_identifiers` | These stay separate tables because their collision domains, owner foreign keys and namespace constraints differ |
 | Facts | `ratings`, `field_provenance` | One provenance row per current non-NULL field. Ratings are kept per source, metric and supplier |
 | Provider state | `metadata_fetches`, `catalog_pages`, `catalog_page_items`, `indexer_snapshots` | Fetch state per provider, resource and locale. Saved query and page membership |
-| Personal | `library_entries`, `movie_watch_state`, `episode_watch_state`, `movie_playback_progress`, `episode_playback_progress`, `season_release_memory`, `episode_stream_memory` | Never cache. See [personal records](#personal-records) |
+| Personal | `library_entries`, `dismissed_titles`, `movie_watch_state`, `episode_watch_state`, `movie_playback_progress`, `episode_playback_progress`, `season_release_memory`, `episode_stream_memory` | Never cache. See [personal records](#personal-records) |
 
 The legacy `cinemeta_v3_*`, `indexer_sources_v1` and `tmdb_v1_cache` DDL exists
 only so that old databases can be migrated. New code must not read from or write
@@ -91,7 +91,7 @@ flowchart LR
 ```
 
 - **Read locally first.** Return usable local data immediately, then fetch only
-  what is missing or what the user asked to refresh. There is no automatic TTL,
+  what is missing or what the user asked to refresh. Only [catalog feeds](#freshness) refresh by age. Otherwise there is no automatic TTL,
   polling or crawling.
 - **Saved queries are not offline search.** A saved search or page can be
   reopened, but arbitrary full-text search over every stored title is not
@@ -105,6 +105,27 @@ flowchart LR
   state in one transaction. If anything fails, everything rolls back and the
   failure is reported separately. An empty page replaces only that page's
   membership.
+
+### Freshness
+
+Catalog feeds are the only data that refreshes by itself
+(`kinema_core::freshness`):
+
+| Feed | Refreshed when older than |
+| --- | --- |
+| Trending | 12 h |
+| Browse pages, new in a genre | 24 h |
+| Recommendations of one title | 7 days |
+
+- **Only when shown.** Opening the tab, or the window returning to it untouched,
+  checks the age. There is no timer.
+- **Saved data shows first**, and stays when the refresh fails. A failed feed is
+  not retried automatically for an hour; Retry and Refresh ignore that.
+- **MUST: a refresh never moves cards the user has scrolled to or focused.** The
+  new data waits in the catalog for the next visit
+  (`coordinator/feed_refresh.rs`, `coordinator/discover.rs`).
+- A feed's cache key holds no dates. "New in a genre" computes its date window
+  when it fetches.
 
 ### Merge rules
 
@@ -146,12 +167,16 @@ for localized fields. See [proposal](../proposals/metadata-coverage.md).
 
 ## Personal records
 
-Personal records are Library membership, watched state and playback progress.
+Personal records are Library membership, dismissed titles, watched state and
+playback progress.
 
 - **They are independent.** Membership, watched and resume progress are three
   separate facts. Saving progress never adds a title to the Library. Removing a
   title from the Library never clears watched state or progress. Downloading or
   launching media never marks anything watched.
+- **Dismissed titles** (`dismissed_titles`, schema v10) are the user's "Not
+  interested" choices. They are independent of membership and watched state, and
+  a merge of two rows keeps the choice.
 - **MUST: they are excluded from every cleanup:** cache, media, artwork and refresh.
 - **Show and season status is derived, never stored.** None, some or all
   watched is computed from canonical episodes. It is conservative: it is known
@@ -173,11 +198,12 @@ Personal records are Library membership, watched state and playback progress.
 personal records. The format is `kinema_core::library_export` (pure, tested);
 `catalog_library_export.rs` reads it and `library_export.rs` writes the file.
 
-- **Format:** `{"format": "kinema-library", "version": 1, "exported_at", "items",
+- **Format:** `{"format": "kinema-library", "version": 2, "exported_at", "items",
   "skipped"}`. Times are UTC Unix milliseconds. A reader refuses another
   `format`, any other `version` and unknown fields. Changing the shape means a
   new version.
-- **Contents:** per title, Library membership (`added_at`), and for movies the
+- **Contents:** per title, Library membership (`added_at`) and "Not interested"
+  (`dismissed_at`), and for movies the
   watched state and progress checkpoint; per episode, the watched state and
   progress checkpoint. Watched state keeps its mutation time (`updated_at`),
   including explicit *unwatched* rows, so a later import can apply "newest
@@ -265,7 +291,8 @@ an unknown code or an empty list is `Invalid` and preserves the file, like other
 keys. `welcome` (`pending`, `completed` or `skipped`, always written) records the
 [first-run sheet](ui.md#first-run). Only a missing file starts `pending`; a file
 without the key loads as `completed` without being rewritten, and any other
-value is `Invalid`.
+value is `Invalid`. `personal_picks` turns the personal Discover rows on; a missing
+key means on.
 `[streams]` holds the remembered Streams choices ([ui](ui.md#streams)):
 `quality` (`all`, `uhd`, `hd`, `sd`, `other`), `sort` (`suggested`, `seeders`,
 `size` = largest first, `smallest`, `quality`), `account_only`, and the Filters

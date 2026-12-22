@@ -7,10 +7,11 @@ use std::{collections::HashSet, fmt, io::Read, time::Duration};
 
 use kinema_core::{
     MediaKind,
+    browse_filters::{BrowseFilters, BrowseSort, genres_for},
     catalog::{
         CastMember, CatalogDisplay, CatalogEpisode, ImdbId, ImdbRating, SearchQuery, TitleFacts,
     },
-    discover::{DiscoverFilters, DiscoverSort},
+    discover::Feed,
 };
 use reqwest::{
     Url,
@@ -40,7 +41,7 @@ pub enum TmdbQuery {
     Discover {
         kind: MediaKind,
         page: u32,
-        filters: DiscoverFilters,
+        filters: BrowseFilters,
     },
     Search {
         query: SearchQuery,
@@ -61,6 +62,8 @@ pub enum TmdbQuery {
         series_id: u64,
         season: u32,
     },
+    /// The first page of one Discover feed.
+    Feed(Feed),
 }
 impl TmdbQuery {
     pub(crate) fn operation(&self) -> &'static str {
@@ -70,6 +73,7 @@ impl TmdbQuery {
             Self::Details { .. } => "details",
             Self::Similar { .. } => "similar",
             Self::Season { .. } => "season",
+            Self::Feed(_) => "feed",
         }
     }
     // No Debug of the query: search text can contain private text or URLs.
@@ -91,6 +95,10 @@ impl TmdbQuery {
                 span.record("media_kind", tracing::field::debug(kind));
                 span.record("tmdb_id", id);
                 span.record("page", page);
+            }
+            // Never the title: which recommendations are read says what was watched.
+            Self::Feed(feed) => {
+                span.record("media_kind", tracing::field::debug(feed.media_kind()));
             }
             Self::Season { series_id, season } => {
                 span.record("tmdb_id", series_id);
@@ -451,6 +459,7 @@ impl TmdbClient {
             TmdbQuery::Details { .. } => "details",
             TmdbQuery::Similar { .. } => "similar",
             TmdbQuery::Season { .. } => "season",
+            TmdbQuery::Feed(_) => "feed",
         };
         match &result {
             Ok((data, _)) => tracing::debug!(
@@ -497,6 +506,14 @@ impl TmdbClient {
                     .map_err(|_| TmdbError::Malformed)?;
                 let dto: PageDto = serde_json::from_value(raw).map_err(|_| TmdbError::Malformed)?;
                 TmdbData::Page(dto.normalize(*kind)?)
+            }
+            TmdbQuery::Feed(feed) => {
+                let (path, params) = feed_request(*feed);
+                let raw: serde_json::Value = self.get(&path, &params)?;
+                rich = crate::catalog::normalized_rich::tmdb(&raw, query)
+                    .map_err(|_| TmdbError::Malformed)?;
+                let dto: PageDto = serde_json::from_value(raw).map_err(|_| TmdbError::Malformed)?;
+                TmdbData::Page(dto.normalize(feed.media_kind())?)
             }
             TmdbQuery::Search { query, page } => {
                 let raw: serde_json::Value = self.get(
@@ -591,10 +608,13 @@ fn kind_path(kind: MediaKind) -> &'static str {
 const DISCOVER_VOTE_FLOOR: &str = "100";
 /// Today's UTC date as `YYYY-MM-DD` (civil-from-days; no calendar dependency).
 fn utc_today() -> String {
-    let days = std::time::SystemTime::now()
+    civil_date(utc_day())
+}
+/// Days since the epoch.
+pub(crate) fn utc_day() -> i64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() / 86_400) as i64;
-    civil_date(days)
+        .map_or(0, |d| d.as_secs() / 86_400) as i64
 }
 fn civil_date(days_since_epoch: i64) -> String {
     let z = days_since_epoch + 719_468;
@@ -611,14 +631,14 @@ fn civil_date(days_since_epoch: i64) -> String {
 fn discover_request(
     kind: MediaKind,
     page: u32,
-    filters: &DiscoverFilters,
+    filters: &BrowseFilters,
 ) -> (String, Vec<(&'static str, String)>) {
     discover_request_on(kind, page, filters, &utc_today())
 }
 fn discover_request_on(
     kind: MediaKind,
     page: u32,
-    filters: &DiscoverFilters,
+    filters: &BrowseFilters,
     today: &str,
 ) -> (String, Vec<(&'static str, String)>) {
     if filters.is_default() {
@@ -628,12 +648,12 @@ fn discover_request_on(
         );
     }
     let sort = match (filters.sort, kind) {
-        (DiscoverSort::Popular, _) => "popularity.desc",
-        (DiscoverSort::TopRated, _) => "vote_average.desc",
-        (DiscoverSort::Newest, MediaKind::Movie) => "primary_release_date.desc",
-        (DiscoverSort::Newest, MediaKind::Series) => "first_air_date.desc",
-        (DiscoverSort::Title, MediaKind::Movie) => "title.asc",
-        (DiscoverSort::Title, MediaKind::Series) => "name.asc",
+        (BrowseSort::Popular, _) => "popularity.desc",
+        (BrowseSort::TopRated, _) => "vote_average.desc",
+        (BrowseSort::Newest, MediaKind::Movie) => "primary_release_date.desc",
+        (BrowseSort::Newest, MediaKind::Series) => "first_air_date.desc",
+        (BrowseSort::Title, MediaKind::Movie) => "title.asc",
+        (BrowseSort::Title, MediaKind::Series) => "name.asc",
     };
     let mut params = vec![
         ("sort_by", sort.into()),
@@ -651,17 +671,14 @@ fn discover_request_on(
                 .join(","),
         ));
     }
-    let (gte, lte) = match kind {
-        MediaKind::Movie => ("primary_release_date.gte", "primary_release_date.lte"),
-        MediaKind::Series => ("first_air_date.gte", "first_air_date.lte"),
-    };
+    let (gte, lte) = release_bounds(kind);
     if let Some(years) = filters.years {
         params.push((gte, format!("{:04}-01-01", years.from)));
     }
     // Newest means already released: without a ceiling TMDB lists announced
     // titles with far-future dates first. ISO dates compare lexically.
     let ceiling = filters.years.map(|years| format!("{:04}-12-31", years.to));
-    let ceiling = match (filters.sort == DiscoverSort::Newest, ceiling) {
+    let ceiling = match (filters.sort == BrowseSort::Newest, ceiling) {
         (true, Some(end)) => Some(end.min(today.to_owned())),
         (true, None) => Some(today.to_owned()),
         (false, end) => end,
@@ -672,10 +689,46 @@ fn discover_request_on(
     if let Some(rating) = filters.min_rating {
         params.push(("vote_average.gte", rating.to_string()));
     }
-    if filters.sort == DiscoverSort::TopRated || filters.min_rating.is_some() {
+    if filters.sort == BrowseSort::TopRated || filters.min_rating.is_some() {
         params.push(("vote_count.gte", DISCOVER_VOTE_FLOOR.into()));
     }
     (format!("discover/{}", kind_path(kind)), params)
+}
+/// Releases of the last six months count as new.
+const NEW_RELEASE_DAYS: i64 = 183;
+/// Lower than Browse's floor: new releases have had little time to collect votes.
+const NEW_RELEASE_VOTE_FLOOR: &str = "20";
+fn feed_request(feed: Feed) -> (String, Vec<(&'static str, String)>) {
+    feed_request_on(feed, utc_day())
+}
+fn feed_request_on(feed: Feed, today: i64) -> (String, Vec<(&'static str, String)>) {
+    let kind = kind_path(feed.media_kind());
+    let page = ("page", "1".to_owned());
+    match feed {
+        Feed::Trending(_) => (format!("trending/{kind}/week"), vec![page]),
+        Feed::Recommendations(_, id) => (format!("{kind}/{id}/recommendations"), vec![page]),
+        Feed::NewInGenre(media, genre) => {
+            let (gte, lte) = release_bounds(media);
+            (
+                format!("discover/{kind}"),
+                vec![
+                    ("sort_by", "popularity.desc".into()),
+                    ("include_adult", "false".into()),
+                    page,
+                    ("with_genres", genre.to_string()),
+                    (gte, civil_date(today - NEW_RELEASE_DAYS)),
+                    (lte, civil_date(today)),
+                    ("vote_count.gte", NEW_RELEASE_VOTE_FLOOR.into()),
+                ],
+            )
+        }
+    }
+}
+fn release_bounds(kind: MediaKind) -> (&'static str, &'static str) {
+    match kind {
+        MediaKind::Movie => ("primary_release_date.gte", "primary_release_date.lte"),
+        MediaKind::Series => ("first_air_date.gte", "first_air_date.lte"),
+    }
 }
 fn validate_query(query: &TmdbQuery) -> Result<(), TmdbError> {
     let valid = match query {
@@ -688,6 +741,11 @@ fn validate_query(query: &TmdbQuery) -> Result<(), TmdbError> {
         TmdbQuery::Details { id, .. } => *id > 0,
         TmdbQuery::Similar { id, page, .. } => *id > 0 && (1..=500).contains(page),
         TmdbQuery::Season { series_id, season } => *series_id > 0 && *season <= 1000,
+        TmdbQuery::Feed(Feed::Trending(_)) => true,
+        TmdbQuery::Feed(Feed::Recommendations(_, id)) => *id > 0,
+        TmdbQuery::Feed(Feed::NewInGenre(kind, genre)) => {
+            genres_for(*kind).iter().any(|known| known.id == *genre)
+        }
     };
     if valid {
         Ok(())
@@ -735,6 +793,16 @@ pub fn cache_query_identity(query: &TmdbQuery) -> Result<String, TmdbError> {
             format!("{}:{}:{id}:{page}", similar_path(*kind), kind_path(*kind))
         }
         TmdbQuery::Season { series_id, season } => format!("season:{series_id}:{season}"),
+        // The dates of "new" move every day, so they are not part of the key.
+        TmdbQuery::Feed(feed) => {
+            let kind = kind_path(feed.media_kind());
+            match feed {
+                Feed::Trending(_) => format!("trending-week:{kind}:1"),
+                // The same page Detail reads for series.
+                Feed::Recommendations(_, id) => format!("recommendations:{kind}:{id}:1"),
+                Feed::NewInGenre(_, genre) => format!("new-in-genre:{kind}:{genre}:1"),
+            }
+        }
     };
     Ok(format!("{CACHE_QUERY_IDENTITY}:{key}"))
 }
@@ -1032,6 +1100,9 @@ fn validate_data(data: &TmdbData, query: Option<&TmdbQuery>) -> Result<(), TmdbE
                 TmdbData::Page(p),
                 TmdbQuery::Browse { kind, page } | TmdbQuery::Discover { kind, page, .. },
             ) => p.page == *page && p.titles.iter().all(|t| t.kind == *kind),
+            (TmdbData::Page(p), TmdbQuery::Feed(feed)) => {
+                p.page == 1 && p.titles.iter().all(|t| t.kind == feed.media_kind())
+            }
             (TmdbData::Page(p), TmdbQuery::Search { query, page }) => {
                 p.page == *page && p.titles.iter().all(|t| t.kind == query.kind())
             }
@@ -1314,6 +1385,11 @@ pub(crate) fn decode_fixture_response(
                 .map_err(|_| TmdbError::Malformed)?
                 .normalize(query.kind())?,
         ),
+        TmdbQuery::Feed(feed) => TmdbData::Page(
+            serde_json::from_value::<PageDto>(raw)
+                .map_err(|_| TmdbError::Malformed)?
+                .normalize(feed.media_kind())?,
+        ),
         TmdbQuery::Similar { kind, .. } => TmdbData::Page(
             serde_json::from_value::<PageDto>(raw)
                 .map_err(|_| TmdbError::Malformed)?
@@ -1381,7 +1457,7 @@ mod tests {
     }
     #[test]
     fn discover_requests_encode_all_facets_for_each_kind() {
-        use kinema_core::discover::YearRange;
+        use kinema_core::browse_filters::YearRange;
         for (kind, genre, date, sort) in [
             (MediaKind::Movie, 28, "primary_release_date", "title.asc"),
             (MediaKind::Series, 10759, "first_air_date", "name.asc"),
@@ -1389,8 +1465,8 @@ mod tests {
             let query = TmdbQuery::Discover {
                 kind,
                 page: 2,
-                filters: DiscoverFilters {
-                    sort: DiscoverSort::Title,
+                filters: BrowseFilters {
+                    sort: BrowseSort::Title,
                     genres: [18, genre].into(),
                     years: Some(YearRange {
                         from: 1990,
@@ -1432,18 +1508,43 @@ mod tests {
         }
     }
     #[test]
+    fn feeds_use_their_own_endpoints_and_stable_cache_keys() {
+        let genre = Feed::NewInGenre(MediaKind::Series, 18);
+        let (path, params) = feed_request_on(genre, 20_000);
+        assert_eq!(path, "discover/tv");
+        for expected in [
+            ("with_genres", "18"),
+            ("sort_by", "popularity.desc"),
+            ("first_air_date.gte", "2024-04-04"),
+            ("first_air_date.lte", "2024-10-04"),
+        ] {
+            assert!(
+                params.contains(&(expected.0, expected.1.into())),
+                "{params:?}"
+            );
+        }
+        assert_eq!(
+            feed_request_on(Feed::Trending(MediaKind::Movie), 0).0,
+            "trending/movie/week"
+        );
+        let key = |feed| cache_query_identity(&TmdbQuery::Feed(feed));
+        assert!(key(genre).is_ok_and(|key| key.ends_with("new-in-genre:tv:18:1")));
+        assert!(key(Feed::NewInGenre(MediaKind::Series, 27)).is_err());
+        assert!(key(Feed::Recommendations(MediaKind::Movie, 0)).is_err());
+    }
+    #[test]
     fn newest_is_capped_at_today_and_civil_dates_are_exact() {
         assert_eq!(civil_date(0), "1970-01-01");
         assert_eq!(civil_date(11_016), "2000-02-29");
         assert_eq!(civil_date(20_753), "2026-10-27");
-        let params = |filters: &DiscoverFilters| {
+        let params = |filters: &BrowseFilters| {
             discover_request_on(MediaKind::Movie, 1, filters, "2026-10-27")
                 .1
                 .into_iter()
                 .collect::<std::collections::HashMap<_, _>>()
         };
-        let mut filters = DiscoverFilters {
-            sort: DiscoverSort::Newest,
+        let mut filters = BrowseFilters {
+            sort: BrowseSort::Newest,
             ..Default::default()
         };
         assert_eq!(
@@ -1452,7 +1553,7 @@ mod tests {
                 .map(String::as_str),
             Some("2026-10-27")
         );
-        filters.years = Some(kinema_core::discover::YearRange {
+        filters.years = Some(kinema_core::browse_filters::YearRange {
             from: 2020,
             to: 2029,
         });
@@ -1462,7 +1563,7 @@ mod tests {
                 .map(String::as_str),
             Some("2026-10-27")
         );
-        filters.years = Some(kinema_core::discover::YearRange {
+        filters.years = Some(kinema_core::browse_filters::YearRange {
             from: 1990,
             to: 1999,
         });
@@ -1473,7 +1574,7 @@ mod tests {
             Some("1999-12-31")
         );
         // Other sorts keep the decade ceiling and never add one by themselves.
-        filters.sort = DiscoverSort::Title;
+        filters.sort = BrowseSort::Title;
         filters.years = None;
         assert!(!params(&filters).contains_key("primary_release_date.lte"));
     }
@@ -1481,11 +1582,11 @@ mod tests {
     fn discover_sort_requests_and_default_popular_fallback() {
         for kind in [MediaKind::Movie, MediaKind::Series] {
             for sort in [
-                DiscoverSort::Popular,
-                DiscoverSort::TopRated,
-                DiscoverSort::Newest,
+                BrowseSort::Popular,
+                BrowseSort::TopRated,
+                BrowseSort::Newest,
             ] {
-                let filters = DiscoverFilters {
+                let filters = BrowseFilters {
                     sort,
                     ..Default::default()
                 };
@@ -1499,7 +1600,7 @@ mod tests {
                         c.fetch(&query)
                     });
                 ok(result);
-                if sort == DiscoverSort::Popular {
+                if sort == BrowseSort::Popular {
                     assert!(request.starts_with(&format!("GET /3/{}/popular?", kind_path(kind))));
                     assert!(!request.contains("sort_by="));
                     assert_eq!(
@@ -1507,7 +1608,7 @@ mod tests {
                         ok(cache_query_identity(&TmdbQuery::Browse { kind, page: 1 }))
                     );
                 } else {
-                    let expected = if sort == DiscoverSort::TopRated {
+                    let expected = if sort == BrowseSort::TopRated {
                         "vote_average.desc"
                     } else if kind == MediaKind::Movie {
                         "primary_release_date.desc"
@@ -1517,7 +1618,7 @@ mod tests {
                     assert!(request.contains(&format!("sort_by={expected}")));
                     assert_eq!(
                         request.contains("vote_count.gte=100"),
-                        sort == DiscoverSort::TopRated
+                        sort == BrowseSort::TopRated
                     );
                 }
             }
@@ -1525,35 +1626,35 @@ mod tests {
     }
     #[test]
     fn discover_cache_keys_separate_every_facet_and_validate_decode() {
-        use kinema_core::discover::YearRange;
-        let base = DiscoverFilters::default();
+        use kinema_core::browse_filters::YearRange;
+        let base = BrowseFilters::default();
         let mut identities = HashSet::new();
         for filters in [
             base.clone(),
-            DiscoverFilters {
-                sort: DiscoverSort::TopRated,
+            BrowseFilters {
+                sort: BrowseSort::TopRated,
                 ..base.clone()
             },
-            DiscoverFilters {
+            BrowseFilters {
                 genres: [18].into(),
                 ..base.clone()
             },
-            DiscoverFilters {
+            BrowseFilters {
                 genres: [18, 35].into(),
                 ..base.clone()
             },
-            DiscoverFilters {
+            BrowseFilters {
                 years: Some(YearRange {
                     from: 1990,
                     to: 1999,
                 }),
                 ..base.clone()
             },
-            DiscoverFilters {
+            BrowseFilters {
                 min_rating: Some(7),
                 ..base.clone()
             },
-            DiscoverFilters {
+            BrowseFilters {
                 min_rating: Some(8),
                 ..base.clone()
             },
@@ -1571,11 +1672,11 @@ mod tests {
             }
         }
         for filters in [
-            DiscoverFilters {
+            BrowseFilters {
                 min_rating: Some(11),
                 ..base.clone()
             },
-            DiscoverFilters {
+            BrowseFilters {
                 genres: [10759].into(),
                 ..base
             },
@@ -2544,6 +2645,14 @@ mod facts_snapshot_tests {
     }
 }
 
+/// Cache identity of the TMDB lookup of an IMDb ID.
+pub(crate) fn imdb_find_identity(kind: MediaKind, imdb: &ImdbId) -> String {
+    format!(
+        "{CACHE_QUERY_IDENTITY}:find:{}:{}",
+        kind_path(kind),
+        imdb.as_str()
+    )
+}
 /// Cache identity of one title's `external_ids` lookup.
 pub(crate) fn external_ids_identity(kind: MediaKind, id: u64) -> String {
     format!(

@@ -13,6 +13,7 @@ pub(crate) fn is_mutation(operation: &LibraryOperation) -> bool {
     ) || matches!(
         operation,
         LibraryOperation::SetMembership { .. }
+            | LibraryOperation::SetDismissed { .. }
             | LibraryOperation::SetMovieWatched { .. }
             | LibraryOperation::SetEpisodeWatched { .. }
             | LibraryOperation::SetSeasonWatched { .. }

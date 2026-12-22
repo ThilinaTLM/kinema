@@ -43,6 +43,8 @@ pub(crate) struct PersonalTitle {
     pub show_summary: Option<ShowSummary>,
     /// At least one unwatched, positive-position checkpoint (including specials).
     pub has_resume: bool,
+    /// "Not interested": Discover never shows it.
+    pub dismissed: bool,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct PersonalEpisode {
@@ -102,6 +104,10 @@ pub(crate) enum LibraryOperation {
         saved: bool,
         restore_added_at: Option<i64>,
     },
+    SetDismissed {
+        title: TitleRef,
+        dismissed: bool,
+    },
     SetMovieWatched {
         title: TitleRef,
         watched: bool,
@@ -135,6 +141,7 @@ pub(crate) enum LibraryResult {
         personal: PersonalTitle,
         previous_added_at: Option<i64>,
     },
+    Dismissed(PersonalTitle),
     Movie(PersonalTitle),
     Episode(PersonalEpisode),
     SeasonSnapshot(SeasonSnapshot),
@@ -286,6 +293,15 @@ impl CatalogService {
                     personal: personal(&tx, id)?,
                     previous_added_at,
                 }
+            }
+            LibraryOperation::SetDismissed { title, dismissed } => {
+                let id = title_id(&tx, &title)?;
+                if dismissed {
+                    tx.execute("INSERT INTO dismissed_titles(title_id,dismissed_at) VALUES (?1,?2) ON CONFLICT(title_id) DO NOTHING",params![id,wall_millis()?])?;
+                } else {
+                    tx.execute("DELETE FROM dismissed_titles WHERE title_id=?1", [id])?;
+                }
+                LibraryResult::Dismissed(personal(&tx, id)?)
             }
             LibraryOperation::SetMovieWatched { title, watched } => {
                 let id = title_id(&tx, &title)?;

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 /// Value of the document's `format` field.
 pub const EXPORT_FORMAT: &str = "kinema-library";
 /// The only document version this build writes and reads.
-pub const EXPORT_VERSION: u32 = 1;
+pub const EXPORT_VERSION: u32 = 2;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -89,6 +89,12 @@ pub struct ExportMembership {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ExportDismissal {
+    pub dismissed_at: i64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ExportWatched {
     pub watched: bool,
     /// Time of the last watched/unwatched mutation; merges keep the newest.
@@ -121,6 +127,9 @@ pub struct ExportItem {
     pub ids: ExportIds,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library: Option<ExportMembership>,
+    /// "Not interested" in Discover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dismissed: Option<ExportDismissal>,
     /// Movies only; series status is derived from episodes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watched: Option<ExportWatched>,
@@ -154,6 +163,7 @@ pub struct ExportSource {
     pub kind: MediaKind,
     pub identifiers: Vec<ExternalIdentifier>,
     pub library_added_at: Option<i64>,
+    pub dismissed_at: Option<i64>,
     pub watched: Option<WatchState>,
     pub progress: Option<ExportProgress>,
     pub episodes: Vec<ExportEpisode>,
@@ -207,6 +217,7 @@ impl LibraryExport {
                 episodes.clear();
             }
             if source.library_added_at.is_none()
+                && source.dismissed_at.is_none()
                 && watched.is_none()
                 && progress.is_none()
                 && episodes.is_empty()
@@ -227,6 +238,9 @@ impl LibraryExport {
                 library: source
                     .library_added_at
                     .map(|added_at| ExportMembership { added_at }),
+                dismissed: source
+                    .dismissed_at
+                    .map(|dismissed_at| ExportDismissal { dismissed_at }),
                 watched,
                 progress,
                 episodes,

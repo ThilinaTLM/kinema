@@ -38,7 +38,7 @@ pub(crate) fn visible_batch<T: PartialEq>(ids: impl IntoIterator<Item = T>) -> V
 /// TMDB cards whose IMDb mapping is not known yet (by kind and TMDB ID).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct VisibleCards {
-    pub imdb: Vec<ImdbId>,
+    pub imdb: Vec<(MediaKind, ImdbId)>,
     pub unmapped: Vec<(MediaKind, u64)>,
 }
 impl VisibleCards {
@@ -48,7 +48,7 @@ impl VisibleCards {
         let mut unmapped = Vec::new();
         for title in titles {
             match (title.imdb(), title) {
-                (Some(id), _) => imdb.push(id.clone()),
+                (Some(id), _) => imdb.push((title.kind(), id.clone())),
                 (None, BrowseTitle::Tmdb(t)) => unmapped.push((t.kind, t.id)),
                 (None, _) => (),
             }
@@ -121,24 +121,29 @@ pub(crate) fn detail_action(
     })
 }
 
-/// One capped, deduplicated CardFields batch; `None` without ids or enrichers.
-pub(crate) fn card_action(
-    kind: MediaKind,
-    ids: Vec<ImdbId>,
-    providers: Vec<ProviderId>,
+/// One CardFields batch per kind; empty without ids or enrichers.
+pub(crate) fn card_actions(
+    cards: &[(MediaKind, ImdbId)],
+    providers: &[ProviderId],
     priority: &ProviderPriority,
-) -> Option<MetadataAction> {
-    let imdb = visible_batch(ids);
-    if providers.is_empty() || imdb.is_empty() {
-        return None;
+) -> Vec<MetadataAction> {
+    if providers.is_empty() {
+        return Vec::new();
     }
-    Some(MetadataAction::Enrich {
-        kind,
-        imdb,
-        providers,
-        priority: priority.order().to_vec(),
-        mode: EnrichMode::CardFields,
-    })
+    [MediaKind::Movie, MediaKind::Series]
+        .into_iter()
+        .filter_map(|kind| {
+            let ids = cards.iter().filter(|(k, _)| *k == kind);
+            let imdb = visible_batch(ids.map(|(_, id)| id.clone()));
+            (!imdb.is_empty()).then(|| MetadataAction::Enrich {
+                kind,
+                imdb,
+                providers: providers.to_vec(),
+                priority: priority.order().to_vec(),
+                mode: EnrichMode::CardFields,
+            })
+        })
+        .collect()
 }
 
 /// A result applies only to the exact request and generation still wanted.
@@ -309,21 +314,28 @@ mod tests {
         ));
         assert!(detail_action(MediaKind::Movie, None, vec![ProviderId::Tmdb], &priority).is_none());
         assert!(detail_action(MediaKind::Movie, Some(id(1)), vec![], &priority).is_none());
-        let cards = card_action(
-            MediaKind::Series,
-            (0..40).map(id).collect(),
-            vec![ProviderId::Cinemeta],
-            &priority,
+        let mixed: Vec<_> = (0..40)
+            .map(|n| (MediaKind::Series, id(n)))
+            .chain([(MediaKind::Movie, id(50))])
+            .collect();
+        let sizes: Vec<_> = card_actions(&mixed, &[ProviderId::Cinemeta], &priority)
+            .into_iter()
+            .map(|action| match action {
+                MetadataAction::Enrich {
+                    kind,
+                    imdb,
+                    mode: EnrichMode::CardFields,
+                    ..
+                } => (kind, imdb.len()),
+                _ => panic!("card batch"),
+            })
+            .collect();
+        assert_eq!(
+            sizes,
+            [(MediaKind::Movie, 1), (MediaKind::Series, CARD_BATCH)]
         );
-        assert!(matches!(
-            cards,
-            Some(MetadataAction::Enrich {
-                mode: EnrichMode::CardFields,
-                ref imdb,
-                ..
-            }) if imdb.len() == CARD_BATCH
-        ));
-        assert!(card_action(MediaKind::Movie, vec![], vec![ProviderId::Tmdb], &priority).is_none());
+        assert!(card_actions(&[], &[ProviderId::Tmdb], &priority).is_empty());
+        assert!(card_actions(&mixed, &[], &priority).is_empty());
     }
 
     #[test]
@@ -412,7 +424,10 @@ mod tests {
             tmdb(7, MediaKind::Movie, None),
         ];
         let visible = VisibleCards::of(cards.iter());
-        assert_eq!(visible.imdb, vec![id(1), id(2)]);
+        assert_eq!(
+            visible.imdb,
+            vec![(MediaKind::Movie, id(1)), (MediaKind::Movie, id(2))]
+        );
         assert_eq!(
             visible.unmapped,
             vec![(MediaKind::Movie, 7), (MediaKind::Series, 8)]

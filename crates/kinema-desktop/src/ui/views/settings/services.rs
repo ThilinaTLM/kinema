@@ -131,6 +131,9 @@ impl Service {
 const CINEMETA_TIP: &str = "Built-in catalog of movies and series. No account needed.";
 const SEARCH_TIP: &str =
     "Search and browse use this service. The other one fills in anything it's missing.";
+const PICKS_TIP: &str = "Discover suggests titles based on your Library and watch history. \
+     Kinema picks them on this device, but TMDB can see which titles it asks about. Turn this \
+     off to see only trending titles.";
 const SOURCE_TIP: &str = "Public indexes that list releases. Neither needs an account. Try \
      Peerflix if Torrentio is missing a title.";
 const KEYRING_TIP: &str = "Kinema keeps keys only in the system keyring. Unlock or start it, \
@@ -968,6 +971,7 @@ impl SettingsWindow {
             cinemeta_row(),
             self.service_row(Service::Tmdb, &state(Service::Tmdb), compact, cx),
             self.search_with_row(tmdb_connected, cx),
+            self.personal_picks_row(cx),
         ];
         let streams = [
             self.source_row(cx),
@@ -1075,6 +1079,24 @@ impl SettingsWindow {
                         }
                     });
                 }),
+            )
+            .into_any_element()
+    }
+
+    fn personal_picks_row(&self, cx: &Context<Self>) -> AnyElement {
+        let weak = cx.entity().downgrade();
+        let on = self.settings.personal_picks;
+        SettingRow::new("services-personal-picks", "Personal picks")
+            .icon(IconName::Compass)
+            .info(PICKS_TIP)
+            .control(
+                Switch::new("services-personal-picks-switch", "Personal picks", on)
+                    .label_hidden(true)
+                    .on_change(move |on, _, cx| {
+                        let _ = weak.update(cx, |this, cx| {
+                            this.change("Personal picks", SettingChange::PersonalPicks(on), cx)
+                        });
+                    }),
             )
             .into_any_element()
     }

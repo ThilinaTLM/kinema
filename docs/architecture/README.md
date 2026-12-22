@@ -177,6 +177,8 @@ the direction and explains what changed.
 - **The media server** binds to loopback only. There is no LAN sharing,
   transcoding or daemon.
 - **Indexers are selected one at a time.** There is no federated search.
-- **Refresh is explicit.** There is no automatic TTL refresh and no
+- **Refresh is explicit, except for catalog feeds.** Browse and Discover pages
+  refresh when they are shown and [old](data.md#freshness). Details, seasons and
+  stream sources refresh only when asked. There is no timer, polling or
   full-catalog crawl. The open questions live in
   [refresh and retention](../proposals/refresh-and-retention.md).

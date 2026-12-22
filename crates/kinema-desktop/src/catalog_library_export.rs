@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 /// Titles with any personal record: membership, movie state, or episode state.
 const PERSONAL_TITLES: &str = "WITH personal(id) AS (
  SELECT title_id FROM library_entries
+ UNION SELECT title_id FROM dismissed_titles
  UNION SELECT title_id FROM movie_watch_state
  UNION SELECT title_id FROM movie_playback_progress
  UNION SELECT s.series_id FROM episode_watch_state w JOIN episodes e ON e.id=w.episode_id JOIN seasons s ON s.id=e.season_id
@@ -39,6 +40,7 @@ pub(super) fn export(
                 kind,
                 identifiers: Vec::new(),
                 library_added_at: None,
+                dismissed_at: None,
                 watched: None,
                 progress: None,
                 episodes: Vec::new(),
@@ -64,6 +66,11 @@ pub(super) fn export(
     for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
         let (id, added_at) = row?;
         source(&mut sources, id)?.library_added_at = Some(added_at);
+    }
+    let mut stmt = tx.prepare("SELECT title_id,dismissed_at FROM dismissed_titles")?;
+    for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+        let (id, dismissed_at) = row?;
+        source(&mut sources, id)?.dismissed_at = Some(dismissed_at);
     }
     let mut stmt = tx.prepare("SELECT title_id,watched,updated_at FROM movie_watch_state")?;
     for row in stmt.query_map([], |r| {

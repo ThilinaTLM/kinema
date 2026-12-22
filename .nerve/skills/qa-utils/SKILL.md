@@ -16,7 +16,7 @@ D=".nerve/skills/qa-utils/scripts/uidriver.py"
 
 Each session runs the `ui-probe` lab in its own Xvfb display, with private session and accessibility (AT-SPI) buses and a temporary HOME, so it never touches the user's display, buses or data. Do not point it, or any other capture tool, at the user's display.
 
-The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **and** a `.role(..)` appear, named by their `.aria_label(..)`. An element missing from the tree cannot be selected or audited. Treat that as a defect in the component and fix it there, because screen readers miss it too. Text fields do not expose their contents, so confirm typed text with a screenshot.
+The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **and** a `.role(..)` appear, named by their `.aria_label(..)`. An element missing from the tree cannot be selected or audited. Fix that in the component, because screen readers miss it too. Text fields do not expose their contents, so confirm typed text with a screenshot.
 
 ## Procedure
 
@@ -42,6 +42,7 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
 | Windows | `windows` lists them (`*` = active), `window Settings` / `window main` switches |
 | Click, hover | `click TARGET [--button 3] [--count 2] [--nth N]`, `hover TARGET` |
 | Keyboard | `key Tab shift+Tab Return Escape ctrl+k` (xdotool key names), `type "text"` |
+| Drag | `drag SOURCE TARGET [--hold S]` |
 | Scroll | `scroll [TARGET] --dy 5` (wheel steps, positive is down; `--dx` sideways) |
 | Window size | `resize 360x780` (logical px; the session `--scale` is applied) |
 | Wait | `wait SELECTOR [--gone] [--timeout 10]`, `settle` (`settled`, `animating` or `unsettled`) |
@@ -58,7 +59,7 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
 
 **Recordings** are for motion (transitions, hover feedback, spinners); a screenshot is cheaper for a static state. You cannot watch an MP4, so read the PNG from `record stop --strip` or `frames`; raise `--fps` and add `--crop` for a short transition on one element. A recording keeps the window and size it had at `record start`, so resize and switch windows first. The active window is X-focused, so it renders at up to 60 fps (GPUI caps unfocused windows at 30): check smoothness with `record start --fps 60` and `frames --rate --crop` on the animating element, at 1024×640 or smaller, since larger windows can be limited by Xvfb presentation (about 30 fps at 1440×900).
 
-**Comparing:** `diff` only lossless screenshots from `shot`. Frames taken from an MP4 carry compression noise and differ in a large share of pixels even when nothing moved.
+**Comparing:** `diff` only lossless screenshots from `shot`. MP4 frames carry compression noise, so they differ even when nothing moved.
 
 **Keyboard and TV focus:** after `key Tab` or arrow keys, run `tree -i` and look for `[focused]`. If no element is focused, focus landed on an element without a role or name; record that as a defect. Confirm visible focus with `shot`.
 
@@ -83,7 +84,7 @@ With `--density auto` it relaunches the lab at each profile's density (column be
 | `small-target` | Element's full bounds are below the profile minimum | Larger metrics for touch and TV |
 | `not-focusable` | TV only: an enabled element D-pad focus can't reach (items inside a focusable tab list, list or menu are exempt) | Make it focusable |
 
-`not-focusable` checks only the elements in the tree, and grids create items as they scroll into view. Whether a remote can reach everything is a traversal question: press `Tab` and the arrow keys, and check `[focused]` and that the focused item is scrolled fully into view.
+`not-focusable` checks only the elements in the tree, and grids create items as they scroll into view. To check that a remote reaches everything, press `Tab` and the arrow keys, and check `[focused]` and that the focused item is scrolled fully into view.
 
 Judge findings against your change: `small-target` on touch profiles is expected at pointer density (use `--density auto` to audit touch metrics), while a new `overlap` or `cut-off` at desktop size is a regression. Report counts per profile before and after, and look at the images, because the audit sees only elements in the tree.
 
@@ -97,9 +98,9 @@ Judge findings against your change: `small-target` on touch profiles is expected
 
 ## Setup and failures
 
-Needs Linux. Ubuntu: `apt install xvfb xdotool imagemagick dbus at-spi2-core python3-gi gir1.2-atspi-2.0 python3-pil ffmpeg`. A missing tool fails with its name. Errors print `error: …` and exit 2.
+Needs Linux. Ubuntu: `apt install xvfb x11-xserver-utils xdotool imagemagick dbus at-spi2-core python3-gi gir1.2-atspi-2.0 python3-pil ffmpeg`. A missing tool fails with its name. Errors print `error: …` and exit 2.
 
-- `the lab process exited`: the error includes the end of the lab's log. Fix the panic, rebuild, then `stop` and `start`.
+- `the lab process exited`: the error ends with the lab's log. An unknown `--scene` panics with the list of scenes; otherwise fix the panic, rebuild, then `stop` and `start`.
 - `timed out … accessibility tree`: the scene opened but published no tree. Check the log for a Vulkan or window error.
 
 ## Improve this skill

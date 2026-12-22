@@ -66,6 +66,15 @@ struct LibraryRefresh {
     target: usize,
     entries: Vec<LibraryEntry>,
 }
+/// The write that reverses the last removal, while nothing newer replaced it.
+#[derive(Clone, Debug, PartialEq)]
+struct Undo {
+    title: TitleId,
+    /// The request that made the change; a newer intent makes this obsolete.
+    intent: u64,
+    reference: TitleRef,
+    operation: LibraryOperation,
+}
 #[derive(Default)]
 pub(super) struct PersonalStore {
     next: u64,
@@ -86,7 +95,7 @@ pub(super) struct PersonalStore {
     notice_failed: bool,
     route_generation: u64,
     notice_route: Option<u64>,
-    undo: Option<(TitleId, i64, u64, TitleRef)>,
+    undo: Option<Undo>,
     query: Option<LibraryQuery>,
     local_refs: HashMap<TitleId, TitleRef>,
     episode_refs: HashMap<kinema_core::library::EpisodeId, EpisodeRef>,
@@ -182,6 +191,7 @@ fn subjects(operation: &LibraryOperation) -> Vec<String> {
             }]
         }
         LibraryOperation::SetMembership { title, .. }
+        | LibraryOperation::SetDismissed { title, .. }
         | LibraryOperation::SetMovieWatched { title, .. } => vec![title_key(title)],
         LibraryOperation::SetEpisodeWatched { episode, .. } => vec![episode_key(episode)],
         LibraryOperation::SetSeasonWatched { snapshot, .. } => snapshot
@@ -340,6 +350,7 @@ impl AppCoordinator {
     fn mutation_label(&self, operation: &LibraryOperation) -> Option<&str> {
         let reference = match operation {
             LibraryOperation::SetMembership { title, .. }
+            | LibraryOperation::SetDismissed { title, .. }
             | LibraryOperation::SetMovieWatched { title, .. } => Some(title.clone()),
             LibraryOperation::SetEpisodeWatched {
                 episode: EpisodeRef::Coordinates { title, .. },
@@ -537,7 +548,9 @@ impl AppCoordinator {
         for key in keys {
             self.personal_state.pending.insert(key, id);
         }
-        if let LibraryOperation::SetMembership { title, .. } = &operation {
+        if let LibraryOperation::SetMembership { title, .. }
+        | LibraryOperation::SetDismissed { title, .. } = &operation
+        {
             let id = match title {
                 TitleRef::Canonical(id) => Some(*id),
                 _ => self
@@ -633,6 +646,7 @@ impl AppCoordinator {
         }
         let safe = match operation {
             LibraryOperation::SetMembership { title, .. }
+            | LibraryOperation::SetDismissed { title, .. }
             | LibraryOperation::SetMovieWatched { title, .. } => verified(title),
             LibraryOperation::SetEpisodeWatched {
                 episode: EpisodeRef::External(identifier),
@@ -696,6 +710,25 @@ impl AppCoordinator {
                 title: title_ref(title),
                 saved,
                 restore_added_at: None,
+            },
+            ready,
+            cx,
+        )
+    }
+    /// "Not interested": hides a title from Discover, or allows it again.
+    pub(crate) fn set_dismissed(
+        &mut self,
+        title: &BrowseTitle,
+        dismissed: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.remember_title_label(title);
+        let ready = Self::require_ready(self.personal(title).state)
+            .and_then(|()| Self::verified_title_write(title));
+        self.submit_mutation(
+            LibraryOperation::SetDismissed {
+                title: title_ref(title),
+                dismissed,
             },
             ready,
             cx,
@@ -814,36 +847,23 @@ impl AppCoordinator {
         cx.notify();
         Ok(())
     }
-    pub(crate) fn can_undo_membership(&self) -> bool {
-        self.personal_state
-            .undo
-            .as_ref()
-            .is_some_and(|(id, _, intent, reference)| {
-                self.personal_state.intents.get(id) == Some(intent)
-                    && !self
+    pub(crate) fn can_undo_personal_write(&self) -> bool {
+        self.personal_state.undo.as_ref().is_some_and(|undo| {
+            self.personal_state.intents.get(&undo.title) == Some(&undo.intent)
+                && !self.personal_state.pending.contains_key(
+                    &self
                         .personal_state
-                        .pending
-                        .contains_key(&self.personal_state.canonical_subject(title_key(reference)))
-            })
+                        .canonical_subject(title_key(&undo.reference)),
+                )
+        })
     }
-    pub(crate) fn undo_membership(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        if !self.can_undo_membership() {
-            return Err("This removal has been superseded.".into());
+    pub(crate) fn undo_personal_write(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        const SUPERSEDED: &str = "This change has been superseded.";
+        if !self.can_undo_personal_write() {
+            return Err(SUPERSEDED.into());
         }
-        let (_, time, _, reference) = self
-            .personal_state
-            .undo
-            .clone()
-            .ok_or("This removal has been superseded.")?;
-        self.submit_mutation(
-            LibraryOperation::SetMembership {
-                title: reference,
-                saved: true,
-                restore_added_at: Some(time),
-            },
-            Ok(()),
-            cx,
-        )?;
+        let undo = self.personal_state.undo.clone().ok_or(SUPERSEDED)?;
+        self.submit_mutation(undo.operation, Ok(()), cx)?;
         self.personal_state.undo = None;
         cx.notify();
         Ok(())
@@ -1028,7 +1048,7 @@ impl AppCoordinator {
             _ => None,
         }
     }
-    /// Same lazy season path as Discover; local canonical rows remain visible on failure.
+    /// Same lazy season path as provider titles; local canonical rows remain visible on failure.
     pub(crate) fn load_local_season(
         &mut self,
         title: &BrowseTitle,
@@ -1108,6 +1128,7 @@ impl AppCoordinator {
             .titles
             .iter()
             .chain(&self.library_titles)
+            .chain(self.discover.titles())
             .cloned()
             .collect::<Vec<_>>();
         if !titles.is_empty() {
@@ -1166,7 +1187,12 @@ impl AppCoordinator {
             if let Some(query) = self.personal_state.query.clone() {
                 self.load_library(query, cx);
             }
-            let titles = self.titles.clone();
+            let titles: Vec<_> = self
+                .titles
+                .iter()
+                .chain(self.discover.titles())
+                .cloned()
+                .collect();
             if !titles.is_empty() {
                 self.load_personal(&titles, cx);
             }
@@ -1345,8 +1371,16 @@ impl AppCoordinator {
                         if personal.added_at.is_none()
                             && let Some(time) = previous_added_at
                         {
-                            self.personal_state.undo =
-                                Some((personal.title_id, time, request.request_id, reference));
+                            self.personal_state.undo = Some(Undo {
+                                title: personal.title_id,
+                                intent: request.request_id,
+                                reference: reference.clone(),
+                                operation: LibraryOperation::SetMembership {
+                                    title: reference,
+                                    saved: true,
+                                    restore_added_at: Some(time),
+                                },
+                            });
                             let detail = self.mutation_message(&request.operation, None);
                             self.set_personal_notice("Removed from Library", detail);
                         } else {
@@ -1361,6 +1395,38 @@ impl AppCoordinator {
                             );
                         }
                         self.personal_state.put_title(personal);
+                    }
+                    LibraryResult::Dismissed(state) => {
+                        let LibraryOperation::SetDismissed { title, dismissed } =
+                            &request.operation
+                        else {
+                            unreachable!("dismissal acknowledgement");
+                        };
+                        let (title, dismissed) = (title.clone(), *dismissed);
+                        self.personal_state.record_resolution(&title, &state);
+                        self.personal_state
+                            .intents
+                            .entry(state.title_id)
+                            .and_modify(|intent| *intent = (*intent).max(request.request_id))
+                            .or_insert(request.request_id);
+                        let detail = self.mutation_message(&request.operation, None);
+                        if dismissed {
+                            self.discover.dismiss(&title);
+                            self.personal_state.undo = Some(Undo {
+                                title: state.title_id,
+                                intent: request.request_id,
+                                reference: title.clone(),
+                                operation: LibraryOperation::SetDismissed {
+                                    title,
+                                    dismissed: false,
+                                },
+                            });
+                            self.set_personal_notice("Hidden from Discover", detail);
+                        } else {
+                            self.discover.restore(&title);
+                            self.set_personal_notice("Allowed in Discover", detail);
+                        }
+                        self.personal_state.put_title(state);
                     }
                     LibraryResult::Movie(state) => {
                         if let LibraryOperation::SetMovieWatched { title, .. } = &request.operation

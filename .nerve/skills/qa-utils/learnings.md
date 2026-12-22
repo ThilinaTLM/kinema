@@ -72,6 +72,6 @@ that no longer matches what you see.
   `start` do not size it; run `resize 360x780` (etc.) after `start`. Services
   fixtures connect, disconnect and Save without checking offline (the status
   updates); Check again does nothing. At phone width the page has a `button 'Back to Settings'` that
-  returns to the section list (`page tab:Storage` opens a section). There is
-  no drag command: drag a subtitle row with `xdotool mousedown`/`mousemove`/
-  `mouseup` on the session's display (`status` prints it). (confirmed 2026-12-17)
+  returns to the section list (`page tab:Storage` opens a section). Reorder subtitle
+  languages with `drag 'list item:English' 'list item:Spanish'`.
+  (confirmed 2026-12-22)

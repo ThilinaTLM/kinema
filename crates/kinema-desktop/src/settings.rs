@@ -173,6 +173,8 @@ pub struct Settings {
     pub reduce_motion: MotionChoice,
     /// Preferred subtitle languages, most wanted first.
     pub subtitle_languages: SubtitleLanguages,
+    /// Discover uses the Library and watch history; off leaves trending titles.
+    pub personal_picks: bool,
     /// First-run welcome progress.
     pub welcome: WelcomeState,
 }
@@ -189,6 +191,7 @@ impl Default for Settings {
             poster_size: PosterSize::default(),
             reduce_motion: MotionChoice::default(),
             subtitle_languages: SubtitleLanguages::default(),
+            personal_picks: true,
             welcome: WelcomeState::Pending,
         }
     }
@@ -403,6 +406,9 @@ struct Document {
     /// ISO 639-1 codes; aliases and case are normalized on load, never rewritten there.
     #[serde(default)]
     subtitle_languages: Option<Vec<String>>,
+    /// Missing means on.
+    #[serde(default)]
+    personal_picks: Option<bool>,
     /// `pending`, `completed` or `skipped`; always written. A missing key means
     /// the file predates the welcome, so it loads as `completed`.
     #[serde(default)]
@@ -445,6 +451,7 @@ impl Document {
             poster_size: settings.poster_size,
             reduce_motion: settings.reduce_motion,
             subtitle_languages: Some(settings.subtitle_languages.to_vec()),
+            personal_picks: Some(settings.personal_picks),
             welcome: Some(settings.welcome),
             indexer: match settings.indexer {
                 IndexerKind::Torrentio => "torrentio",
@@ -481,6 +488,7 @@ impl Document {
                 None => SubtitleLanguages::default(),
                 Some(codes) => SubtitleLanguages::new(codes).map_err(|_| SettingsError::Invalid)?,
             },
+            personal_picks: self.personal_picks.unwrap_or(true),
             welcome: self.welcome.unwrap_or(WelcomeState::Completed),
             indexer: match self.indexer.as_str() {
                 "torrentio" => IndexerKind::Torrentio,
@@ -549,6 +557,7 @@ mod tests {
             poster_size: PosterSize::Large,
             theme: ThemeChoice::Light,
             reduce_motion: MotionChoice::Always,
+            personal_picks: false,
             media_limit_bytes: 42 * 1024 * 1024 * 1024,
             ..Settings::default()
         };

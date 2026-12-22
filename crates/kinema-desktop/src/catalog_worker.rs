@@ -1,6 +1,6 @@
 //! One SQLite owner with a bounded, four-thread blocking HTTP fetch pool.
 //!
-//! Two search slots and twenty metadata slots coalesce/replace queued work.
+//! Two search slots and the metadata slots coalesce/replace queued work.
 //! Preparation and persistence run only on `kinema-catalog`; Send network/parse
 //! jobs run on `kinema-fetch-N`. Completed jobs are persisted before new work is
 //! prepared. At most four jobs (including unpersisted completions) are admitted.
@@ -35,13 +35,17 @@ use kinema_core::{
 };
 
 use crate::{
-    catalog::{CachedDetails, CachedSearch, CachedSources, CachedTmdb, CatalogService},
+    catalog::{
+        CachedDetails, CachedSearch, CachedSources, CachedTmdb, CatalogService,
+        discover::{DiscoverPage, DiscoverRequest},
+    },
     tmdb::TmdbQuery,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Mode {
-    /// Show saved results; fetch on a miss or unacquired detail facts.
+    /// Show saved results; fetch on a miss, unacquired detail facts or a feed
+    /// past its freshness deadline.
     Load,
     /// Show saved results first, then always fetch remotely.
     Refresh,
@@ -97,6 +101,9 @@ pub(crate) enum MetadataAction {
         kind: MediaKind,
         tmdb: Vec<u64>,
     },
+    /// One round of the Discover page: read it from the saved feeds, then fetch
+    /// a few feeds that are due, one after another inside one fetch slot.
+    Discover(DiscoverRequest),
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -144,6 +151,7 @@ pub(crate) enum MetadataSnapshot {
     Enrichment(EnrichmentSnapshot),
     /// Only titles whose lookup is settled (retained or answered) are listed.
     ImdbMappings(Vec<ImdbMapping>),
+    Discover(DiscoverPage),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -173,6 +181,7 @@ impl Work {
             Self::Metadata(r) => match &r.action {
                 MetadataAction::Enrich { .. } => "enrich",
                 MetadataAction::MapImdb { .. } => "map_imdb",
+                MetadataAction::Discover(_) => "discover",
                 MetadataAction::Browse { .. } => "browse",
                 MetadataAction::Details { .. } => "details",
                 MetadataAction::Sources { .. } => "sources",
@@ -181,7 +190,10 @@ impl Work {
         };
         let provider = match self {
             Self::Metadata(MetadataRequest {
-                action: MetadataAction::Tmdb(_) | MetadataAction::MapImdb { .. },
+                action:
+                    MetadataAction::Tmdb(_)
+                    | MetadataAction::MapImdb { .. }
+                    | MetadataAction::Discover(_),
                 ..
             }) => "tmdb",
             Self::Metadata(MetadataRequest {
@@ -242,6 +254,7 @@ impl Work {
                 MetadataAction::Enrich { kind, .. } | MetadataAction::MapImdb { kind, .. } => {
                     span.record("media_kind", tracing::field::debug(kind));
                 }
+                MetadataAction::Discover(_) => (),
                 MetadataAction::Tmdb(q) => {
                     q.record_diagnostics(&span);
                 }
@@ -257,6 +270,7 @@ fn refreshed_count(value: &Refreshed) -> usize {
         Refreshed::Metadata(s) => match s.as_ref() {
             MetadataSnapshot::Enrichment(s) => s.titles.len(),
             MetadataSnapshot::ImdbMappings(m) => m.len(),
+            MetadataSnapshot::Discover(page) => page.rows.len(),
             MetadataSnapshot::Browse(s) => s.titles.len(),
             MetadataSnapshot::Details(_) => 1,
             MetadataSnapshot::Sources(s) => s.candidates.len(),
@@ -339,8 +353,8 @@ fn slot(kind: MediaKind) -> usize {
 }
 
 // Separate kind/indexer operation slots avoid one page starving another while
-// keeping pending metadata bounded to 24 operations, regardless of IDs/pages.
-const METADATA_SLOTS: usize = 24;
+// keeping pending metadata bounded to 25 operations, regardless of IDs/pages.
+const METADATA_SLOTS: usize = 25;
 
 fn metadata_slot(action: &MetadataAction) -> usize {
     match action {
@@ -353,6 +367,7 @@ fn metadata_slot(action: &MetadataAction) -> usize {
                 }
         }
         MetadataAction::MapImdb { kind, .. } => 22 + slot(*kind),
+        MetadataAction::Discover(_) => 24,
         MetadataAction::Browse { kind, .. } => slot(*kind),
         MetadataAction::Details { kind, .. } => 2 + slot(*kind),
         MetadataAction::Sources {
@@ -376,6 +391,8 @@ fn metadata_slot(action: &MetadataAction) -> usize {
                 TmdbQuery::Details { kind, .. } => 4 + slot(*kind),
                 TmdbQuery::Season { .. } => 6,
                 TmdbQuery::Similar { .. } => 7,
+                // Feeds are fetched by `Discover`, which shares its slot.
+                TmdbQuery::Feed(_) => 16,
             }
         }
     }
@@ -849,7 +866,8 @@ pub(crate) trait Backend: Sized + 'static {
     ) -> Result<Option<MetadataSnapshot>, String> {
         Err("Metadata is unavailable from this backend.".into())
     }
-    /// Called only after a successful Load-mode metadata cache hit. Unknown
+    /// Called only after a successful Load-mode metadata cache hit: details
+    /// whose facts were never acquired, or a feed past its deadline. Unknown
     /// facts are not necessarily unacquired; storage owns that distinction.
     fn metadata_needs_refresh(&mut self, _action: &MetadataAction) -> Result<bool, String> {
         Ok(false)
@@ -917,6 +935,9 @@ impl Backend for CatalogService {
     ) -> Result<Option<MetadataSnapshot>, String> {
         match action {
             MetadataAction::Enrich { .. } | MetadataAction::MapImdb { .. } => Ok(None),
+            MetadataAction::Discover(request) => self
+                .read_discover(request)
+                .map(|page| Some(MetadataSnapshot::Discover(page))),
             MetadataAction::Browse { kind, offset } => self
                 .read_browse(*kind, *offset)
                 .map(|value| value.map(MetadataSnapshot::Browse)),
@@ -937,7 +958,7 @@ impl Backend for CatalogService {
 
     fn metadata_needs_refresh(&mut self, action: &MetadataAction) -> Result<bool, String> {
         CatalogService::metadata_needs_refresh(self, action).map_err(|error| {
-            tracing::debug!(category = ?error, "Detail facts acquisition check failed");
+            tracing::debug!(category = ?error, "Metadata refresh check failed");
             error.to_string()
         })
     }
@@ -949,9 +970,9 @@ impl Backend for CatalogService {
     ) -> Result<MetadataSnapshot, String> {
         self.cancellation = Some(Arc::clone(cancel));
         let result = match action {
-            MetadataAction::Enrich { .. } | MetadataAction::MapImdb { .. } => {
-                Err(crate::catalog::CatalogError::InvalidMetadata)
-            }
+            MetadataAction::Enrich { .. }
+            | MetadataAction::MapImdb { .. }
+            | MetadataAction::Discover(_) => Err(crate::catalog::CatalogError::InvalidMetadata),
             MetadataAction::Browse { kind, offset } => self
                 .refresh_browse(*kind, *offset)
                 .map(MetadataSnapshot::Browse),
@@ -1489,17 +1510,17 @@ fn metadata_refresh_required<B: Backend>(backend: &mut B, action: &MetadataActio
     match backend.metadata_needs_refresh(action) {
         Ok(true) => {
             tracing::debug!(
-                refresh_reason = "facts_unacquired",
-                "Saved metadata needs remote detail facts"
+                refresh_reason = "incomplete_or_old",
+                "Saved metadata needs a remote refresh"
             );
             true
         }
         Ok(false) => false,
         Err(_) => {
             tracing::debug!(
-                category = "facts_acquisition_check_failed",
+                category = "refresh_check_failed",
                 outcome = "cache_only",
-                "Keeping saved metadata after acquisition check failed"
+                "Keeping saved metadata after the refresh check failed"
             );
             false
         }
@@ -3198,8 +3219,8 @@ mod facts_refresh_tests {
                 &request(1, Mode::Load).action
             ));
         });
-        assert!(output.contains("facts_unacquired"));
-        assert!(output.contains("facts_acquisition_check_failed"));
+        assert!(output.contains("incomplete_or_old"));
+        assert!(output.contains("refresh_check_failed"));
         excludes(&output, &["secret.invalid", "error-secret", "token="]);
     }
 }
