@@ -30,6 +30,8 @@ mod metadata;
 use metadata::migrate_metadata;
 pub(crate) use metadata::provider_cinemeta;
 pub(crate) use normalized_tmdb::observation as provider_tmdb_observation;
+#[path = "catalog_discover.rs"]
+pub(crate) mod discover;
 #[path = "catalog_library.rs"]
 pub(crate) mod library;
 #[path = "catalog_normalized.rs"]

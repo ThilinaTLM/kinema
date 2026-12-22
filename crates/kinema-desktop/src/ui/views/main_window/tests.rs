@@ -316,7 +316,7 @@ fn library_scope_reads_local_results_and_restores_each_scopes_context(cx: &mut T
 }
 
 #[gpui::test]
-fn stale_discover_search_cannot_leak_into_library_or_provider(cx: &mut TestAppContext) {
+fn stale_browse_search_cannot_leak_into_library_or_provider(cx: &mut TestAppContext) {
     let (coordinator, main) = fixture_window(cx);
     let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
     main.update(cx, |view, window, cx| {
@@ -454,13 +454,14 @@ fn scope_tab_click_switches_scope(cx: &mut TestAppContext) {
     let mut visual = VisualTestContext::from_window(main.into(), cx);
     visual.simulate_resize(size(px(1280.), px(800.)));
     let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
-    for expected in [Scope::Library, Scope::Browse, Scope::Library] {
+    for expected in [Scope::Library, Scope::Browse, Scope::Discover] {
         draw(main, cx);
-        // Browse is the first tab, Library the second.
+        // Discover, Browse and Library, left to right.
         let tabs = visual.debug_bounds("scope-toggle").expect("scope tabs");
         let x = match expected {
-            Scope::Browse => tabs.left() + tabs.size.width * 0.25,
-            Scope::Library => tabs.left() + tabs.size.width * 0.75,
+            Scope::Discover => tabs.left() + tabs.size.width * 0.15,
+            Scope::Browse => tabs.left() + tabs.size.width * 0.5,
+            Scope::Library => tabs.left() + tabs.size.width * 0.85,
         };
         visual.simulate_click(point(x, tabs.center().y), Modifiers::default());
         draw(main, cx);
@@ -1001,5 +1002,123 @@ fn welcome_does_not_open_after_it_was_completed_or_skipped(cx: &mut TestAppConte
         coordinator.update(cx, |_, cx| cx.emit(settings_snapshot(state)));
         cx.run_until_parked();
         assert!(!main.read_with(cx, |view, _| view.welcome_open()).unwrap());
+    }
+}
+
+fn discover_row(
+    key: kinema_core::discover::RowKey,
+    state: kinema_core::discover::RowState,
+    ids: std::ops::Range<u64>,
+) -> crate::controllers::coordinator::DiscoverRow {
+    crate::controllers::coordinator::DiscoverRow {
+        key,
+        seed: None,
+        state,
+        titles: ids
+            .map(|id| BrowseTitle::Tmdb(movie(id, &format!("Pick {id}"))))
+            .collect(),
+    }
+}
+
+/// Discover at 1280 px (six columns): 20 picks, a failed row and 3 trending.
+fn discover_window(cx: &mut TestAppContext) -> (Entity<AppCoordinator>, WindowHandle<MainWindow>) {
+    use kinema_core::discover::{RowKey, RowState};
+    let (coordinator, main) = fixture_window(cx);
+    let visual = VisualTestContext::from_window(main.into(), cx);
+    visual.simulate_resize(size(px(1280.), px(800.)));
+    coordinator.update(cx, |c, cx| {
+        let rows = vec![
+            discover_row(RowKey::TopPicks, RowState::Ready, 100..120),
+            discover_row(RowKey::Because(1), RowState::Failed, 0..0),
+            discover_row(RowKey::Trending, RowState::Ready, 200..203),
+        ];
+        c.fixture_discover(rows, true);
+        cx.notify();
+    });
+    main.update(cx, |view, window, cx| {
+        view.switch_scope(Scope::Discover, window, cx)
+    })
+    .unwrap();
+    draw(main, cx);
+    (coordinator, main)
+}
+
+#[gpui::test]
+fn discover_shows_one_line_per_row_and_keys_move_between_rows(cx: &mut TestAppContext) {
+    let (_, main) = discover_window(cx);
+    let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
+    let cards = browse.read_with(cx, |b, _| b.card_keys());
+    assert_eq!(cards.len(), 6 + 3, "{cards:?}");
+    main.update(cx, |_, window, cx| {
+        browse.update(cx, |b, cx| b.restore_focus(window, cx))
+    })
+    .unwrap();
+    let mut visual = VisualTestContext::from_window(main.into(), cx);
+    for (key, expected) in [("home", 100), ("right", 101), ("down", 201), ("up", 101)] {
+        visual.simulate_keystrokes(key);
+        draw(main, cx);
+        let focused = cx
+            .update_window(main.into(), |_, window, cx| {
+                browse.read(cx).focused_key(window, cx)
+            })
+            .unwrap();
+        assert_eq!(focused, Some(format!("Movie:tmdb:{expected}")), "{key}");
+    }
+    visual.simulate_keystrokes("enter");
+    draw(main, cx);
+    mounted_detail(main, cx);
+    main.update(cx, |view, window, cx| view.back(window, cx))
+        .unwrap();
+    draw(main, cx);
+    assert_eq!(browse.read_with(cx, |b, _| b.scope()), Scope::Discover);
+    assert_eq!(browse.read_with(cx, |b, _| b.card_keys()), cards);
+}
+
+#[gpui::test]
+fn typing_on_discover_searches_in_browse(cx: &mut TestAppContext) {
+    let (coordinator, main) = discover_window(cx);
+    let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
+    main.read_with(cx, |v, cx| assert_eq!(v.search.read(cx).text(cx), ""))
+        .unwrap();
+    type_in_search(main, "provider mo", cx);
+    cx.background_executor
+        .advance_clock(Duration::from_millis(400));
+    draw(main, cx);
+    assert_eq!(browse.read_with(cx, |b, _| b.scope()), Scope::Browse);
+    assert_eq!(browse.read_with(cx, |b, _| b.card_keys()), ["Movie:tmdb:1"]);
+    coordinator.read_with(cx, |c, _| {
+        assert_eq!(c.query, "provider mo");
+        assert!(!c.discover_shown());
+    });
+    main.read_with(cx, |v, cx| {
+        assert_eq!(v.search.read(cx).text(cx), "provider mo")
+    })
+    .unwrap();
+}
+
+#[gpui::test]
+fn the_app_opens_on_discover_only_with_tmdb(cx: &mut TestAppContext) {
+    for (tmdb, expected) in [(false, Scope::Browse), (true, Scope::Discover)] {
+        let (coordinator, main) = fixture_window(cx);
+        coordinator.update(cx, |c, cx| {
+            if tmdb {
+                // What the coordinator does with the first settings.
+                c.open_discover(cx);
+            }
+            cx.emit(settings_snapshot(crate::settings::WelcomeState::Completed));
+        });
+        draw(main, cx);
+        let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
+        assert_eq!(browse.read_with(cx, |b, _| b.scope()), expected);
+        // Later settings never move the user.
+        main.update(cx, |view, window, cx| {
+            view.switch_scope(Scope::Library, window, cx)
+        })
+        .unwrap();
+        coordinator.update(cx, |_, cx| {
+            cx.emit(settings_snapshot(crate::settings::WelcomeState::Completed));
+        });
+        draw(main, cx);
+        assert_eq!(browse.read_with(cx, |b, _| b.scope()), Scope::Library);
     }
 }

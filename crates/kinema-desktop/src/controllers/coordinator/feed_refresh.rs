@@ -88,6 +88,10 @@ impl AppCoordinator {
     /// first page because its titles are old or a refresh was waiting; the
     /// caller then scrolls to the top.
     pub(crate) fn revisit_browse(&mut self, cx: &mut Context<Self>) -> bool {
+        if std::mem::take(&mut self.browse_deferred) {
+            self.load(self.kind, self.query.clone(), false, cx);
+            return true;
+        }
         if self.fixture.is_some()
             || self.settings.is_none()
             || self.searching()
@@ -108,14 +112,11 @@ impl AppCoordinator {
             .page_refresh
             .checked
             .is_none_or(|at| at.elapsed() >= Duration::from_secs(RETRY_AFTER_SECS));
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |time| time.as_secs());
         let history = FeedHistory {
             fetched_at: self.collection.fetched_at(),
             failed_at: None,
         };
-        rested && is_due(FeedKind::Catalog, history, now)
+        rested && is_due(FeedKind::Catalog, history, super::discover::unix_now())
     }
 }
 

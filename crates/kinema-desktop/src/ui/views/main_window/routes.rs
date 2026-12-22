@@ -94,6 +94,11 @@ impl MainWindow {
         });
         cx.notify();
     }
+    /// Native fixture seam: open the seeded Discover page.
+    #[cfg(feature = "ui-probe")]
+    pub(crate) fn show_discover_fixture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.switch_scope(Scope::Discover, window, cx);
+    }
     /// Switch scope; each scope keeps its own search text, filters,
     /// scroll and selection, so only the visible scope's state is shown.
     pub(super) fn switch_scope(
@@ -112,6 +117,7 @@ impl MainWindow {
                 self.browse.read(cx).library_search().to_owned(),
                 scope.search_placeholder(),
             ),
+            Scope::Discover => (String::new(), scope.search_placeholder()),
             Scope::Browse => (
                 self.coordinator.read(cx).query.clone(),
                 scope.search_placeholder(),
@@ -353,6 +359,9 @@ impl MainWindow {
         match &self.route {
             Route::Browse if self.browse.read(cx).scope() == Scope::Library => {
                 self.browse.update(cx, |b, cx| b.reload_library(cx))
+            }
+            Route::Browse if self.browse.read(cx).scope() == Scope::Discover => {
+                self.coordinator.update(cx, |c, cx| c.refresh_discover(cx))
             }
             Route::Browse => self
                 .coordinator

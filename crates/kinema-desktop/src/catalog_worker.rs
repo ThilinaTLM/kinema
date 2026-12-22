@@ -1,6 +1,6 @@
 //! One SQLite owner with a bounded, four-thread blocking HTTP fetch pool.
 //!
-//! Two search slots and twenty metadata slots coalesce/replace queued work.
+//! Two search slots and the metadata slots coalesce/replace queued work.
 //! Preparation and persistence run only on `kinema-catalog`; Send network/parse
 //! jobs run on `kinema-fetch-N`. Completed jobs are persisted before new work is
 //! prepared. At most four jobs (including unpersisted completions) are admitted.
@@ -35,7 +35,10 @@ use kinema_core::{
 };
 
 use crate::{
-    catalog::{CachedDetails, CachedSearch, CachedSources, CachedTmdb, CatalogService},
+    catalog::{
+        CachedDetails, CachedSearch, CachedSources, CachedTmdb, CatalogService,
+        discover::{DiscoverPage, DiscoverRequest},
+    },
     tmdb::TmdbQuery,
 };
 
@@ -98,6 +101,9 @@ pub(crate) enum MetadataAction {
         kind: MediaKind,
         tmdb: Vec<u64>,
     },
+    /// One round of the Discover page: read it from the saved feeds, then fetch
+    /// a few feeds that are due, one after another inside one fetch slot.
+    Discover(DiscoverRequest),
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -145,6 +151,7 @@ pub(crate) enum MetadataSnapshot {
     Enrichment(EnrichmentSnapshot),
     /// Only titles whose lookup is settled (retained or answered) are listed.
     ImdbMappings(Vec<ImdbMapping>),
+    Discover(DiscoverPage),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -174,6 +181,7 @@ impl Work {
             Self::Metadata(r) => match &r.action {
                 MetadataAction::Enrich { .. } => "enrich",
                 MetadataAction::MapImdb { .. } => "map_imdb",
+                MetadataAction::Discover(_) => "discover",
                 MetadataAction::Browse { .. } => "browse",
                 MetadataAction::Details { .. } => "details",
                 MetadataAction::Sources { .. } => "sources",
@@ -182,7 +190,10 @@ impl Work {
         };
         let provider = match self {
             Self::Metadata(MetadataRequest {
-                action: MetadataAction::Tmdb(_) | MetadataAction::MapImdb { .. },
+                action:
+                    MetadataAction::Tmdb(_)
+                    | MetadataAction::MapImdb { .. }
+                    | MetadataAction::Discover(_),
                 ..
             }) => "tmdb",
             Self::Metadata(MetadataRequest {
@@ -243,6 +254,7 @@ impl Work {
                 MetadataAction::Enrich { kind, .. } | MetadataAction::MapImdb { kind, .. } => {
                     span.record("media_kind", tracing::field::debug(kind));
                 }
+                MetadataAction::Discover(_) => (),
                 MetadataAction::Tmdb(q) => {
                     q.record_diagnostics(&span);
                 }
@@ -258,6 +270,7 @@ fn refreshed_count(value: &Refreshed) -> usize {
         Refreshed::Metadata(s) => match s.as_ref() {
             MetadataSnapshot::Enrichment(s) => s.titles.len(),
             MetadataSnapshot::ImdbMappings(m) => m.len(),
+            MetadataSnapshot::Discover(page) => page.rows.len(),
             MetadataSnapshot::Browse(s) => s.titles.len(),
             MetadataSnapshot::Details(_) => 1,
             MetadataSnapshot::Sources(s) => s.candidates.len(),
@@ -340,8 +353,8 @@ fn slot(kind: MediaKind) -> usize {
 }
 
 // Separate kind/indexer operation slots avoid one page starving another while
-// keeping pending metadata bounded to 24 operations, regardless of IDs/pages.
-const METADATA_SLOTS: usize = 24;
+// keeping pending metadata bounded to 25 operations, regardless of IDs/pages.
+const METADATA_SLOTS: usize = 25;
 
 fn metadata_slot(action: &MetadataAction) -> usize {
     match action {
@@ -354,6 +367,7 @@ fn metadata_slot(action: &MetadataAction) -> usize {
                 }
         }
         MetadataAction::MapImdb { kind, .. } => 22 + slot(*kind),
+        MetadataAction::Discover(_) => 24,
         MetadataAction::Browse { kind, .. } => slot(*kind),
         MetadataAction::Details { kind, .. } => 2 + slot(*kind),
         MetadataAction::Sources {
@@ -377,6 +391,8 @@ fn metadata_slot(action: &MetadataAction) -> usize {
                 TmdbQuery::Details { kind, .. } => 4 + slot(*kind),
                 TmdbQuery::Season { .. } => 6,
                 TmdbQuery::Similar { .. } => 7,
+                // Feeds are fetched by `Discover`, which shares its slot.
+                TmdbQuery::Feed(_) => 16,
             }
         }
     }
@@ -919,6 +935,9 @@ impl Backend for CatalogService {
     ) -> Result<Option<MetadataSnapshot>, String> {
         match action {
             MetadataAction::Enrich { .. } | MetadataAction::MapImdb { .. } => Ok(None),
+            MetadataAction::Discover(request) => self
+                .read_discover(request)
+                .map(|page| Some(MetadataSnapshot::Discover(page))),
             MetadataAction::Browse { kind, offset } => self
                 .read_browse(*kind, *offset)
                 .map(|value| value.map(MetadataSnapshot::Browse)),
@@ -951,9 +970,9 @@ impl Backend for CatalogService {
     ) -> Result<MetadataSnapshot, String> {
         self.cancellation = Some(Arc::clone(cancel));
         let result = match action {
-            MetadataAction::Enrich { .. } | MetadataAction::MapImdb { .. } => {
-                Err(crate::catalog::CatalogError::InvalidMetadata)
-            }
+            MetadataAction::Enrich { .. }
+            | MetadataAction::MapImdb { .. }
+            | MetadataAction::Discover(_) => Err(crate::catalog::CatalogError::InvalidMetadata),
             MetadataAction::Browse { kind, offset } => self
                 .refresh_browse(*kind, *offset)
                 .map(MetadataSnapshot::Browse),

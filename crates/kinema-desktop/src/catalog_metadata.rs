@@ -779,7 +779,7 @@ impl CatalogService {
     /// Browse pages: age, by the `kinema_core::freshness` deadlines. Searches and
     /// every other resource refresh only when the user asks.
     pub(crate) fn metadata_needs_refresh(
-        &self,
+        &mut self,
         action: &crate::catalog_worker::MetadataAction,
     ) -> Result<bool, CatalogError> {
         use crate::{catalog_worker::MetadataAction, tmdb::TmdbQuery};
@@ -808,6 +808,9 @@ impl CatalogService {
                 let key = crate::tmdb::cache_query_identity(query).map_err(CatalogError::Tmdb)?;
                 return self.page_is_due(FeedKind::Catalog, "tmdb", &key);
             }
+            MetadataAction::Discover(request) => {
+                return Ok(!self.discover_jobs(request)?.is_empty());
+            }
             _ => return Ok(false),
         };
         self.connection.query_row(
@@ -823,12 +826,21 @@ impl CatalogService {
         provider: &str,
         key: &str,
     ) -> Result<FeedHistory, CatalogError> {
+        Self::fetch_history(
+            connection,
+            "SELECT f.fetched_at,CASE WHEN f.last_error_code IS NOT NULL THEN f.last_attempt_at END FROM catalog_pages p JOIN metadata_fetches f ON f.page_id=p.id AND f.provider=p.provider AND f.resource_key=p.query_key AND f.locale='en-US' WHERE p.provider=?1 AND p.query_key=?2",
+            params![provider, key],
+        )
+    }
+
+    /// `sql` selects one fetch: its last success, and its last attempt if that failed.
+    pub(super) fn fetch_history(
+        connection: &Connection,
+        sql: &str,
+        values: impl rusqlite::Params,
+    ) -> Result<FeedHistory, CatalogError> {
         let row: Option<(Option<i64>, Option<i64>)> = connection
-            .query_row(
-                "SELECT fetched_at,CASE WHEN last_error_code IS NOT NULL THEN last_attempt_at END FROM metadata_fetches WHERE page_id IS NOT NULL AND provider=?1 AND resource_key=?2 AND locale='en-US'",
-                params![provider, key],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
+            .query_row(sql, values, |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?;
         let (fetched_at, failed_at) = row.unwrap_or_default();
         Ok(FeedHistory {
@@ -972,7 +984,7 @@ impl CatalogService {
         self.save_tmdb_rich(query, data, &[])
     }
 
-    fn save_tmdb_rich(
+    pub(super) fn save_tmdb_rich(
         &mut self,
         query: &crate::tmdb::TmdbQuery,
         data: crate::tmdb::TmdbData,
@@ -1103,6 +1115,7 @@ enum RemoteData {
     Sources(crate::sources::SourceResults),
     Tmdb(crate::tmdb::TmdbData, Vec<normalized_rich::RichRecord>),
     ImdbMappings(Vec<(u64, Option<ImdbId>)>),
+    Discover(discover::Answers),
 }
 
 impl CatalogService {
@@ -1282,6 +1295,14 @@ impl CatalogService {
                         Ok(RemoteData::ImdbMappings(answers))
                     })
                 }
+                A::Discover(request) => {
+                    let jobs = self.discover_jobs(request)?;
+                    let client = self
+                        .tmdb_client(|| crate::credentials::MetadataCredentialStore::new().get())?;
+                    Box::new(move || {
+                        discover::run(&client, jobs, &cancel).map(RemoteData::Discover)
+                    })
+                }
                 A::Browse { kind, offset } => {
                     let kind = *kind;
                     let mut url = self.endpoint.clone();
@@ -1430,6 +1451,14 @@ impl CatalogService {
                             _ => Err(CatalogError::InvalidResponse),
                         }
                     }
+                    (Ok(RemoteData::Discover(answers)), Work::Metadata(request)) => {
+                        match &request.action {
+                            A::Discover(request) => service
+                                .save_discover(request, answers)
+                                .map(|page| R::metadata(S::Discover(page))),
+                            _ => Err(CatalogError::InvalidResponse),
+                        }
+                    }
                     (Ok(RemoteData::Tmdb(data, rich)), Work::Metadata(request)) => {
                         match &request.action {
                             A::Tmdb(query) => service
@@ -1470,7 +1499,7 @@ impl CatalogService {
                 }
                 A::Details { kind, id } => normalized_fetches::details(self, *kind, id, error),
                 A::Tmdb(query) => normalized_fetches::tmdb(self, query, error),
-                A::Sources { .. } | A::Enrich { .. } | A::MapImdb { .. } => (),
+                A::Sources { .. } | A::Enrich { .. } | A::MapImdb { .. } | A::Discover(_) => (),
             },
         }
     }

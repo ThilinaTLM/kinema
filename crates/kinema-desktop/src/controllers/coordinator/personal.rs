@@ -1108,6 +1108,7 @@ impl AppCoordinator {
             .titles
             .iter()
             .chain(&self.library_titles)
+            .chain(self.discover.titles())
             .cloned()
             .collect::<Vec<_>>();
         if !titles.is_empty() {
@@ -1166,7 +1167,12 @@ impl AppCoordinator {
             if let Some(query) = self.personal_state.query.clone() {
                 self.load_library(query, cx);
             }
-            let titles = self.titles.clone();
+            let titles: Vec<_> = self
+                .titles
+                .iter()
+                .chain(self.discover.titles())
+                .cloned()
+                .collect();
             if !titles.is_empty() {
                 self.load_personal(&titles, cx);
             }

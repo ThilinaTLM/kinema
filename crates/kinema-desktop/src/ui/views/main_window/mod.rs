@@ -106,6 +106,8 @@ pub struct MainWindow {
     welcome_subscription: Option<Subscription>,
     /// The automatic first-run check ran (once per start).
     welcome_checked: bool,
+    /// The first settings decided which tab the app opens on.
+    landed: bool,
     _subscriptions: Vec<Subscription>,
 }
 impl MainWindow {
@@ -151,6 +153,7 @@ impl MainWindow {
                         this.open_stream_picker(window, cx);
                     }
                     this.welcome_event(event, window, cx);
+                    this.land(event, window, cx);
                 },
             ),
             cx.subscribe(&coordinator, |this, _, event: &CoordinatorEvent, cx| {
@@ -191,30 +194,41 @@ impl MainWindow {
                 this.sync_toasts(cx);
                 cx.notify();
             }),
-            cx.subscribe(&search, |this, search, event: &SearchFieldEvent, cx| {
-                // Routed by the scope showing *now*: a debounce that outlived a scope
-                // switch carries the other scope's text and is a no-op there.
-                let text = search.read(cx).text(cx).to_owned();
-                let submitted = *event == SearchFieldEvent::Submitted;
-                match this.browse.read(cx).scope() {
-                    Scope::Library => {
-                        let (filters, same) = {
-                            let browse = this.browse.read(cx);
-                            (browse.library_filters(), browse.library_search() == text)
-                        };
-                        if !same || submitted {
-                            this.browse
-                                .update(cx, |b, cx| b.set_library(filters, &text, cx));
-                        }
-                    }
-                    Scope::Browse => {
-                        if submitted || this.coordinator.read(cx).query != text {
+            cx.subscribe_in(
+                &search,
+                window,
+                |this, search, event: &SearchFieldEvent, window, cx| {
+                    // Routed by the scope showing *now*: a debounce that outlived a scope
+                    // switch carries the other scope's text and is a no-op there.
+                    let text = search.read(cx).text(cx).to_owned();
+                    let submitted = *event == SearchFieldEvent::Submitted;
+                    match this.browse.read(cx).scope() {
+                        // Discover has no search: the text continues in Browse.
+                        Scope::Discover if text.trim().is_empty() => {}
+                        Scope::Discover => {
                             this.coordinator
                                 .update(cx, |c, cx| c.load(c.kind, text, false, cx));
+                            this.switch_scope(Scope::Browse, window, cx);
+                        }
+                        Scope::Library => {
+                            let (filters, same) = {
+                                let browse = this.browse.read(cx);
+                                (browse.library_filters(), browse.library_search() == text)
+                            };
+                            if !same || submitted {
+                                this.browse
+                                    .update(cx, |b, cx| b.set_library(filters, &text, cx));
+                            }
+                        }
+                        Scope::Browse => {
+                            if submitted || this.coordinator.read(cx).query != text {
+                                this.coordinator
+                                    .update(cx, |c, cx| c.load(c.kind, text, false, cx));
+                            }
                         }
                     }
-                }
-            }),
+                },
+            ),
             cx.subscribe_in(
                 &browse,
                 window,
@@ -257,12 +271,34 @@ impl MainWindow {
             welcome: None,
             welcome_subscription: None,
             welcome_checked: false,
+            landed: false,
             _subscriptions: subscriptions,
         }
     }
 }
 
 impl MainWindow {
+    /// The app opens on Discover when TMDB is connected, else on Browse. The
+    /// coordinator decides with the first settings, before it loads anything.
+    fn land(&mut self, event: &CoordinatorEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let CoordinatorEvent::App(event) = event else {
+            return;
+        };
+        if self.landed
+            || !matches!(
+                event.outcome,
+                crate::app::AppOutcome::Settings { .. }
+                    | crate::app::AppOutcome::SettingsWarning { .. }
+            )
+        {
+            return;
+        }
+        self.landed = true;
+        if self.coordinator.read(cx).discover_shown() {
+            self.switch_scope(Scope::Discover, window, cx);
+        }
+    }
+
     /// Close goes through the main-window close route (quit confirmation
     /// while sessions are active), like the window manager's close.
     fn window_controls(&self) -> WindowControls {

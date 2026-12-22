@@ -50,7 +50,7 @@ use crate::{
 
 actions!(design_lab, [NextFocus, PreviousFocus]);
 
-const SCENES: [&str; 65] = [
+const SCENES: [&str; 69] = [
     "patterns",
     "patterns-states",
     "detail-live-tmdb-movie",
@@ -96,6 +96,11 @@ const SCENES: [&str; 65] = [
     "transfers-live",
     "transfers-live-menu",
     "quit-live",
+    // Discover: all rows, a first visit (loading, failed), no activity, no TMDB.
+    "browse-live-discover",
+    "browse-live-discover-loading",
+    "browse-live-discover-new",
+    "browse-live-discover-connect",
     "browse-live",
     "browse-live-tmdb",
     "browse-live-empty",
@@ -461,6 +466,7 @@ pub fn run_native() {
                             let titles = if scene == "browse-live"
                                 || scene == "browse-live-tmdb"
                                 || scene == "browse-live-pending"
+                                || scene.starts_with("browse-live-discover")
                                 || search
                             {
                                 (0..if scene == "browse-live-pending" || search {
@@ -556,11 +562,16 @@ pub fn run_native() {
                             coordinator
                         });
                         settings::install(&coordinator, cx);
-                        crate::ui::views::main_window::MainWindow::with_coordinator(
-                            coordinator,
+                        let mut main = crate::ui::views::main_window::MainWindow::with_coordinator(
+                            coordinator.clone(),
                             window,
                             cx,
-                        )
+                        );
+                        if scene.starts_with("browse-live-discover") {
+                            coordinator.update(cx, |c, _| discover_fixture(&scene, c));
+                            main.show_discover_fixture(window, cx);
+                        }
+                        main
                     });
                     frame_probe::Probed::wrap(main.into(), cx)
                 })
@@ -2978,4 +2989,53 @@ mod tests {
         assert_eq!(grid(960.).0, 5);
         assert_eq!(grid(100.).0, 2);
     }
+}
+
+/// Discover rows made of the fixture grid's titles.
+fn discover_fixture(scene: &str, c: &mut crate::controllers::coordinator::AppCoordinator) {
+    use crate::controllers::coordinator::DiscoverRow;
+    use kinema_core::{
+        MediaKind,
+        discover::{Activity, RowKey, RowState},
+    };
+    if scene == "browse-live-discover-connect" {
+        return;
+    }
+    let titles = c.titles.clone();
+    let row = |key, seed: Option<(&str, Activity)>, range: std::ops::Range<usize>| DiscoverRow {
+        key,
+        seed: seed.map(|(name, activity)| (name.to_owned(), activity)),
+        state: RowState::Ready,
+        titles: titles.get(range).map(<[_]>::to_vec).unwrap_or_default(),
+    };
+    let empty = |key, state| DiscoverRow {
+        key,
+        seed: Some(("The Quiet Orbit".into(), Activity::Watched)),
+        state,
+        titles: Vec::new(),
+    };
+    let rows = match scene {
+        "browse-live-discover-new" => vec![row(RowKey::Trending, None, 0..20)],
+        "browse-live-discover-loading" => vec![
+            empty(RowKey::TopPicks, RowState::Loading),
+            empty(RowKey::Because(1), RowState::Failed),
+            row(RowKey::Trending, None, 0..20),
+        ],
+        _ => vec![
+            row(RowKey::TopPicks, None, 0..20),
+            row(
+                RowKey::Because(1),
+                Some(("The Quiet Orbit", Activity::Watched)),
+                20..28,
+            ),
+            row(
+                RowKey::Because(2),
+                Some(("Winter Sea", Activity::Saved)),
+                28..31,
+            ),
+            row(RowKey::Trending, None, 31..45),
+            row(RowKey::NewInGenre(MediaKind::Movie, 18), None, 45..60),
+        ],
+    };
+    c.fixture_discover(rows, scene != "browse-live-discover-new");
 }

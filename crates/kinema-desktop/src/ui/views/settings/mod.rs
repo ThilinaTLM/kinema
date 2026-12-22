@@ -210,6 +210,7 @@ fn destination_section(
     use crate::controllers::coordinator::SettingsDestination;
     match destination {
         SettingsDestination::General
+        | SettingsDestination::Tmdb
         | SettingsDestination::Account(_)
         | SettingsDestination::Subtitles => Section::Services,
         SettingsDestination::Storage => Section::Storage,
@@ -227,6 +228,7 @@ pub fn open_at(
     let service = match destination {
         SettingsDestination::Account(kind) => Some(Service::of_debrid(kind)),
         SettingsDestination::Subtitles => Some(Service::OpenSubtitles),
+        SettingsDestination::Tmdb => Some(Service::Tmdb),
         _ => None,
     };
     if let Some(service) = service
@@ -332,6 +334,7 @@ enum SettingChange {
     Motion(MotionChoice),
     /// "Search with": this provider goes first in the metadata priority.
     Primary(ProviderId),
+    PersonalPicks(bool),
     Indexer(IndexerKind),
     Debrid(DebridKind),
     SubtitleAdd(&'static str),
@@ -357,6 +360,7 @@ fn apply_change(settings: &mut Settings, change: SettingChange) {
                 priority.move_up(id);
             }
         }
+        SettingChange::PersonalPicks(on) => settings.personal_picks = on,
         SettingChange::Indexer(v) => settings.indexer = v,
         SettingChange::Debrid(v) => settings.debrid = v,
         SettingChange::SubtitleAdd(code) => {

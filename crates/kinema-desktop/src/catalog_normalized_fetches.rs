@@ -159,11 +159,38 @@ pub(super) fn details(
         tracing::debug!(?category, "Catalog failed-attempt persistence failed")
     });
 }
+/// A failed lookup of an IMDb title's TMDB ID.
+pub(super) fn imdb_find(
+    service: &mut CatalogService,
+    kind: MediaKind,
+    id: &ImdbId,
+    error: CatalogError,
+) {
+    let _ = failed(
+        service,
+        RequestTarget::Title {
+            provider: "tmdb",
+            key: crate::tmdb::imdb_find_identity(kind, id),
+            kind,
+            namespace: "imdb",
+            external: id.as_str().into(),
+        },
+        error,
+    )
+    .inspect_err(|category| {
+        tracing::debug!(?category, "Catalog failed-attempt persistence failed")
+    });
+}
 pub(super) fn tmdb(service: &mut CatalogService, query: &TmdbQuery, error: CatalogError) {
     let Ok(key) = crate::tmdb::cache_query_identity(query) else {
         return;
     };
     let target = match query {
+        TmdbQuery::Feed(_) => RequestTarget::Page {
+            provider: "tmdb",
+            key,
+            number: 1,
+        },
         TmdbQuery::Browse { page, .. }
         | TmdbQuery::Discover { page, .. }
         | TmdbQuery::Search { page, .. }

@@ -10,6 +10,7 @@ pub mod catalog_normalized;
 pub mod data_cleanup;
 pub mod debrid_cache;
 
+pub mod discover;
 pub mod episode_continuity;
 pub mod external_handoff;
 pub mod freshness;

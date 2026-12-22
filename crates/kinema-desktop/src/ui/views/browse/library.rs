@@ -15,6 +15,7 @@ pub(crate) const PAGE_SIZE: usize = 60;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Scope {
+    Discover,
     #[default]
     Browse,
     Library,
@@ -22,15 +23,17 @@ pub(crate) enum Scope {
 impl Scope {
     pub(crate) const fn index(self) -> usize {
         match self {
-            Self::Browse => 0,
-            Self::Library => 1,
+            Self::Discover => 0,
+            Self::Browse => 1,
+            Self::Library => 2,
         }
     }
     /// Browse search covers both kinds, whatever the kind control shows.
+    /// Discover has no search of its own: typing opens Browse.
     pub(crate) fn search_placeholder(self) -> &'static str {
         match self {
             Self::Library => "Search your Library…",
-            Self::Browse => "Search movies and series…",
+            Self::Discover | Self::Browse => "Search movies and series…",
         }
     }
 }

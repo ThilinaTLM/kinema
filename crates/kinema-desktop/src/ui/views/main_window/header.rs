@@ -4,7 +4,7 @@ use super::*;
 /// Header controls. Every view composes the same primitives (see
 /// `ui::blocks::toolbar`), so only the slot contents differ between routes.
 impl MainWindow {
-    /// Browse/Library as text tabs with the lamp underline; the
+    /// Discover/Browse/Library as text tabs with the lamp underline; the
     /// selected tab is the current scope.
     pub(super) fn scope_control(&self, scope: Scope, cx: &mut Context<Self>) -> AnyElement {
         let weak = cx.entity().downgrade();
@@ -14,7 +14,7 @@ impl MainWindow {
             .child(
                 Tabs::new(
                     "scope",
-                    [Scope::Browse, Scope::Library]
+                    [Scope::Discover, Scope::Browse, Scope::Library]
                         .map(|scope| (scope, SharedString::from(scope_face(scope).1))),
                     scope,
                 )
@@ -27,7 +27,7 @@ impl MainWindow {
             .into_any_element()
     }
 
-    /// Movies/Series (Browse) or All/Movies/Series (Library), always
+    /// Movies/Series (Browse) or All/Movies/Series (Discover, Library), always
     /// visible; glyphs only in a compact header.
     pub(super) fn kind_control(
         &self,
@@ -36,9 +36,23 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let weak = cx.entity().downgrade();
-        if scope == Scope::Library {
-            let kind = self.browse.read(cx).library_filters().kind;
-            return Segmented::new("library-kind", LibraryFilters::kind_options(), kind)
+        if scope != Scope::Browse {
+            let discover = scope == Scope::Discover;
+            let kind = if discover {
+                match self.coordinator.read(cx).discover.kind {
+                    None => LibraryKind::All,
+                    Some(MediaKind::Movie) => LibraryKind::Movies,
+                    Some(MediaKind::Series) => LibraryKind::Series,
+                }
+            } else {
+                self.browse.read(cx).library_filters().kind
+            };
+            let id = if discover {
+                "discover-kind"
+            } else {
+                "library-kind"
+            };
+            return Segmented::new(id, LibraryFilters::kind_options(), kind)
                 .icons(if compact {
                     vec![IconName::Layers, IconName::Film, IconName::Tv]
                 } else {
@@ -49,8 +63,18 @@ impl MainWindow {
                 .size(crate::ui::theme::ControlSize::Md)
                 .on_change(move |kind: &LibraryKind, _, cx| {
                     let kind = *kind;
-                    let _ =
-                        weak.update(cx, |this, cx| this.update_filters(cx, |f| f.set_kind(kind)));
+                    let _ = weak.update(cx, |this, cx| {
+                        if !discover {
+                            return this.update_filters(cx, |f| f.set_kind(kind));
+                        }
+                        let kind = match kind {
+                            LibraryKind::All => None,
+                            LibraryKind::Movies => Some(MediaKind::Movie),
+                            LibraryKind::Series => Some(MediaKind::Series),
+                        };
+                        this.coordinator
+                            .update(cx, |c, cx| c.set_discover_kind(kind, cx));
+                    });
                 })
                 .into_any_element();
         }
@@ -81,7 +105,7 @@ impl MainWindow {
         .into_any_element()
     }
 
-    /// One Filters chip per scope; its popover holds every advanced option.
+    /// One Filters chip per filterable scope; its popover holds every advanced option.
     pub(super) fn filters_control(
         &self,
         scope: Scope,
@@ -90,6 +114,8 @@ impl MainWindow {
     ) -> AnyElement {
         let weak = cx.entity().downgrade();
         let (selector, active) = match scope {
+            // Discover's rows are fixed; there is nothing to filter.
+            Scope::Discover => return div().into_any_element(),
             Scope::Library => (
                 "library-filters",
                 filters::library_active(&self.browse.read(cx).library_filters()),
@@ -122,6 +148,7 @@ impl MainWindow {
                             .compact(compact)
                     })
                     .content_with(move |_, _, cx| match scope {
+                        Scope::Discover => div().into_any_element(),
                         Scope::Library => {
                             let current = browse.read(cx).library_filters();
                             filters::library_panel(current, move |next, _, cx| {
@@ -247,6 +274,7 @@ impl MainWindow {
 
 pub(super) fn scope_face(scope: Scope) -> (IconName, &'static str) {
     match scope {
+        Scope::Discover => (IconName::Compass, "Discover"),
         Scope::Browse => (IconName::Film, "Browse"),
         Scope::Library => (IconName::Library, "Library"),
     }

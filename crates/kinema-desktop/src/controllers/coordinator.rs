@@ -10,6 +10,7 @@
 //! `needs_quit_confirmation` includes pending launches, not just active sessions.
 mod continuity;
 mod credentials;
+mod discover;
 mod feed_refresh;
 mod library_export;
 mod neighbours;
@@ -21,6 +22,7 @@ pub(crate) use continuity::EpisodeLaunch;
 #[cfg(all(test, feature = "ui-probe-test"))]
 pub(crate) use continuity::{NeighbourEvent, SessionProbe, SwapError, SwapRequest, SwapStep};
 pub use credentials::CredentialCheck;
+pub(crate) use discover::DiscoverRow;
 pub(crate) use library_export::ExportStatus;
 pub use neighbours::DirectPlay;
 use neighbours::FlowStore;
@@ -340,6 +342,8 @@ pub struct AppCoordinator {
     embedded_replays: std::collections::HashMap<u64, String>,
     pub(crate) collection: Resource<Vec<BrowseTitle>>,
     pub(crate) titles: Vec<BrowseTitle>,
+    /// The personalized Discover page (see `discover`).
+    pub(crate) discover: discover::Discover,
     /// Browse search results, one group per kind (see `search`).
     pub(crate) search: search::SearchGroups,
     pub(crate) details: Resource<TitleDetails>,
@@ -358,6 +362,8 @@ pub struct AppCoordinator {
     exhausted: bool,
     request: Option<(Ask, u64)>,
     tmdb_request: Option<TmdbQuery>,
+    /// Browse has to load, but Discover is shown: it loads when it is opened.
+    browse_deferred: bool,
     /// Automatic refresh of old Browse pages (see `feed_refresh`).
     page_refresh: feed_refresh::PageRefresh,
     detail_request: Option<(MetadataAction, u64)>,
@@ -461,6 +467,7 @@ impl AppCoordinator {
             embedded_replays: Default::default(),
             collection: Resource::default(),
             titles: Vec::new(),
+            discover: Default::default(),
             search: Default::default(),
             details: Resource::default(),
             sources: Resource::default(),
@@ -477,6 +484,7 @@ impl AppCoordinator {
             exhausted: false,
             request: None,
             tmdb_request: None,
+            browse_deferred: false,
             page_refresh: Default::default(),
             detail_request: None,
             source_request: None,
@@ -561,6 +569,7 @@ impl AppCoordinator {
             embedded_replays: Default::default(),
             collection,
             titles: titles.clone(),
+            discover: Default::default(),
             search: Default::default(),
             details: Resource::default(),
             sources: Resource::default(),
@@ -577,6 +586,7 @@ impl AppCoordinator {
             exhausted: true,
             request: None,
             tmdb_request: None,
+            browse_deferred: false,
             page_refresh: Default::default(),
             detail_request: None,
             source_request: None,
@@ -685,6 +695,7 @@ impl AppCoordinator {
             return;
         }
         self.cancel_collection();
+        self.browse_deferred = false;
         let replace = kind != self.kind || query != self.query;
         self.kind = kind;
         self.query = query;
@@ -727,7 +738,10 @@ impl AppCoordinator {
         self.titles.clear();
         self.search.forget();
         self.reset_card_enrichment();
-        self.load(self.kind, self.query.clone(), false, cx);
+        self.browse_deferred = self.discover_shown();
+        if !self.browse_deferred {
+            self.load(self.kind, self.query.clone(), false, cx);
+        }
     }
     /// A changed token can change which provider is primary: reload only then.
     pub(crate) fn apply_credential_status(
@@ -736,10 +750,12 @@ impl AppCoordinator {
         cx: &mut Context<Self>,
     ) {
         let before = self.provider();
+        let discover = self.discover_subject();
         self.tmdb_credential = Some(status);
         if self.provider() != before {
             self.reload_collection(cx);
         }
+        self.discover_settings_changed(discover, cx);
         self.refresh_detail_enrichment();
     }
     /// The effective primary provider: first in priority order that is active.
@@ -870,7 +886,9 @@ impl AppCoordinator {
             Polled::Cinemeta(MetaEvent::Details { stage, .. }) => {
                 !matches!(stage, Stage::Failed(_))
             }
-            Polled::Tmdb(event) | Polled::Enrichment(event) => event.result.is_ok(),
+            Polled::Tmdb(event) | Polled::Enrichment(event) | Polled::Discover(event) => {
+                event.result.is_ok()
+            }
         });
         let mut changed = self.drain_personal(cx) || !search.is_empty() || !metadata.is_empty();
         for event in search {
@@ -972,6 +990,7 @@ impl AppCoordinator {
                 }
                 // ── enrichment: quiet; never a primary-view failure ──
                 Polled::Enrichment(event) => self.apply_enrichment(event),
+                Polled::Discover(event) => self.apply_discover(event),
                 // ── episode continuity: its own slot and generation space ──
                 Polled::Continuity(event) => self.flow_indexer_event(event, cx),
                 // ── search: per-kind groups with their own generations ──
@@ -1051,6 +1070,7 @@ impl AppCoordinator {
             changed |= self
                 .collection
                 .failed(g, "Catalog worker stopped. Restart Kinema.");
+            changed |= self.fail_discover();
             changed |= self.fail_search("Catalog worker stopped. Restart Kinema.");
             let g = self.details.generation();
             changed |= self
@@ -1378,6 +1398,8 @@ impl AppCoordinator {
                 ..
             } => {
                 let before = self.provider();
+                let discover = self.discover_subject();
+                let first = self.settings.is_none();
                 let reload = self
                     .settings
                     .as_ref()
@@ -1386,6 +1408,12 @@ impl AppCoordinator {
                 self.accepted_settings = Some(settings.clone());
                 self.credentials = credentials.clone();
                 self.tmdb_credential = Some(tmdb_credential.clone());
+                if first && self.query.is_empty() && self.discover_available() {
+                    // The app opens on Discover: the window follows this.
+                    self.open_discover(cx);
+                } else {
+                    self.discover_settings_changed(discover, cx);
+                }
                 if reload || self.provider() != before {
                     self.reload_collection(cx);
                 }
@@ -2301,6 +2329,8 @@ impl AppCoordinator {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SettingsDestination {
     General,
+    /// Accounts, with the TMDB token row open.
+    Tmdb,
     Account(kinema_core::sources::DebridKind),
     /// Accounts, focused on the OpenSubtitles API key row.
     Subtitles,
@@ -3110,7 +3140,12 @@ impl AppCoordinator {
             }
             EnrichMode::CardFields => {
                 for found in snapshot.titles {
-                    for card in self.titles.iter_mut().chain(self.search.titles_mut()) {
+                    for card in self
+                        .titles
+                        .iter_mut()
+                        .chain(self.search.titles_mut())
+                        .chain(self.discover.titles_mut())
+                    {
                         if card.imdb() == Some(found.title.id())
                             && let Some(filled) = enrichment::fill_card(card, &found.title)
                         {
@@ -3190,19 +3225,17 @@ impl AppCoordinator {
             return;
         }
         self.cancel_card_enrichment();
-        let providers = self.enrichers_for(self.provider());
+        let source = if self.discover_shown() {
+            ProviderId::Tmdb
+        } else {
+            self.provider()
+        };
+        let providers = self.enrichers_for(source);
         let Some(settings) = self.settings.as_ref() else {
             return;
         };
-        let mut actions = Vec::new();
-        if let Some(action) = enrichment::card_action(
-            self.kind,
-            cards.imdb.clone(),
-            providers,
-            &settings.metadata_priority,
-        ) {
-            actions.push(action);
-        }
+        let mut actions =
+            enrichment::card_actions(&cards.imdb, &providers, &settings.metadata_priority);
         // Mapping needs TMDB itself: without its credential the cards stay as they are.
         if self.provider_active(ProviderId::Tmdb) {
             actions.extend(enrichment::map_actions(&cards.unmapped));
@@ -3257,7 +3290,12 @@ impl AppCoordinator {
             },
         };
         let kind = details.title.kind;
-        for card in self.titles.iter_mut().chain(self.search.titles_mut()) {
+        for card in self
+            .titles
+            .iter_mut()
+            .chain(self.search.titles_mut())
+            .chain(self.discover.titles_mut())
+        {
             if let Some(mapped) = enrichment::map_card(card, &mapping, kind) {
                 *card = mapped;
             }
@@ -3274,7 +3312,12 @@ impl AppCoordinator {
                 }
                 self.card_unmappable.insert((kind, mapping.tmdb));
             }
-            for card in self.titles.iter_mut().chain(self.search.titles_mut()) {
+            for card in self
+                .titles
+                .iter_mut()
+                .chain(self.search.titles_mut())
+                .chain(self.discover.titles_mut())
+            {
                 if let Some(mapped) = enrichment::map_card(card, &mapping, kind) {
                     *card = mapped;
                 }
@@ -3733,7 +3776,8 @@ mod enrichment_tests {
         c.update(&mut cx, |c, _| {
             c.tmdb_credential = Some(CredentialState::Present);
             let ids: Vec<_> = (0..30).map(id).collect();
-            c.card_pending.imdb = enrichment::visible_batch(ids);
+            c.card_pending.imdb =
+                enrichment::visible_batch(ids.into_iter().map(|id| (MediaKind::Movie, id)));
             assert_eq!(c.card_pending.imdb.len(), enrichment::CARD_BATCH);
             c.submit_card_enrichment();
             let [(action, g)] = c.card_enrichment.clone().try_into().unwrap_or_else(|_| {
@@ -3753,7 +3797,7 @@ mod enrichment_tests {
             c.apply_enrichment(stale);
             assert_eq!(c.titles.first().and_then(BrowseTitle::year), Some(2001));
             // Resubmitting a new batch supersedes the previous generation.
-            c.card_pending.imdb = vec![id(2)];
+            c.card_pending.imdb = vec![(MediaKind::Movie, id(2))];
             c.submit_card_enrichment();
             assert!(c.card_enrichment.iter().all(|(_, n)| *n > g));
             assert_eq!(c.card_enrichment.len(), 1);
@@ -3841,7 +3885,7 @@ mod enrichment_tests {
             assert!(c.card_enrichment.is_empty());
             // The mapped card joins IMDb enrichment; the unmappable one is never re-asked.
             c.note_visible_titles(enrichment::VisibleCards::of(c.titles.iter()), cx);
-            assert_eq!(c.card_pending.imdb, vec![id(42)]);
+            assert_eq!(c.card_pending.imdb, vec![(MediaKind::Movie, id(42))]);
             assert!(c.card_pending.unmapped.is_empty());
         });
     }
