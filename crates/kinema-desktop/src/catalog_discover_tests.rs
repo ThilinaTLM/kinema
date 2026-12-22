@@ -282,3 +282,107 @@ fn a_dismissed_title_is_hidden_and_is_no_seed() -> TestResult {
     assert!(!jobs.contains(&Job::Feed(Feed::Recommendations(movie, 501))));
     Ok(())
 }
+
+/// The whole path: worker, saved page, due feeds, storage and the next round.
+#[test]
+fn worker_rounds_fill_the_page_and_then_need_no_network() -> TestResult {
+    use crate::catalog_worker::{
+        CatalogWorker, MetadataAction, MetadataRequest, MetadataSnapshot, Mode,
+    };
+    use std::time::{Duration, Instant};
+    let _guard = crate::credentials::METADATA_TEST_LOCK
+        .lock()
+        .map_err(|_| "metadata test lock")?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let endpoint = Url::parse(&format!("http://{}/", listener.local_addr()?))?;
+    // Trending, the genre, one seed and the other seed's ID; then its feed.
+    const REQUESTS: usize = 5;
+    let server = std::thread::spawn(move || -> std::io::Result<()> {
+        for _ in 0..REQUESTS {
+            let (mut stream, _) = listener.accept()?;
+            let mut buffer = [0; 4096];
+            let length = stream.read(&mut buffer)?;
+            let text = String::from_utf8_lossy(&buffer[..length]).into_owned();
+            let path = text.split_whitespace().nth(1).unwrap_or_default();
+            let page = |ids: &[u64]| {
+                let results: Vec<_> = ids
+                    .iter()
+                    .map(|id| serde_json::json!({"id": id, "title": format!("Title {id}")}))
+                    .collect();
+                serde_json::json!({"page": 1, "results": results, "total_pages": 1})
+            };
+            let body = if path.starts_with("/find/") {
+                serde_json::json!({"movie_results": [{"id": 502}], "tv_results": []})
+            } else if path.contains("/501/") {
+                page(&[600, 601])
+            } else if path.contains("/502/") {
+                page(&[601, 602])
+            } else if path.starts_with("/trending/") {
+                page(&[700, 501])
+            } else {
+                page(&[800])
+            }
+            .to_string();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )?;
+        }
+        Ok(())
+    });
+    let dir = tempfile::tempdir()?;
+    drop(open(&dir)?);
+    let path = dir.path().join("catalog");
+    let worker = CatalogWorker::spawn(move || {
+        let mut service = CatalogService::open(&path).map_err(|e| e.to_string())?;
+        service.tmdb = Some((
+            crate::credentials::metadata_generation(),
+            Arc::new(
+                TmdbClient::at(SecretString::new("token".into()), endpoint.clone())
+                    .map_err(|e| e.to_string())?,
+            ),
+        ));
+        Ok(service)
+    })?;
+    let round = |generation: u64| -> Result<Vec<(bool, bool, DiscoverPage)>, String> {
+        let _ = worker.submit_metadata(MetadataRequest {
+            generation,
+            action: MetadataAction::Discover(request(MOVIES)),
+            mode: Mode::Load,
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut pages = Vec::new();
+        loop {
+            if let Some(event) = worker.poll_metadata() {
+                let MetadataSnapshot::Discover(page) = event.result? else {
+                    return Err("snapshot".into());
+                };
+                pages.push((event.saved, event.refreshing, page));
+                if !event.refreshing {
+                    return Ok(pages);
+                }
+            }
+            if Instant::now() > deadline {
+                return Err("timed out".into());
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    let first = round(1)?;
+    assert_eq!(first.len(), 2);
+    assert!(first[0].0 && first[0].1 && first[0].2.remaining == 4);
+    assert_eq!(first[1].2.remaining, 1);
+    let second = round(2)?;
+    let page = &second[1].2;
+    assert_eq!((page.remaining, page.stale), (0, false));
+    assert_eq!(shown(page, RowKey::TopPicks), [601, 600, 602]);
+    assert_eq!(shown(page, RowKey::Trending), [700]);
+    server.join().map_err(|_| "server")??;
+    // Everything is fresh: the saved page is the only answer.
+    let third = round(3)?;
+    assert_eq!(third.len(), 1);
+    assert!(third[0].0 && !third[0].1);
+    assert_eq!(third[0].2, *page);
+    Ok(())
+}

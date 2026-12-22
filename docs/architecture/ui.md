@@ -13,7 +13,7 @@ order:
 1. **Artwork first.** The chrome is near-black and quiet so posters carry the
    color, and brand orange is the only lamp in the room. Dark is the default
    theme regardless of the OS setting, and Light is available.
-2. **One screen, one job.** Browse grid → Detail → Streams → play. There are no
+2. **One screen, one job.** Home → Detail → Streams → play. There are no
    dashboards, no tab bars and no left rail. Back restores the exact previous
    context.
 3. **Strong defaults, few knobs.** Every setting has to earn its place.
@@ -37,7 +37,7 @@ Sans, Archivo Condensed and Expanded, JetBrains Mono) and the icon set
 
 ```mermaid
 flowchart LR
-  B["Browse<br/>Discover | Library"] -->|"poster: click / Enter"| D["Detail"]
+  B["Home<br/>Discover | Browse | Library"] -->|"poster: click / Enter"| D["Detail"]
   D -->|"Play (movie) / episode"| S["Streams"]
   S -->|"Back / Esc"| D
   D -->|"Back"| B
@@ -58,11 +58,11 @@ scrolled, the bottom edge firms up toward `rim_strong`
 `toolbar_control()` high (`ControlSize::Md`). The Settings window uses the same
 `Toolbar` as its title row.
 
-| Slot | Browse | Detail / Streams |
+| Slot | Home | Detail / Streams |
 | --- | --- | --- |
-| Leading | Logo mark, **Discover / Library** text tabs (lamp underline), kind segmented control (Movies/Series; All/Movies/Series in Library) | Back (a quiet icon button) |
+| Leading | Logo mark, **Discover / Browse / Library** text tabs (lamp underline), kind segmented control (Movies/Series in Browse, All/Movies/Series elsewhere) | Back (a quiet icon button) |
 | Center | Search, 180–440 px (112 px minimum when the header also holds window controls) | — |
-| Trailing | **Filters** chip with an active-count badge, then the global capsule, a vertical rule, then the [window controls](#window-frame) | Global capsule, rule, window controls |
+| Trailing | **Filters** chip with an active-count badge (not on Discover), then the global capsule, a vertical rule, then the [window controls](#window-frame) | Global capsule, rule, window controls |
 
 The global capsule holds the transfers status, the
 [notifications](#toasts) bell, Settings and the overflow menu (Open local file,
@@ -110,6 +110,30 @@ The `ui::blocks::window_frame` block owns all of it; views only place
 - **Settings** gets its own title row ("Settings") when the frame is a title
   bar; the embedded welcome sheet does not.
 
+### Discover
+
+- The app opens on Discover when TMDB is active, else on Browse. The first
+  settings decide this once; later changes never move the user.
+- **Rows, in order:** Top picks for you, up to three "Because you watched /
+  started / saved X", Trending this week, and up to two "New in \<genre\>". How
+  they are chosen is in [providers](providers.md#discover-feeds). A heading
+  states the real reason.
+- Each row is **one line** of as many posters as fit. **Show more** reveals the
+  rest below it. There are no carousels. Cards, keyboard movement and artwork
+  loading are those of grouped search.
+- **Each row has its own state:** skeletons, an inline error with Retry, or
+  titles. A row with nothing to show is dropped. If every row failed, the page
+  shows one error.
+- **MUST: cards stay put.** Answers only fill rows that were empty. The page is
+  rebuilt when it is opened, or when everything has answered and the user has
+  not scrolled or focused a card. A saved title therefore leaves at the next
+  visit.
+- **Not interested** in the card menu removes the card at once, with Undo in the
+  toast. Elsewhere the menu of such a title offers **Show in Discover again**.
+- Discover has no search. Typing opens Browse with that text.
+- Without TMDB the page explains this and offers **Connect TMDB** and **Open
+  Browse**. Without any activity it shows Trending and a hint.
+
 ### Browse grid
 
 - **Cards are poster-only.** At rest a card shows a rating chip (top-left: the IMDb score with a filled gold star, or the TMDB
@@ -133,13 +157,13 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   with Home/End go to the loaded edges, PageUp/PageDown move by viewport, Enter
   opens, and Menu opens the context menu. Typing printable characters focuses
   search.
-- Each scope (Discover, Library) keeps its own search, filters, sort, scroll and
-  focus. Discover and Library use a fixed brand-wash backdrop, never one derived
+- Each scope (Discover, Browse, Library) keeps its own search, filters, sort, scroll and
+  focus. They all use a fixed brand-wash backdrop, never one derived
   from artwork (see the [title backdrop proposal](../proposals/browse-backdrop.md)).
 
-### Discover search
+### Search
 
-- A non-empty Discover query searches **both kinds**. The primary provider
+- A non-empty Browse query searches **both kinds**. The primary provider
   gets one request per kind, issued together on the catalog worker's per-kind
   search slots. Each kind is a **group** with its own generation, so a late
   answer for an old query, or for the other kind, is never applied.
@@ -198,9 +222,9 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   written in the overline (`Movie · Stopped at 24:18`) and the accessible
   name (`Resume from 24:18`), never in the label. Library, watched and other
   actions are secondary buttons from the same family.
-- Detail actions are **the same from every entry point** (Discover, Library,
+- Detail actions are **the same from every entry point** (Discover, Browse, Library,
   search, recommendations). Only the Back target differs.
-- **Library (Local) titles show the same sections as Discover.** The saved
+- **Library (Local) titles show the same sections as Browse.** The saved
   canonical record keeps no cast or crew, so Detail fills its gaps (cast, crew,
   certification, backdrop, Cinemeta episodes) from the provider details the
   route already fetched for the title's stored IMDb/TMDB identity and kind,
@@ -479,7 +503,7 @@ Every collection and personal-state surface tells these states apart:
 | State | Presentation |
 | --- | --- |
 | Loading (first) | Skeleton cards appear after `SKELETON_DELAY`. They pulse, and are static under reduced motion |
-| Empty success | A centered state block that names the reason and offers a fix action (Clear search, Browse Discover) |
+| Empty success | A centered state block that names the reason and offers a fix action (Clear search, Open Browse) |
 | Failure | ⚠ plus the service and reason, with Retry. **MUST never show as "no results"** |
 | Missing credential | 🔑 plus "Open Settings" |
 | Stale | Saved content stays visible, and a sticky Warning toast names the failure with Retry |
@@ -552,7 +576,7 @@ over it), aligned with the header's right edge, newest on top.
 
 ## Library
 
-- **Discover** browses provider catalogs. **Library** lists titles the user saved
+- **Browse** shows provider catalogs. **Library** lists titles the user saved
   explicitly. It does not list downloaded files, and episodes have no membership
   of their own.
 - Library filters are kind (All/Movies/Series), title substring search, status

@@ -9,7 +9,7 @@ calls for a blurred backdrop that follows the focused title.
 
 ## Current state
 
-- Discover and Library use the fixed brand wash (see
+- Discover, Browse and Library use the fixed brand wash (see
   [UI › Browse](../architecture/ui.md)). Detail uses artwork-derived tints and
   a blurred hero image from `artwork::backdrop*`.
 - The tokens and the `CROSSFADE` preset already exist.
@@ -26,7 +26,7 @@ has passed.
 
 ## Open questions
 
-- Should the brand wash stay as the identity of Discover and Library, with the
+- Should the brand wash stay as the identity of the Home screen, with the
   title backdrop shown only when keyboard focus is on a card?
 - Is blur affordable on low-end GPUs? Pre-blur at a small size and cache the
   result?

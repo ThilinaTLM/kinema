@@ -4,21 +4,19 @@
 
 ## Problem
 
-Saved metadata, pages and source results stay in place until the user refreshes
-them by hand. Nothing ever expires, and nothing is ever pruned. Over time the
+Saved details and source results stay in place until the user refreshes them by
+hand. Nothing ever expires, and nothing is ever pruned. Over time the
 database grows without limit, and old data looks just as trustworthy as new data.
 
 ## Current state
 
-- Refresh is explicit only: there is no TTL, polling or crawling (see
-  [data](../architecture/data.md#catalog-local-first-read-model)).
-  `updated_at` and `fetched_at` are already stored separately.
+- Browse and Discover feeds refresh by age when they are shown (option 2, see
+  [data](../architecture/data.md#freshness)). Everything else refreshes only
+  when asked. `updated_at` and `fetched_at` are already stored separately.
 - `indexer_snapshots` store the latest indexer results. There is no pruning
   policy for snapshots, saved pages or old fetch rows.
 - TMDB's [terms](https://www.themoviedb.org/api-terms-of-use) forbid caching
   its data for longer than 6 months. Nothing enforces that today.
-- [Personalized Discover](personalized-discover.md#freshness) proposes
-  deadlines (option 2) for catalog feeds only.
 - Cleanup must never delete canonical identities, ratings, provenance or
   personal records. It also must not remove the page and fetch stubs that
   provenance references.

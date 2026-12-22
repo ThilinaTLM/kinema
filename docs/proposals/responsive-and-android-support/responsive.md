@@ -82,7 +82,7 @@ use them.
 | --- | --- | --- | --- |
 | [Header](#header) | Scope icon · kind · search **icon** · Filters icon · overflow ⋯ | Search field shrinks; global capsule partly in ⋯ | As today |
 | Browse grid | 2–3 columns from the poster size; inset 12–16 | Column formula unchanged | Unchanged |
-| Discover search | Groups stack; "Show more" full width | Unchanged | Unchanged |
+| Search | Groups stack; "Show more" full width | Unchanged | Unchanged |
 | Detail hero | Backdrop band, then poster (≈ 120) beside title and meta; story column full width below; primary action full width | Poster beside story column | Unchanged |
 | Detail sections | Details columns wrap to one; cast and similar grids reflow by min width | Reflow | Unchanged |
 | Streams | Filters collapse into one **Filters** sheet; two-line rows (release, then tags and size); play controls in the bottom dock (exists) | Bottom dock (exists) | Inspector at ≥ 1040 (exists) |
@@ -111,7 +111,7 @@ row:
 - Detail and Streams: Back, title (clamped to one line) and ⋯.
 
 **No bottom navigation bar or rail.** Kinema has one top-level split
-(Discover or Library), which is already the scope chip. A tab bar or rail would
+(Discover, Browse or Library), which is already the scope chip. A tab bar or rail would
 reopen a settled direction for no gain.
 
 Alternative: move the kind control into the Filters sheet on compact. That

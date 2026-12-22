@@ -1132,7 +1132,7 @@ fn dismissing_a_card_hides_it_and_undo_brings_it_back(cx: &mut TestAppContext) {
     let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
     let before = browse.read_with(cx, |b, _| b.card_keys());
     let title = BrowseTitle::Tmdb(movie(100, "Pick 100"));
-    let mut acknowledge = |request_id, dismissed, cx: &mut TestAppContext| {
+    let acknowledge = |request_id, dismissed, cx: &mut TestAppContext| {
         let mut personal = local_entry(100, None).personal;
         personal.dismissed = dismissed;
         coordinator.update(cx, |c, cx| {
