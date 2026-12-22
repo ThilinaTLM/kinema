@@ -2,7 +2,7 @@
 use gpui::{prelude::*, *};
 
 use crate::{
-    ui::theme::typography::{TextRole, TypeExt, Weight},
+    ui::theme::typography::{TextRole, TypeExt, Weight, caps},
     ui::theme::{Metrics, metrics, palette, space},
 };
 
@@ -11,6 +11,7 @@ pub(super) fn header(
     palette: &crate::ui::theme::Palette,
     metrics: &Metrics,
     title: SharedString,
+    overline: bool,
     count: Option<usize>,
     trailing: Vec<AnyElement>,
 ) -> Div {
@@ -26,14 +27,18 @@ pub(super) fn header(
                 .flex()
                 .items_baseline()
                 .gap(space::S8)
-                .child(
-                    div()
-                        .text(TextRole::Title)
-                        .weight(Weight::Semibold)
-                        .text_color(palette.ink_1)
-                        .truncate()
-                        .child(title),
-                )
+                .child(div().truncate().map(|el| {
+                    if overline {
+                        el.text(TextRole::Overline)
+                            .text_color(palette.ink_2)
+                            .child(caps(title))
+                    } else {
+                        el.text(TextRole::Title)
+                            .weight(Weight::Semibold)
+                            .text_color(palette.ink_1)
+                            .child(title)
+                    }
+                }))
                 .when_some(count, |el, count| {
                     el.child(
                         div()
@@ -51,6 +56,7 @@ pub(super) fn header(
 #[derive(IntoElement)]
 pub struct Section {
     title: SharedString,
+    overline: bool,
     count: Option<usize>,
     trailing: Option<AnyElement>,
     base: Div,
@@ -61,11 +67,18 @@ impl Section {
     pub fn new(title: impl Into<SharedString>) -> Self {
         Self {
             title: title.into(),
+            overline: false,
             count: None,
             trailing: None,
             base: div().flex().flex_col().gap(space::S8).w_full(),
             children: Vec::new(),
         }
+    }
+    /// Small wide capitals, for groups of posters. Not for pages that label
+    /// their fields the same way (Detail).
+    pub fn overline(mut self) -> Self {
+        self.overline = true;
+        self
     }
     pub fn count(mut self, count: usize) -> Self {
         self.count = Some(count);
@@ -98,6 +111,7 @@ impl RenderOnce for Section {
                 &p,
                 &metrics(cx),
                 self.title,
+                self.overline,
                 self.count,
                 self.trailing.into_iter().collect(),
             ))

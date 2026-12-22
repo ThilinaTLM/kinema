@@ -239,7 +239,7 @@ rounded); use it in components that already read `theme::metrics(cx)`.
 - Use `.tabular()` for every numeric fact (sizes, durations, counts). Every
   bundled face has `tnum`.
 - `.clamp_lines(n)` wraps and ends with an ellipsis.
-- Capitals only for `Hero`, `Overline`, `SERIES` and quality badges.
+- Capitals only for `Hero`, `Overline` (including `Section::overline`, the headings of poster groups) and quality badges.
 - Never shrink text to fit. Wrap it, truncate it with a tooltip, or scroll.
 - The faces have no ★ (U+2605): draw ratings with the `star` icon.
 - CJK and emoji come from the system fallback (unqualified per OS).

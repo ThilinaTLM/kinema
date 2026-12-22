@@ -167,7 +167,7 @@ impl Browse {
             children.push(match row {
                 GroupRow::Header(index) => {
                     let row = &shown[*index];
-                    let mut section = Section::new(heading(row, mixed));
+                    let mut section = Section::new(heading(row, mixed)).overline();
                     if row.titles.len() > cols {
                         section = section.trailing(self.expand_button(*index, row, mixed, cx));
                     }

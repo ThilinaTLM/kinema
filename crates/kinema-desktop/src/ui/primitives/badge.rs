@@ -90,6 +90,8 @@ pub fn rating_star(source: ScoreSource, over_art: bool, p: &Palette) -> Icon {
 #[derive(Clone, Debug)]
 enum Content {
     Text,
+    /// A glyph alone; the host names it for screen readers.
+    Glyph(IconName),
     /// `None` renders nothing.
     Rating(Option<(String, ScoreSource)>),
 }
@@ -129,9 +131,11 @@ impl Badge {
             None => Self::rating(None, ScoreSource::Imdb),
         }
     }
-    /// The "SERIES" marker.
+    /// The series marker: the TV glyph of the kind control.
     pub fn series() -> Self {
-        Self::new("SERIES")
+        let mut badge = Self::new("");
+        badge.content = Content::Glyph(IconName::Tv);
+        badge
     }
     /// A quality label such as `1080P`.
     pub fn quality(text: impl Into<SharedString>) -> Self {
@@ -177,6 +181,18 @@ impl RenderOnce for Badge {
         let mut source = ScoreSource::Imdb;
         let (label, rating): (SharedString, bool) = match self.content {
             Content::Text => (caps(&self.label), false),
+            Content::Glyph(icon) => {
+                return div()
+                    .h(metrics(cx).chip)
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .px(space::S6)
+                    .rounded(radius::CHIP)
+                    .bg(fill)
+                    .child(Icon::new(icon).size(BADGE_GLYPH).color(ink))
+                    .into_any_element();
+            }
             Content::Rating(None) => return Empty.into_any_element(),
             Content::Rating(Some((score, src))) => {
                 source = src;

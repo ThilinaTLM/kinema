@@ -139,7 +139,7 @@ The `ui::blocks::window_frame` block owns all of it; views only place
 - **Cards are poster-only.** At rest a card shows a rating chip (top-left: the IMDb score with a filled gold star, or the TMDB
   score with a blue star when IMDb is unknown; the card's
   accessible name says which source, and the Rating sort uses the shown score), a
-  Library membership toggle (top-right) and `SERIES` below it on shows. Hover
+  Library membership toggle (top-right) and a TV icon beside the rating on shows. Hover
   or focus lifts the card and reveals the title, facts, genres and two lines of
   synopsis over a scrim. The artwork never zooms.
 - Poster width is S/M/L = 140/172/212. The gap is `GRID_GAP`, the inset is
