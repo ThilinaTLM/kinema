@@ -329,6 +329,32 @@ def audit(snap: Snapshot, profile: str = "desktop", min_target: float | None = N
 # ── Session processes ────────────────────────────────────────────────────────
 
 
+def _fit_output_to_screen(env: dict) -> None:
+    """Newer Xvfb builds give the screen a RandR output in a 1280x1024 mode,
+    which confines the pointer to that corner, so nothing right of or below it
+    gets mouse input. Switch the output to a mode covering the screen."""
+    def outputs():
+        query = subprocess.run(["xrandr"], env=env, capture_output=True, text=True)
+        return re.search(r"^(\S+) connected (?:primary )?(\d+)x(\d+)", query.stdout, re.M)
+
+    width, height = SCREEN.split("x")[:2]
+    if not shutil.which("xrandr"):
+        print("warning: xrandr not found; input may miss beyond 1280x1024", file=sys.stderr)
+        return
+    match = outputs()
+    if not match or match.group(2, 3) == (width, height):
+        return
+    output, mode = match.group(1), f"{width}x{height}"
+    w, h = width, height
+    for args in (["--newmode", mode, "0", w, w, w, w, h, h, h, h],
+                 ["--addmode", output, mode],
+                 ["--output", output, "--mode", mode]):
+        subprocess.run(["xrandr", *args], env=env, capture_output=True)
+    match = outputs()
+    if not match or match.group(2, 3) != (width, height):
+        print(f"warning: could not set a {mode} output; input may miss beyond 1280x1024", file=sys.stderr)
+
+
 def _require(*tools: str) -> None:
     missing = [t for t in tools if shutil.which(t) is None]
     if missing:
@@ -408,9 +434,7 @@ class Session:
             raise DriverError(f"no session {name!r}; run `uidriver.py start` first")
         s = cls(name, json.loads(p.read_text()))
         if not _alive(s.info["pids"]["app"]):
-            log = Path(s.info["home"]) / "app.log"
-            tail = log.read_text(errors="replace")[-1500:] if log.exists() else ""
-            raise DriverError(f"session {name!r}: the lab process exited. Run `stop` then `start`.\n{tail}")
+            raise DriverError(f"session {name!r}: the lab process exited. Run `stop` then `start`.\n{s._log_tail()}")
         return s
 
     @classmethod
@@ -458,6 +482,26 @@ class Session:
             raise
         return session
 
+    def _log_tail(self) -> str:
+        log = Path(self.info["home"]) / "app.log"
+        return log.read_text(errors="replace")[-1500:].strip() if log.exists() else ""
+
+    def _wait_for_app(self, predicate, timeout: float, what: str):
+        """`_wait` for something the lab does: fail at once if it exits, and
+        show its log either way."""
+        def check():
+            if value := predicate():
+                return value
+            if not _alive(self.info["pids"]["app"]):
+                raise DriverError(f"the lab process exited before {what} appeared")
+            return None
+
+        try:
+            return _wait(check, timeout, what)
+        except DriverError as error:
+            tail = self._log_tail()
+            raise DriverError(f"{error}\n{tail}" if tail else str(error)) from None
+
     def launch(self, density: str) -> None:
         """Start the lab in this session's display at `density`, replacing a
         running lab (UI state resets; the window opens at the start size)."""
@@ -469,17 +513,12 @@ class Session:
         pids["app"] = subprocess.Popen([*self.info["args"], "--density", density], env=self.env, stdout=log,
                                        stderr=log, stdin=subprocess.DEVNULL, start_new_session=True).pid
         self.info["density"] = density
-        self.info["window"] = self.info["main_window"] = _wait(lambda: self._find_window(), 20, "the lab window")
+        self.info["window"] = self.info["main_window"] = self._wait_for_app(self._find_window, 20, "the lab window")
         self.path(self.name).write_text(json.dumps(self.info, indent=2))
         # There is no window manager, so nothing focuses the window. GPUI caps
         # an inactive window at 30 fps, which halves animation frame rates.
         self.focus_window()
-        try:
-            _wait(lambda: self._atspi_app() is not None, 15, "the accessibility tree")
-        except DriverError as error:
-            log = home / "app.log"
-            tail = log.read_text(errors="replace")[-1500:] if log.exists() else ""
-            raise DriverError(f"{error}\n{tail}" if tail.strip() else str(error)) from None
+        self._wait_for_app(lambda: self._atspi_app() is not None, 15, "the accessibility tree")
         self.settle(timeout=10)
 
     def _spawn_stack(self, home: Path, env: dict, pids: dict, scale: float) -> None:
@@ -503,7 +542,10 @@ class Session:
         if not number.isdigit() or number == "0":
             raise DriverError(f"Xvfb did not allocate a private display (got {number!r})")
         env["DISPLAY"] = f":{number}"
-        if scale != 1.0:
+        _fit_output_to_screen(env)
+        # Always pin the DPI: without Xft.dpi GPUI derives the scale from the
+        # output's physical size, which the mode above does not match.
+        if shutil.which("xrdb") or scale != 1.0:
             _require("xrdb")
             subprocess.run(["xrdb", "-merge"], input=f"Xft.dpi: {int(96 * scale)}\n", text=True, env=env, check=True)
         # A minimal bus config: no service activation, so no host services
@@ -846,6 +888,27 @@ class Session:
                 str(button))
         return x, y
 
+    def drag(self, source: str, target: str, steps: int = 12, hold: float = 0.0) -> tuple[tuple[int, int], tuple[int, int]]:
+        """Press on `source`, move to `target` in steps (so drag thresholds and
+        drag-over styles fire), release. Either end is a ref, selector or X,Y."""
+        # Resolve both ends before pressing: resolving may scroll. Resolving the
+        # target can scroll the source away, so resolve the source again.
+        self._point(source)
+        x1, y1 = self._point(target)
+        x0, y0 = self._point(source)
+        self._x("windowraise", self.window, check=False)
+        self._x("mousemove", "--window", self.window, str(x0), str(y0), "mousedown", "1")
+        try:
+            for i in range(1, steps + 1):
+                x = x0 + (x1 - x0) * i // steps
+                y = y0 + (y1 - y0) * i // steps
+                self._x("mousemove", "--window", self.window, str(x), str(y))
+                time.sleep(0.02)
+            time.sleep(0.1 + hold)
+        finally:  # Never leave the button down.
+            self._x("mouseup", "1", check=False)
+        return (x0, y0), (x1, y1)
+
     def park_pointer(self) -> None:
         """Move the pointer to the screen's far corner, outside every lab window,
         so nothing shows hover."""
@@ -1168,6 +1231,10 @@ def main(argv=None) -> int:
         if verb == "click":
             p.add_argument("--button", type=int, default=1)
             p.add_argument("--count", type=int, default=1)
+    p = sub.add_parser("drag", help="press on SOURCE, move to TARGET, release (reorder rows, sliders)")
+    p.add_argument("source", help="ref, selector or X,Y")
+    p.add_argument("target", help="ref, selector or X,Y")
+    p.add_argument("--hold", type=float, default=0.0, help="seconds to keep the button down at TARGET (drag autoscroll)")
     p = sub.add_parser("scroll", help="wheel-scroll at a target (or the window centre)")
     p.add_argument("target", nargs="?")
     p.add_argument("--dy", type=int, default=0, help="wheel steps; positive scrolls down")
@@ -1291,6 +1358,10 @@ def main(argv=None) -> int:
             s.settle()
             label = f"{node.ref} {node.role} {node.name!r}" if node else "point"
             _emit(args, {"point": point}, f"{args.cmd}ed {label} at {point[0]},{point[1]}")
+        elif args.cmd == "drag":
+            (x0, y0), (x1, y1) = s.drag(args.source, args.target, hold=args.hold)
+            s.settle()
+            _emit(args, {"from": [x0, y0], "to": [x1, y1]}, f"dragged {x0},{y0} -> {x1},{y1}")
         elif args.cmd == "scroll":
             s.scroll(args.target, args.dy, args.dx)
             s.settle()

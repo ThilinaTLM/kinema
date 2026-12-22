@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Tests for the pure parts of uidriver (tree model, selectors, audit rules)."""
 
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import uidriver  # noqa: E402
 from uidriver import (  # noqa: E402
     DENSITIES, PROFILES, DriverError, Rect, Session, audit, build_tree, distinct_times, format_tree, image_diff,
     motion_bursts, parse_selector, sweep_density)
@@ -175,6 +178,70 @@ class FrameRateTests(unittest.TestCase):
 
     def test_no_motion_is_no_burst(self):
         self.assertEqual(motion_bursts([]), [])
+
+
+class DisplayTests(unittest.TestCase):
+    def fit(self, *queries):
+        """Run the fit against fake `xrandr` query outputs; return its changes."""
+        replies, changes = iter(queries), []
+
+        def run(args, **_):
+            if len(args) > 1:
+                changes.append(args[1:])
+                return subprocess.CompletedProcess(args, 0, "", "")
+            return subprocess.CompletedProcess(args, 0, next(replies), "")
+
+        with mock.patch.object(uidriver.shutil, "which", return_value="xrandr"), \
+                mock.patch.object(uidriver.subprocess, "run", run):
+            uidriver._fit_output_to_screen({})
+        return changes
+
+    def test_a_small_output_is_switched_to_the_screen_size(self):
+        changes = self.fit("screen connected 1280x1024+0+0\n", "screen connected 3840x2400+0+0\n")
+        self.assertEqual(changes[-1], ["--output", "screen", "--mode", "3840x2400"])
+
+    def test_nothing_changes_without_an_output_or_when_it_already_fits(self):
+        self.assertEqual(self.fit("Screen 0: current 3840 x 2400\n"), [])
+        self.assertEqual(self.fit("screen connected primary 3840x2400+0+0\n"), [])
+
+
+class DragTests(unittest.TestCase):
+    def drag(self, fail_at=None):
+        session = Session("test", {"window": "7"})
+        calls = []
+
+        def x(*args, check=True):
+            calls.append(args)
+            if len(calls) == fail_at:
+                raise DriverError("boom")
+            return ""
+
+        with mock.patch.object(session, "_x", x), mock.patch.object(uidriver.time, "sleep"):
+            try:
+                session.drag("10,20", "50,60", steps=2)
+            except DriverError:
+                pass
+        return calls
+
+    def test_moves_in_steps_between_press_and_release(self):
+        calls = self.drag()
+        self.assertEqual(calls[1][-4:], ("10", "20", "mousedown", "1"))
+        self.assertEqual([c[-2:] for c in calls[2:-1]], [("30", "40"), ("50", "60")])
+        self.assertEqual(calls[-1], ("mouseup", "1"))
+
+    def test_the_button_is_released_when_a_move_fails(self):
+        self.assertEqual(self.drag(fail_at=3)[-1], ("mouseup", "1"))
+
+
+class StartFailureTests(unittest.TestCase):
+    def test_an_exited_lab_fails_at_once_with_its_log(self):
+        with tempfile.TemporaryDirectory() as home:
+            (Path(home) / "app.log").write_text("thread 'main' panicked: no such scene\n")
+            gone = subprocess.Popen([sys.executable, "-c", ""])
+            gone.wait()
+            session = Session("test", {"home": home, "pids": {"app": gone.pid}})
+            with self.assertRaisesRegex(DriverError, "(?s)exited before the lab window.*no such scene"):
+                session._wait_for_app(lambda: None, 30, "the lab window")
 
 
 if __name__ == "__main__":
