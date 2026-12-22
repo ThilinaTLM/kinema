@@ -3530,6 +3530,7 @@ mod detail_request_tests {
         let detail = |id: i64| LocalDetail {
             metadata: canonical(id),
             personal: PersonalTitle {
+                dismissed: false,
                 title_id: TitleId::new(id).unwrap_or_else(|| panic!("id")),
                 kind: MediaKind::Movie,
                 added_at: None,

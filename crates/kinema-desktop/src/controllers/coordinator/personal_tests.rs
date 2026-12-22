@@ -20,6 +20,7 @@ fn episode_progress(id: EpisodeId) -> crate::catalog::playback_progress::Playbac
 }
 fn state(saved: bool, watched: bool) -> PersonalTitle {
     PersonalTitle {
+        dismissed: false,
         title_id: id(),
         kind: MediaKind::Movie,
         added_at: saved.then_some(10),
@@ -593,13 +594,22 @@ assert!(matches!(c.personal_state.title_states.get("title:1"),Some(PersonalLoad:
                     previous_added_at: Some(7),
                 },
             ));
-            assert!(c.can_undo_membership());
+            assert!(c.can_undo_personal_write());
             assert_eq!(
                 c.personal_state.undo,
-                Some((id(), 7, 4, TitleRef::Canonical(id())))
+                Some(Undo {
+                    title: id(),
+                    intent: 4,
+                    reference: TitleRef::Canonical(id()),
+                    operation: LibraryOperation::SetMembership {
+                        title: TitleRef::Canonical(id()),
+                        saved: true,
+                        restore_added_at: Some(7),
+                    },
+                })
             );
             c.personal_state.intents.insert(id(), 5);
-            assert!(!c.can_undo_membership());
+            assert!(!c.can_undo_personal_write());
         });
     }
 }

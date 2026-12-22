@@ -139,6 +139,7 @@ mod integration {
             c.fixture_personal(
                 &title,
                 PersonalTitle {
+                    dismissed: false,
                     title_id: required(TitleId::new(1)),
                     kind: MediaKind::Movie,
                     added_at: None,

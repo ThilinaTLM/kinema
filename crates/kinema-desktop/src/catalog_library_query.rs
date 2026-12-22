@@ -21,7 +21,8 @@ SELECT t.id,t.kind,l.added_at,m.watched,m.updated_at,coalesce(e.watched,0),coale
  AND t.season_count=ss.regular_seasons AND ss.advertised=e.total AND ss.invalid=0
  AND EXISTS(SELECT 1 FROM metadata_fetches f WHERE f.title_id=t.id AND f.fetched_at IS NOT NULL AND f.completeness='detail' AND f.success_kind='data' AND f.last_error_code IS NULL)
  THEN 1 ELSE 0 END,
- CASE WHEN t.kind='movie' THEN coalesce(m.watched,0)=0 AND EXISTS(SELECT 1 FROM movie_playback_progress c WHERE c.title_id=t.id AND c.position_ms>0) ELSE coalesce(e.has_resume,0) END
+ CASE WHEN t.kind='movie' THEN coalesce(m.watched,0)=0 AND EXISTS(SELECT 1 FROM movie_playback_progress c WHERE c.title_id=t.id AND c.position_ms>0) ELSE coalesce(e.has_resume,0) END,
+ EXISTS(SELECT 1 FROM dismissed_titles d WHERE d.title_id=t.id)
  FROM titles t LEFT JOIN library_entries l ON l.title_id=t.id LEFT JOIN movie_watch_state m ON m.title_id=t.id
  LEFT JOIN season_stats ss ON ss.series_id=t.id LEFT JOIN episode_stats e ON e.series_id=t.id
 "#;
@@ -46,13 +47,14 @@ fn personal_rows(tx: &Transaction<'_>, ids: &[i64]) -> Result<Vec<PersonalTitle>
                 r.get::<_, u32>(6)? as usize,
                 r.get::<_, bool>(7)?,
                 r.get::<_, bool>(8)?,
+                r.get::<_, bool>(9)?,
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     let progress = playback_progress::read_many(tx, true, ids)?;
     rows.into_iter()
         .map(
-            |(id, kind, added_at, watch, watched, total, complete, has_resume)| {
+            |(id, kind, added_at, watch, watched, total, complete, has_resume, dismissed)| {
                 let kind = match kind.as_str() {
                     "movie" => MediaKind::Movie,
                     "series" => MediaKind::Series,
@@ -63,6 +65,7 @@ fn personal_rows(tx: &Transaction<'_>, ids: &[i64]) -> Result<Vec<PersonalTitle>
                     kind,
                     added_at,
                     has_resume,
+                    dismissed,
                     playback_progress: progress.get(&id).copied(),
                     movie_watch: watch.map(|(watched, updated_at)| WatchState {
                         watched,

@@ -372,6 +372,7 @@ pub fn run_native() {
                                     updated_at: 0,
                                 };
                                 let personal = crate::controllers::coordinator::PersonalTitle {
+                                    dismissed: false,
                                     title_id: TitleId::new(id)
                                         .unwrap_or_else(|| panic!("fixture id")),
                                     kind: metadata.kind,

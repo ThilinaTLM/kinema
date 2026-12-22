@@ -48,6 +48,8 @@ pub(crate) struct Discover {
     fresh: bool,
     round: Option<Round>,
     generation: u64,
+    /// Dismissed cards and their places, for Undo.
+    dismissed: Vec<(RowKey, usize, BrowseTitle)>,
 }
 
 impl Discover {
@@ -82,7 +84,31 @@ impl Discover {
             fill(&mut self.rows, rows, settled);
         } else if !same_page(&self.rows, &rows) {
             self.rows = rows;
+            self.dismissed.clear();
             self.revision += 1;
+        }
+    }
+    /// "Not interested": the card leaves its row at once, because the user asked.
+    pub(super) fn dismiss(&mut self, title: &TitleRef) {
+        for row in &mut self.rows {
+            if let Some(at) = row.titles.iter().position(|t| t.personal_ref() == *title) {
+                let card = row.titles.remove(at);
+                self.dismissed.push((row.key, at, card));
+            }
+        }
+    }
+    /// Undo puts the card back where it was, if its row is still there.
+    pub(super) fn restore(&mut self, title: &TitleRef) {
+        let Some(at) = self
+            .dismissed
+            .iter()
+            .position(|(_, _, card)| card.personal_ref() == *title)
+        else {
+            return;
+        };
+        let (key, place, card) = self.dismissed.remove(at);
+        if let Some(row) = self.rows.iter_mut().find(|row| row.key == key) {
+            row.titles.insert(place.min(row.titles.len()), card);
         }
     }
     /// A request that ended without an answer leaves nothing loading.
@@ -412,6 +438,23 @@ mod tests {
             discover.apply(newer(), true, forced);
             assert_eq!(shown(&discover), [(TRENDING, keys(&[2]))]);
         }
+    }
+
+    #[test]
+    fn a_dismissed_card_leaves_and_undo_puts_it_back() {
+        let mut discover = Discover::default();
+        discover.apply(
+            page(vec![row(TRENDING, RowState::Ready, &[1, 2, 3])]),
+            true,
+            false,
+        );
+        let title = discover.rows[0].titles[1].personal_ref();
+        discover.dismiss(&title);
+        assert_eq!(shown(&discover), [(TRENDING, keys(&[1, 3]))]);
+        discover.restore(&title);
+        assert_eq!(shown(&discover), [(TRENDING, keys(&[1, 2, 3]))]);
+        discover.restore(&title);
+        assert_eq!(discover.rows[0].titles.len(), 3);
     }
 
     #[test]

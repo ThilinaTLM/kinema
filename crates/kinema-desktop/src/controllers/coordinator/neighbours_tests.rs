@@ -101,6 +101,7 @@ fn detail(count: u32) -> LocalDetail {
             updated_at: 0,
         },
         personal: PersonalTitle {
+            dismissed: false,
             title_id: TitleId::new(1).unwrap(),
             kind: MediaKind::Series,
             added_at: None,

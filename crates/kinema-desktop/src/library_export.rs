@@ -101,6 +101,7 @@ mod tests {
                     external_id: "tt0133093".into(),
                 }],
                 library_added_at: Some(1),
+                dismissed_at: None,
                 watched: None,
                 progress: None,
                 episodes: Vec::new(),

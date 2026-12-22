@@ -17,6 +17,7 @@ use kinema_core::{
     freshness::{FeedHistory, FeedKind},
 };
 use rusqlite::Transaction;
+use std::collections::HashSet;
 
 /// Requests in one round. They run one after another in one fetch slot.
 const BATCH: usize = 8;
@@ -278,8 +279,15 @@ fn plan(tx: &Transaction<'_>, request: &DiscoverRequest) -> Result<Plan, Catalog
         let state = feed(Feed::Trending(kind), &mut due)?;
         input.trending.push(state);
     }
-    let activity = activity(tx)?;
+    let mut activity = activity(tx)?;
+    let dismissed = tx
+        .prepare("SELECT title_id FROM dismissed_titles")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<HashSet<i64>, _>>()?;
     input.hidden = activity.iter().map(|seed| seed.title).collect();
+    input.hidden.extend(&dismissed);
+    // "Not interested" also means no picks because of it.
+    activity.retain(|seed| !dismissed.contains(&seed.title));
     if request.personal {
         let mut chosen: Vec<Vec<Seed>> = kinds
             .iter()

@@ -157,6 +157,7 @@ mod tests {
     }
     fn title(added: Option<i64>, kind: MediaKind, watched: Option<bool>) -> PersonalTitle {
         PersonalTitle {
+            dismissed: false,
             title_id: TitleId::new(1).unwrap(),
             kind,
             added_at: added,

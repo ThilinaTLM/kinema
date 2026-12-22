@@ -246,3 +246,39 @@ fn a_round_is_bounded_and_an_outage_costs_one_request() -> TestResult {
     ));
     Ok(())
 }
+
+#[test]
+fn a_dismissed_title_is_hidden_and_is_no_seed() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let mut service = open(&dir)?;
+    let movie = MediaKind::Movie;
+    service.save_discover(
+        &request(MOVIES),
+        vec![answer(Feed::Trending(movie), &[503, 700, 701])],
+    )?;
+    let reference = |id: &str| library::TitleRef::External {
+        kind: movie,
+        identifier: ExternalIdentifier {
+            namespace: "tmdb".into(),
+            external_id: id.into(),
+        },
+    };
+    let mut dismiss = |id: &str, dismissed| {
+        service.library_operation(library::LibraryOperation::SetDismissed {
+            title: reference(id),
+            dismissed,
+        })
+    };
+    dismiss("700", true)?;
+    dismiss("501", true)?;
+    dismiss("503", true)?;
+    let library::LibraryResult::Dismissed(state) = dismiss("503", false)? else {
+        panic!("dismissal result");
+    };
+    assert!(!state.dismissed);
+    let page = service.read_discover(&request(MOVIES))?;
+    assert_eq!(shown(&page, RowKey::Trending), [503, 701]);
+    let jobs = service.discover_jobs(&request(MOVIES))?;
+    assert!(!jobs.contains(&Job::Feed(Feed::Recommendations(movie, 501))));
+    Ok(())
+}

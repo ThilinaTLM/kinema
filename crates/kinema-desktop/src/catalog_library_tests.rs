@@ -185,7 +185,7 @@ fn merge_preserves_membership_and_conservative_watch_rows() -> TestResult {
     let dir = tempfile::tempdir()?;
     let mut service = CatalogService::open(&dir.path().join("catalog"))?;
     seed(&service)?;
-    service.connection.execute_batch("INSERT INTO library_entries VALUES (1,20),(3,10); INSERT INTO movie_watch_state(title_id,watched,updated_at) VALUES (1,1,50),(3,0,50);
+    service.connection.execute_batch("INSERT INTO library_entries VALUES (1,20),(3,10); INSERT INTO dismissed_titles VALUES (3,30); INSERT INTO movie_watch_state(title_id,watched,updated_at) VALUES (1,1,50),(3,0,50);
     INSERT INTO titles(id,kind,locale,updated_at) VALUES (4,'series','en-US',1);
     INSERT INTO seasons(id,series_id,series_kind,season_number,locale,updated_at) VALUES (11,4,'series',1,'en-US',1);
     INSERT INTO episodes(id,season_id,episode_number,locale,updated_at) VALUES (103,11,1,'en-US',1);
@@ -200,6 +200,7 @@ fn merge_preserves_membership_and_conservative_watch_rows() -> TestResult {
     tx.commit()?;
     let state = personal(&service.connection.transaction()?, 1)?;
     assert_eq!(state.added_at, Some(10));
+    assert!(state.dismissed);
     assert!(!required(state.movie_watch).watched);
     let movie = required(state.playback_progress);
     assert_eq!(movie.active_run, 0);
@@ -242,7 +243,7 @@ fn v6_migration_preserves_catalog_and_restricts_deletion() -> TestResult {
         let tx = service.connection.transaction()?;
         CatalogService::title_record(&tx, 1)?
     };
-    service.connection.execute_batch("DROP TABLE season_release_memory; DROP TABLE episode_stream_memory; DROP TABLE movie_playback_progress; DROP TABLE episode_playback_progress; DROP TABLE library_entries; DROP TABLE movie_watch_state; DROP TABLE episode_watch_state; PRAGMA user_version=6;")?;
+    service.connection.execute_batch("DROP TABLE dismissed_titles; DROP TABLE season_release_memory; DROP TABLE episode_stream_memory; DROP TABLE movie_playback_progress; DROP TABLE episode_playback_progress; DROP TABLE library_entries; DROP TABLE movie_watch_state; DROP TABLE episode_watch_state; PRAGMA user_version=6;")?;
     drop(service);
     let mut service = CatalogService::open(&path)?;
     let after = {
@@ -455,7 +456,7 @@ fn failed_v7_migration_rolls_back_schema_and_version() -> TestResult {
     let path = dir.path().join("catalog");
     let service = CatalogService::open(&path)?;
     seed(&service)?;
-    service.connection.execute_batch("DROP TABLE season_release_memory; DROP TABLE episode_stream_memory; DROP TABLE movie_playback_progress; DROP TABLE episode_playback_progress; DROP TABLE library_entries; DROP TABLE movie_watch_state; DROP TABLE episode_watch_state; CREATE VIEW movie_watch_state AS SELECT 1 title_id; PRAGMA user_version=6;")?;
+    service.connection.execute_batch("DROP TABLE dismissed_titles; DROP TABLE season_release_memory; DROP TABLE episode_stream_memory; DROP TABLE movie_playback_progress; DROP TABLE episode_playback_progress; DROP TABLE library_entries; DROP TABLE movie_watch_state; DROP TABLE episode_watch_state; CREATE VIEW movie_watch_state AS SELECT 1 title_id; PRAGMA user_version=6;")?;
     drop(service);
     assert!(matches!(
         CatalogService::open(&path),

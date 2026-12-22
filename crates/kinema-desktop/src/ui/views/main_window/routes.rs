@@ -235,7 +235,7 @@ impl MainWindow {
                 c.personal_notice_label,
                 failed,
                 failed && c.can_retry_personal_write(),
-                !failed && c.can_undo_membership(),
+                !failed && c.can_undo_personal_write(),
             )
         };
         let tone = match (failed, undo) {
@@ -268,7 +268,7 @@ impl MainWindow {
                     let result = if retry {
                         c.retry_personal_write(cx)
                     } else {
-                        c.undo_membership(cx)
+                        c.undo_personal_write(cx)
                     };
                     if let Err(error) = result {
                         c.report_personal_failure(error, cx);

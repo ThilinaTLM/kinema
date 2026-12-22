@@ -301,6 +301,17 @@ CREATE TABLE episode_stream_memory (
     Ok(())
 }
 
+/// v10: titles the user does not want to see in Discover.
+pub(super) fn migrate_dismissed(tx: &rusqlite::Transaction<'_>) -> Result<(), CatalogError> {
+    tx.execute_batch(
+        "CREATE TABLE dismissed_titles (
+ title_id INTEGER PRIMARY KEY REFERENCES titles(id) ON DELETE RESTRICT,
+ dismissed_at INTEGER NOT NULL CHECK(dismissed_at >= 0)
+) STRICT;",
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

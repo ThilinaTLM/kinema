@@ -123,6 +123,7 @@ pub(super) fn seed_personal(
 ) {
     let id = TitleId::new(41).unwrap_or_else(|| panic!("title id"));
     let personal = PersonalTitle {
+        dismissed: false,
         title_id: id,
         kind: MediaKind::Series,
         added_at: Some(1),

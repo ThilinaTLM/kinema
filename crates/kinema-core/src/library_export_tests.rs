@@ -26,6 +26,7 @@ fn movie(identifiers: Vec<ExternalIdentifier>) -> ExportSource {
         kind: MediaKind::Movie,
         identifiers,
         library_added_at: Some(10),
+        dismissed_at: None,
         watched: None,
         progress: None,
         episodes: Vec::new(),
@@ -44,6 +45,7 @@ fn series(identifiers: Vec<ExternalIdentifier>, episodes: Vec<ExportEpisode>) ->
         kind: MediaKind::Series,
         identifiers,
         library_added_at: None,
+        dismissed_at: None,
         watched: None,
         progress: None,
         episodes,
@@ -79,7 +81,7 @@ fn header_and_shape_are_stable() -> TestResult {
     let document = LibraryExport::build(1_000, sample());
     let value: serde_json::Value = serde_json::from_slice(&document.to_json()?)?;
     assert_eq!(value["format"], "kinema-library");
-    assert_eq!(value["version"], 1);
+    assert_eq!(value["version"], 2);
     assert_eq!(value["exported_at"], 1_000);
     let tmdb_movie = &value["items"][0];
     assert_eq!(tmdb_movie["kind"], "movie");
@@ -206,10 +208,12 @@ fn invalid_identifiers_are_dropped_but_valid_siblings_kept() {
 fn titles_without_personal_records_are_not_exported_or_skipped() {
     let empty = ExportSource {
         library_added_at: None,
+        dismissed_at: None,
         ..movie(vec![id("imdb", "tt0133093")])
     };
     let bare = ExportSource {
         library_added_at: None,
+        dismissed_at: None,
         ..movie(Vec::new())
     };
     let hollow_episodes = series(
@@ -227,11 +231,28 @@ fn titles_without_personal_records_are_not_exported_or_skipped() {
 }
 
 #[test]
+fn a_dismissed_title_is_a_personal_record() {
+    let dismissed = ExportSource {
+        library_added_at: None,
+        dismissed_at: Some(7),
+        watched: None,
+        progress: None,
+        ..movie(vec![id("imdb", "tt0133093")])
+    };
+    let document = LibraryExport::build(1, [dismissed]);
+    assert_eq!(
+        document.items.first().and_then(|item| item.dismissed),
+        Some(ExportDismissal { dismissed_at: 7 })
+    );
+}
+
+#[test]
 fn kind_specific_records_never_cross_kinds() {
     let odd_series = ExportSource {
         watched: watched(true, 1),
         progress: progress(5, 1),
         library_added_at: Some(1),
+        dismissed_at: None,
         ..series(vec![id("imdb", "tt0903747")], Vec::new())
     };
     let odd_movie = ExportSource {
@@ -251,6 +272,7 @@ fn unwatched_mutations_keep_their_timestamp() -> TestResult {
         1,
         vec![ExportSource {
             library_added_at: None,
+            dismissed_at: None,
             watched: watched(false, 77),
             ..movie(vec![id("imdb", "tt0133093")])
         }],
@@ -294,18 +316,18 @@ fn parse_rejects_foreign_or_future_documents() {
         Err(ExportParseError::WrongFormat)
     );
     assert_eq!(
-        LibraryExport::from_json(br#"{"format":"kinema-library","version":2}"#),
+        LibraryExport::from_json(br#"{"format":"kinema-library","version":1}"#),
         Err(ExportParseError::UnsupportedVersion)
     );
     assert_eq!(
         LibraryExport::from_json(
-            br#"{"format":"kinema-library","version":1,"exported_at":1,"items":[{"kind":"movie","ids":{}}],"skipped":{"titles":0,"episodes":0}}"#
+            br#"{"format":"kinema-library","version":2,"exported_at":1,"items":[{"kind":"movie","ids":{}}],"skipped":{"titles":0,"episodes":0}}"#
         ),
         Err(ExportParseError::InvalidIdentity)
     );
     assert_eq!(
         LibraryExport::from_json(
-            br#"{"format":"kinema-library","version":1,"exported_at":1,"items":[],"skipped":{"titles":0,"episodes":0},"extra":1}"#
+            br#"{"format":"kinema-library","version":2,"exported_at":1,"items":[],"skipped":{"titles":0,"episodes":0},"extra":1}"#
         ),
         Err(ExportParseError::Malformed)
     );

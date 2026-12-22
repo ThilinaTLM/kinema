@@ -696,6 +696,7 @@ fn local_entry(id: i64, added_at: Option<i64>) -> crate::catalog::library::Libra
             updated_at: 0,
         },
         personal: crate::catalog::library::PersonalTitle {
+            dismissed: false,
             title_id: TitleId::new(id).unwrap(),
             kind: MediaKind::Movie,
             added_at,
@@ -1121,4 +1122,45 @@ fn the_app_opens_on_discover_only_with_tmdb(cx: &mut TestAppContext) {
         draw(main, cx);
         assert_eq!(browse.read_with(cx, |b, _| b.scope()), Scope::Library);
     }
+}
+
+#[gpui::test]
+fn dismissing_a_card_hides_it_and_undo_brings_it_back(cx: &mut TestAppContext) {
+    use crate::catalog::library::{LibraryOperation, LibraryResult};
+    use crate::catalog_worker::local::{LocalEvent, LocalRequest};
+    let (coordinator, main) = discover_window(cx);
+    let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
+    let before = browse.read_with(cx, |b, _| b.card_keys());
+    let title = BrowseTitle::Tmdb(movie(100, "Pick 100"));
+    let mut acknowledge = |request_id, dismissed, cx: &mut TestAppContext| {
+        let mut personal = local_entry(100, None).personal;
+        personal.dismissed = dismissed;
+        coordinator.update(cx, |c, cx| {
+            c.fixture_apply_personal_event(
+                LocalEvent {
+                    request: LocalRequest {
+                        request_id,
+                        generation: 0,
+                        operation: LibraryOperation::SetDismissed {
+                            title: title.personal_ref(),
+                            dismissed,
+                        },
+                    },
+                    revision: request_id,
+                    result: Ok(LibraryResult::Dismissed(personal)),
+                },
+                cx,
+            );
+        });
+        draw(main, cx);
+    };
+    acknowledge(1, true, cx);
+    let after = browse.read_with(cx, |b, _| b.card_keys());
+    assert_eq!(after[0], before[1]);
+    // The next pick moves up, so the line stays full.
+    assert_eq!(after[5], "Movie:tmdb:106");
+    coordinator.read_with(cx, |c, _| assert!(c.can_undo_personal_write()));
+    acknowledge(2, false, cx);
+    assert_eq!(browse.read_with(cx, |b, _| b.card_keys()), before);
+    coordinator.read_with(cx, |c, _| assert!(!c.can_undo_personal_write()));
 }

@@ -149,6 +149,7 @@ impl EventEmitter<BrowseRequest> for Browse {}
 pub(crate) enum CardWrite {
     Membership(BrowseTitle, bool),
     Watched(BrowseTitle, bool),
+    Dismissed(BrowseTitle, bool),
 }
 
 /// Everything the card context menu depends on; a change rebuilds the menu.
@@ -158,10 +159,15 @@ struct MenuSig {
     watched: Option<bool>,
     pending: bool,
     failed: bool,
+    dismissed: bool,
+    /// The card is on the Discover page.
+    discover: bool,
 }
 impl MenuSig {
-    fn of(view: &PersonalView) -> Self {
+    fn of(view: &PersonalView, scope: Scope) -> Self {
         Self {
+            discover: scope == Scope::Discover,
+            dismissed: matches!(&view.state, PersonalLoad::Ready(t) if t.dismissed),
             saved: match &view.state {
                 PersonalLoad::Ready(t) => Some(t.added_at.is_some()),
                 _ => None,
@@ -482,6 +488,7 @@ impl Browse {
         let _ = self.coordinator.update(cx, |c, cx| match &write {
             CardWrite::Membership(t, saved) => c.set_membership(t, *saved, cx),
             CardWrite::Watched(t, watched) => c.set_movie_watched(t, *watched, cx),
+            CardWrite::Dismissed(t, dismissed) => c.set_dismissed(t, *dismissed, cx),
         });
     }
     pub fn restore_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -712,6 +719,7 @@ impl Browse {
                 .collect()
         };
         let weak = cx.entity().downgrade();
+        let scope = self.scope;
         for (cell, view) in self.cells.iter_mut().zip(views) {
             let status = membership_status(&view);
             cell.card.update(cx, |card, cx| {
@@ -720,7 +728,7 @@ impl Browse {
                     cx.notify();
                 }
             });
-            let sig = MenuSig::of(&view);
+            let sig = MenuSig::of(&view, scope);
             if cell.sig != Some(sig) {
                 cell.sig = Some(sig);
                 let items = card_menu(weak.clone(), self.coordinator.clone(), &cell.title, sig);
@@ -824,6 +832,25 @@ fn card_menu(
                 let target = target.clone();
                 let _ = weak.update(cx, |this, cx| {
                     this.write(CardWrite::Watched(target, !watched), cx)
+                });
+            },
+        ));
+    }
+    if sig.discover || sig.dismissed {
+        let dismiss = !sig.dismissed;
+        let weak = browse.clone();
+        let target = title.clone();
+        items.push(action_item(
+            if dismiss {
+                "Not interested"
+            } else {
+                "Show in Discover again"
+            },
+            blocked,
+            move |_, cx| {
+                let target = target.clone();
+                let _ = weak.update(cx, |this, cx| {
+                    this.write(CardWrite::Dismissed(target, dismiss), cx)
                 });
             },
         ));
