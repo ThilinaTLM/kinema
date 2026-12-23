@@ -312,6 +312,47 @@ pub(super) fn migrate_dismissed(tx: &rusqlite::Transaction<'_>) -> Result<(), Ca
     Ok(())
 }
 
+/// v11: Library membership becomes the Watchlist, one of the user's collections.
+pub(super) fn migrate_collections(tx: &rusqlite::Transaction<'_>) -> Result<(), CatalogError> {
+    tx.execute_batch(
+        r#"
+CREATE TABLE collections (
+ id INTEGER PRIMARY KEY,
+ builtin TEXT UNIQUE CHECK(builtin IN ('watchlist','favorites')),
+ name TEXT CHECK(length(trim(name)) > 0),
+ created_at INTEGER NOT NULL CHECK(created_at >= 0),
+ CHECK((builtin IS NULL) = (name IS NOT NULL))
+) STRICT;
+INSERT INTO collections(id,builtin,created_at) VALUES (1,'watchlist',0),(2,'favorites',0);
+CREATE TABLE collection_items (
+ collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE RESTRICT,
+ title_id INTEGER NOT NULL REFERENCES titles(id) ON DELETE RESTRICT,
+ added_at INTEGER NOT NULL CHECK(added_at >= 0),
+ PRIMARY KEY(collection_id, title_id)
+) STRICT;
+CREATE INDEX collection_items_title ON collection_items(title_id);
+INSERT INTO collection_items(collection_id,title_id,added_at)
+ SELECT 1,title_id,added_at FROM library_entries;
+CREATE TABLE continue_hidden (
+ title_id INTEGER PRIMARY KEY REFERENCES titles(id) ON DELETE RESTRICT,
+ hidden_at INTEGER NOT NULL CHECK(hidden_at >= 0)
+) STRICT;
+"#,
+    )?;
+    let count = |table: &str| -> Result<i64, CatalogError> {
+        Ok(
+            tx.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })?,
+        )
+    };
+    if count("collection_items")? != count("library_entries")? {
+        return Err(CatalogError::Storage);
+    }
+    tx.execute_batch("DROP TABLE library_entries;")?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

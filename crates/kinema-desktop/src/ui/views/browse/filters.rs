@@ -4,7 +4,7 @@
 //! - Browse: provider-backed facets (sort, genres, release, rating) when TMDB
 //!   Discover can serve them; otherwise only a sort of the loaded results, with
 //!   a note saying why the other facets are unavailable.
-//! - Library: watch status and sort of the local query.
+//! - My Kinema: watch status and sort of the local query.
 use super::{LibraryFilters, Sort};
 use crate::{
     ui::blocks::filter_panel::{FilterPanel, FilterSection},
@@ -14,7 +14,7 @@ use gpui::{prelude::*, *};
 use kinema_core::{
     MediaKind,
     browse_filters::{BrowseFilters, BrowseSort, YearRange, genres_for},
-    library::{LibrarySort, WatchFilter},
+    library::{LibrarySort, LibrarySource, WatchFilter},
 };
 use std::rc::Rc;
 
@@ -201,13 +201,14 @@ impl BrowsePanel {
     }
 }
 
-/// Number of non-default Library choices (kind lives in the toolbar).
+/// Number of non-default My Kinema choices (kind lives in the toolbar).
 pub(crate) fn library_active(filters: &LibraryFilters) -> usize {
     usize::from(filters.status != WatchFilter::Any)
-        + usize::from(filters.sort != LibrarySort::RecentlyAdded)
+        + usize::from(filters.sort != LibrarySort::default())
 }
 
 pub(crate) fn library_panel(
+    source: LibrarySource,
     filters: LibraryFilters,
     apply: impl Fn(LibraryFilters, &mut Window, &mut App) + 'static,
 ) -> FilterPanel {
@@ -224,7 +225,7 @@ pub(crate) fn library_panel(
         );
     }
     let mut sort = FilterSection::new("Sort");
-    for (value, label) in LibraryFilters::sort_options() {
+    for (value, label) in LibraryFilters::sort_options(source) {
         let apply = apply.clone();
         let mut next = filters;
         next.sort = value;

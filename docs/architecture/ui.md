@@ -37,7 +37,7 @@ Sans, Archivo Condensed and Expanded, JetBrains Mono) and the icon set
 
 ```mermaid
 flowchart LR
-  B["Home<br/>Discover | Browse | Library"] -->|"poster: click / Enter"| D["Detail"]
+  B["Home<br/>Discover | Browse | My Kinema"] -->|"poster: click / Enter"| D["Detail"]
   D -->|"Play (movie) / episode"| S["Streams"]
   S -->|"Back / Esc"| D
   D -->|"Back"| B
@@ -60,9 +60,9 @@ scrolled, the bottom edge firms up toward `rim_strong`
 
 | Slot | Home | Detail / Streams |
 | --- | --- | --- |
-| Leading | Logo mark, **Discover / Browse / Library** text tabs (lamp underline), kind segmented control (Movies/Series in Browse, All/Movies/Series elsewhere) | Back (a quiet icon button) |
+| Leading | Logo mark, **Discover / Browse / My Kinema** text tabs (lamp underline), kind segmented control (Movies/Series in Browse, All/Movies/Series elsewhere) | Back (a quiet icon button) |
 | Center | Search, 180–440 px (112 px minimum when the header also holds window controls) | — |
-| Trailing | **Filters** chip with an active-count badge (not on Discover), then the global capsule, a vertical rule, then the [window controls](#window-frame) | Global capsule, rule, window controls |
+| Trailing | **Filters** chip with an active-count badge (not on Discover or Overview), then the global capsule, a vertical rule, then the [window controls](#window-frame) | Global capsule, rule, window controls |
 
 The global capsule holds the transfers status, the
 [notifications](#toasts) bell, Settings and the overflow menu (Open local file,
@@ -112,8 +112,8 @@ The `ui::blocks::window_frame` block owns all of it; views only place
 
 ### Discover
 
-- The app opens on Discover when TMDB is active, else on Browse. The first
-  settings decide this once; later changes never move the user.
+- Without titles in [Continue watching](#my-kinema), the app opens on Discover when
+  TMDB is active, else on Browse. The first settings decide this once; later changes never move the user.
 - **Rows, in order:** Top picks for you, up to three "Because you watched /
   started / saved X", Trending this week, and up to two "New in \<genre\>". How
   they are chosen is in [providers](providers.md#discover-feeds). A heading
@@ -139,7 +139,7 @@ The `ui::blocks::window_frame` block owns all of it; views only place
 - **Cards are poster-only.** At rest a card shows a rating chip (top-left: the IMDb score with a filled gold star, or the TMDB
   score with a blue star when IMDb is unknown; the card's
   accessible name says which source, and the Rating sort uses the shown score), a
-  Library membership toggle (top-right) and a TV icon beside the rating on shows. Hover
+  Watchlist toggle (top-right) and a TV icon beside the rating on shows. Hover
   or focus lifts the card and reveals the title, facts, genres and two lines of
   synopsis over a scrim. The artwork never zooms.
 - Poster width is S/M/L = 140/172/212. The gap is `GRID_GAP`, the inset is
@@ -157,7 +157,7 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   with Home/End go to the loaded edges, PageUp/PageDown move by viewport, Enter
   opens, and Menu opens the context menu. Typing printable characters focuses
   search.
-- Each scope (Discover, Browse, Library) keeps its own search, filters, sort, scroll and
+- Each scope (Discover, Browse, My Kinema) keeps its own search, filters, sort, scroll and
   focus. They all use a fixed brand-wash backdrop, never one derived
   from artwork (see the [title backdrop proposal](../proposals/browse-backdrop.md)).
 
@@ -223,11 +223,11 @@ The `ui::blocks::window_frame` block owns all of it; views only place
 - The hero has **one primary action**: **Play**, **Resume** (movie) /
   **Resume S1 E3**, **Continue S1 E3** or **Episodes**. A saved position is
   written in the overline (`Movie · Stopped at 24:18`) and the accessible
-  name (`Resume from 24:18`), never in the label. Library, watched and other
+  name (`Resume from 24:18`), never in the label. Watchlist, Favorites, watched and other
   actions are secondary buttons from the same family.
-- Detail actions are **the same from every entry point** (Discover, Browse, Library,
+- Detail actions are **the same from every entry point** (Discover, Browse, My Kinema,
   search, recommendations). Only the Back target differs.
-- **Library (Local) titles show the same sections as Browse.** The saved
+- **Saved (Local) titles show the same sections as Browse.** The saved
   canonical record keeps no cast or crew, so Detail fills its gaps (cast, crew,
   certification, backdrop, Cinemeta episodes) from the provider details the
   route already fetched for the title's stored IMDb/TMDB identity and kind,
@@ -250,7 +250,7 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   **Retry**, so they cannot drift). Provider data bypasses cache freshness:
   title details (with cast and credits), the open season's episodes (TMDB
   and Local), page 1 of similar titles and, on the Streams page, the stream
-  list. Personal state is re-read from storage: Library membership, watched
+  list. Personal state is re-read from storage: collections, watched
   state, show and season tallies, the open season's episode marks and saved
   progress, plus a Local title's saved projection. Artwork misses are
   retried. Each loader cancels its obsolete request and rejects late replies
@@ -456,7 +456,7 @@ The `ui::blocks::window_frame` block owns all of it; views only place
 - It names the problem ("Kinema can't use some existing data"), then one group
   per reason with a heading, one plain sentence and every item (a path, or
   what a keyring entry is) in mono. A catalog on the list adds a warning alert
-  that the Library, watch history and resume progress will be deleted; an old
+  that the collections, watch history and resume progress will be deleted; an old
   KWallet folder adds that KWallet may ask for the wallet password.
 - Only two actions: **Exit** (first focus; also Esc and the window's close
   button; changes nothing) and **Delete and continue** (destructive). While it
@@ -522,7 +522,7 @@ in one region per window, at the **top-right just below the header** (never
 over it), aligned with the header's right edge, newest on top.
 
 - **Label and description.** Every toast has a short label naming what
-  happened ("Added to Library", "Playback problem", "Couldn’t save change")
+  happened ("Added to Watchlist", "Playback problem", "Couldn’t save change")
   and a description with the specifics (the title, the reason). Global notices
   carry a topic that supplies the label and tone; the personal-state notice
   carries its own label.
@@ -533,7 +533,7 @@ over it), aligned with the header's right edge, newest on top.
 - **What is a toast:** results of an action (saved, removed with Undo, a write
   failed with Retry, cleanup finished or failed), app notices (playback or file
   chooser failed), and conditions of the page (stale results, title details or
-  Library status unavailable, streams not available for a title).
+  Saved state unavailable, streams not available for a title).
 - **One place per failure.** A failure the screen already shows (stream
   preparation or play in the play panel, cleanup in its own toast) never also
   becomes the global notice.
@@ -577,17 +577,42 @@ over it), aligned with the header's right edge, newest on top.
   "do not disturb" setting; new events join the allowlist only when the user
   cannot otherwise learn about a terminal problem while Main is hidden.
 
-## Library
+## My Kinema
 
-- **Browse** shows provider catalogs. **Library** lists titles the user saved
-  explicitly. It does not list downloaded files, and episodes have no membership
-  of their own.
-- Library filters are kind (All/Movies/Series), title substring search, status
-  (Any/Unwatched/In progress/Watched) and sort (Recently added/Title/Newest).
-  Queries start from local membership, apply filters before pagination, and
-  never fetch a whole show to answer a query.
-- **Placement:** posters have an always-visible top-right bookmark. The movie
-  hero has membership and watched toggles. The show hero has membership only.
+**Browse** shows provider catalogs. **My Kinema** shows the user's
+[collections](data.md#personal-records) and the [shelves](data.md#shelves-and-order)
+derived from what they watched. It does not list downloaded files, and episodes
+cannot be collected on their own.
+
+- **Tabs:** Overview, All, Watchlist, Favorites, the user's own collections, and
+  **New collection**. There is no manual ordering of titles.
+- **Overview** has one line of posters per shelf, and **See all** opens a shelf's
+  grid when it holds more. **All** lists every title in a collection or in the
+  history, so none can be lost.
+- **Grids** filter by kind, title substring and status
+  (Any/Unwatched/In progress/Watched) and sort by the shelf's own order,
+  *Suggested* or *Recent activity*, or by Last watched, Recently added, Title or
+  Newest. Queries are local, apply filters before pagination, and never fetch a
+  whole show.
+- **Continue watching cards** show the episode, the time left and a progress bar.
+  The card opens Detail, and its play button (or **Resume** / **Play next** in the
+  menu) opens Detail and starts its primary action. **Remove from Continue
+  watching** is a × on hover or focus, a menu entry and the Delete key. Caught up
+  cards show when the next episode airs.
+- **Updates are event-driven.** The page is read when it opens, after a personal
+  write commits and when a run ends, never on progress checkpoints. One request
+  is in flight, and one repeat covers everything that changed meanwhile.
+- **MUST: cards stay put.** While the page is scrolled or focused, an answer moves
+  only the titles the user acted on. A new visit or the end of a run shows the
+  page as it is.
+- **The app opens on My Kinema when Continue watching has titles**, else as
+  [Discover](#discover) says. One local query decides (`begin_landing`). Without
+  an answer within 400 ms, or once the user has gone somewhere, a late answer
+  changes nothing.
+- **Placement:** posters have an always-visible top-right bookmark, which adds
+  to the **Watchlist** in one click. The hero has the Watchlist toggle, a heart
+  for **Favorites** and a collections picker; a movie also has the watched
+  toggle. The card menu offers every collection.
   Episode stills have a top-right watched toggle. The series hero uses a
   tri-state `WatchedToggle` labelled **Mark watched** / **Watched**, with
   the progress as a quiet caption at the end of the action row, after the
@@ -620,7 +645,7 @@ over it), aligned with the header's right edge, newest on top.
   quiet caption, a meta line or the overline. Detail takes every action word
   from one module (`views/detail/labels.rs`): **Play**, **Resume**,
   **Continue S1 E3**, **Episodes**, **Choose stream**, **Mark watched** /
-  **Mark unwatched** / **Watched**, **Add to Library** / **In Library**.
+  **Mark unwatched** / **Watched**, **Add to Watchlist** / **In Watchlist**.
   The Browse poster menu takes its watched words from the same module. A failed
   watched toggle reads **Unavailable**; the reason is its tooltip and
   accessible name. A control's accessible name says its action once (the

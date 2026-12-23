@@ -24,7 +24,7 @@ flowchart LR
 
 - **Split of responsibility.** `kinema-mpv` owns libmpv loading, commands,
   events, decode and render workers, GPU interop and teardown. It knows nothing
-  about the Library, SQL or GPUI views. `kinema-desktop` owns the window,
+  about personal records, SQL or GPUI views. `kinema-desktop` owns the window,
   chrome, focus, sessions and progress. **All `unsafe` and FFI code lives in
   `kinema-mpv`.**
 - **The player is an independent window** that holds one lease at a time (an
@@ -71,8 +71,8 @@ flowchart LR
   rather than torn down unsafely.
 
 > **Known debt:** libmpv, codecs and GPU drivers run inside the Kinema process,
-> so a native crash takes down the whole app, including downloads and the
-> Library. Fix: [player process isolation](../proposals/player-process-isolation.md).
+> so a native crash takes down the whole app, including downloads and
+> personal records. Fix: [player process isolation](../proposals/player-process-isolation.md).
 
 ### GPU-surface rendering
 
@@ -551,7 +551,7 @@ name.
 
 ## Progress and resume
 
-Progress is a separate personal fact, distinct from watched and from Library
+Progress is a separate personal fact, distinct from watched and from collection
 membership (see [data](data.md#personal-records)).
 
 | Action | Watched | Saved progress |

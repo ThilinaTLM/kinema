@@ -55,9 +55,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-tab", PreviousFocus, Some("KinemaSettings")),
         // The welcome sheet traps Tab and handles Esc itself; host-window
         // bindings (main window focus and Back) must not resolve first.
-        KeyBinding::new("tab", NoAction, Some("KinemaWelcome")),
-        KeyBinding::new("shift-tab", NoAction, Some("KinemaWelcome")),
-        KeyBinding::new("escape", NoAction, Some("KinemaWelcome")),
+        KeyBinding::new("tab", NoAction, Some("KinemaSheet")),
+        KeyBinding::new("shift-tab", NoAction, Some("KinemaSheet")),
+        KeyBinding::new("escape", NoAction, Some("KinemaSheet")),
     ]);
 }
 
@@ -147,6 +147,8 @@ pub fn install(coordinator: &Entity<AppCoordinator>, cx: &mut App) {
         CoordinatorEvent::OpenStreamPicker
         | CoordinatorEvent::OpenWelcome
         | CoordinatorEvent::CredentialCheck(_)
+        | CoordinatorEvent::NameCollection
+        | CoordinatorEvent::Landed(_)
         | CoordinatorEvent::DirectPlay { .. } => {}
         CoordinatorEvent::App(event) => {
             if cx.global::<SettingsWindows>().pending_save == Some(event.generation) {

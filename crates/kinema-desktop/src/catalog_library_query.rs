@@ -15,7 +15,7 @@ WITH season_stats AS (
  max(CASE WHEN coalesce(w.watched,0)=0 AND c.position_ms>0 THEN 1 ELSE 0 END) has_resume
  FROM episodes e JOIN seasons s ON s.id=e.season_id LEFT JOIN episode_watch_state w ON w.episode_id=e.id LEFT JOIN episode_playback_progress c ON c.episode_id=e.id GROUP BY s.series_id
 )
-SELECT t.id,t.kind,l.added_at,m.watched,m.updated_at,coalesce(e.watched,0),coalesce(e.total,0),
+SELECT t.id,t.kind,m.watched,m.updated_at,coalesce(e.watched,0),coalesce(e.total,0),
  CASE WHEN t.episode_count IS NOT NULL AND t.season_count IS NOT NULL
  AND (t.episode_count=coalesce(e.total,0) OR t.episode_count=ss.regular_advertised)
  AND t.season_count=ss.regular_seasons AND ss.advertised=e.total AND ss.invalid=0
@@ -23,7 +23,7 @@ SELECT t.id,t.kind,l.added_at,m.watched,m.updated_at,coalesce(e.watched,0),coale
  THEN 1 ELSE 0 END,
  CASE WHEN t.kind='movie' THEN coalesce(m.watched,0)=0 AND EXISTS(SELECT 1 FROM movie_playback_progress c WHERE c.title_id=t.id AND c.position_ms>0) ELSE coalesce(e.has_resume,0) END,
  EXISTS(SELECT 1 FROM dismissed_titles d WHERE d.title_id=t.id)
- FROM titles t LEFT JOIN library_entries l ON l.title_id=t.id LEFT JOIN movie_watch_state m ON m.title_id=t.id
+ FROM titles t LEFT JOIN movie_watch_state m ON m.title_id=t.id
  LEFT JOIN season_stats ss ON ss.series_id=t.id LEFT JOIN episode_stats e ON e.series_id=t.id
 "#;
 fn personal_rows(tx: &Transaction<'_>, ids: &[i64]) -> Result<Vec<PersonalTitle>, CatalogError> {
@@ -34,36 +34,41 @@ fn personal_rows(tx: &Transaction<'_>, ids: &[i64]) -> Result<Vec<PersonalTitle>
     let mut stmt = tx.prepare(&format!("{PERSONAL} WHERE t.id IN ({placeholders})"))?;
     let rows = stmt
         .query_map(rusqlite::params_from_iter(ids.iter()), |r| {
-            let id: i64 = r.get(0)?;
-            let kind: String = r.get(1)?;
-            let watched: Option<bool> = r.get(3)?;
-            let time: Option<i64> = r.get(4)?;
+            let watched: Option<bool> = r.get(2)?;
+            let time: Option<i64> = r.get(3)?;
             Ok((
-                id,
-                kind,
-                r.get::<_, Option<i64>>(2)?,
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
                 watched.zip(time),
+                r.get::<_, u32>(4)? as usize,
                 r.get::<_, u32>(5)? as usize,
-                r.get::<_, u32>(6)? as usize,
+                r.get::<_, bool>(6)?,
                 r.get::<_, bool>(7)?,
                 r.get::<_, bool>(8)?,
-                r.get::<_, bool>(9)?,
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     let progress = playback_progress::read_many(tx, true, ids)?;
+    let mut collected = HashMap::<i64, Vec<Collected>>::new();
+    let mut stmt = tx.prepare(&format!(
+        "SELECT i.title_id,c.id,c.builtin,i.added_at FROM collection_items i JOIN collections c ON c.id=i.collection_id WHERE i.title_id IN ({placeholders}) ORDER BY c.id"
+    ))?;
+    let mut items = stmt.query(rusqlite::params_from_iter(ids.iter()))?;
+    while let Some(r) = items.next()? {
+        let builtin: Option<String> = r.get(2)?;
+        collected.entry(r.get(0)?).or_default().push(Collected {
+            key: collections::key_of(r.get(1)?, builtin.as_deref())?,
+            added_at: r.get(3)?,
+        });
+    }
     rows.into_iter()
         .map(
-            |(id, kind, added_at, watch, watched, total, complete, has_resume, dismissed)| {
-                let kind = match kind.as_str() {
-                    "movie" => MediaKind::Movie,
-                    "series" => MediaKind::Series,
-                    _ => return Err(CatalogError::InvalidCache),
-                };
+            |(id, kind, watch, watched, total, complete, has_resume, dismissed)| {
+                let kind = kind_of(&kind)?;
                 Ok(PersonalTitle {
                     title_id: TitleId::new(id).ok_or(CatalogError::InvalidCache)?,
                     kind,
-                    added_at,
+                    collections: collected.remove(&id).unwrap_or_default(),
                     has_resume,
                     dismissed,
                     playback_progress: progress.get(&id).copied(),
@@ -283,77 +288,83 @@ pub(super) fn batch_episodes(
         })
         .collect())
 }
-pub(super) fn listing(
+/// Loads the rows of `ids`, in that order.
+pub(super) fn entries(
     tx: &Transaction<'_>,
-    query: LibraryQuery,
-) -> Result<LibraryPage, CatalogError> {
-    // SQLite lower is ASCII-only: include non-ASCII candidates and finish Unicode
-    // lowercase matching locally, still before pagination. No LIKE wildcards.
-    let needle = query.search.to_lowercase();
-    let mut stmt=tx.prepare("SELECT t.id,coalesce(t.name,''),coalesce(t.release_year,t.first_air_year,0) FROM library_entries l JOIN titles t ON t.id=l.title_id WHERE instr(lower(coalesce(t.name,'')),lower(?1))>0 OR t.name GLOB '*[^ -~]*'")?;
-    let candidates = stmt
-        .query_map([&query.search], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, i64>(2)?,
-            ))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut states = HashMap::new();
-    for chunk in candidates.chunks(500) {
-        let ids = chunk.iter().map(|v| v.0).collect::<Vec<_>>();
-        for state in personal_rows(tx, &ids)? {
+    ids: &[i64],
+    titles: &HashMap<i64, shelves::Known>,
+) -> Result<Vec<LibraryEntry>, CatalogError> {
+    let mut states = personal_by_id(tx, ids)?;
+    ids.iter()
+        .map(|id| {
+            Ok(LibraryEntry {
+                metadata: CatalogService::title_record(tx, *id)?,
+                personal: states.remove(id).ok_or(CatalogError::InvalidCache)?,
+                placement: titles.get(id).ok_or(CatalogError::InvalidCache)?.placement,
+            })
+        })
+        .collect()
+}
+fn personal_by_id(
+    tx: &Transaction<'_>,
+    ids: &[i64],
+) -> Result<HashMap<i64, PersonalTitle>, CatalogError> {
+    let mut states = HashMap::with_capacity(ids.len());
+    for chunk in ids.chunks(500) {
+        for state in personal_rows(tx, chunk)? {
             states.insert(state.title_id.get(), state);
         }
     }
-    let mut filtered = candidates
-        .into_iter()
-        .filter(|(id, name, _)| {
-            let state = &states[id];
-            let status = if state.kind == MediaKind::Movie {
-                Some(if state.movie_watch.is_some_and(|w| w.watched) {
-                    WatchFilter::Watched
-                } else if state.has_resume {
-                    WatchFilter::InProgress
-                } else {
-                    WatchFilter::Unwatched
-                })
-            } else if state.has_resume {
-                Some(WatchFilter::InProgress)
-            } else {
-                state.show_summary.and_then(ShowSummary::status)
-            };
-            name.to_lowercase().contains(&needle)
-                && query.kind.accepts(state.kind)
-                && (query.status == WatchFilter::Any || status == Some(query.status))
+    Ok(states)
+}
+fn watch_status(state: &PersonalTitle) -> Option<WatchFilter> {
+    if state.kind == MediaKind::Movie {
+        Some(if state.movie_watch.is_some_and(|w| w.watched) {
+            WatchFilter::Watched
+        } else if state.has_resume {
+            WatchFilter::InProgress
+        } else {
+            WatchFilter::Unwatched
         })
-        .collect::<Vec<_>>();
-    filtered.sort_by(|a, b| match query.sort {
-        LibrarySort::RecentlyAdded => states[&b.0]
-            .added_at
-            .cmp(&states[&a.0].added_at)
-            .then(a.0.cmp(&b.0)),
-        LibrarySort::Title => {
-            a.1.to_lowercase()
-                .cmp(&b.1.to_lowercase())
-                .then(a.0.cmp(&b.0))
-        }
-        LibrarySort::NewestRelease => b.2.cmp(&a.2).then(a.0.cmp(&b.0)),
-    });
-    let total = filtered.len();
-    let entries = filtered
+    } else if state.has_resume {
+        Some(WatchFilter::InProgress)
+    } else {
+        state.show_summary.and_then(ShowSummary::status)
+    }
+}
+pub(super) fn listing(
+    tx: &Transaction<'_>,
+    query: &LibraryQuery,
+    now: i64,
+) -> Result<LibraryPage, CatalogError> {
+    let titles = shelves::known(tx, now)?;
+    let holds = shelves::holds(tx, query.source)?;
+    // SQLite folds only ASCII, so names are matched here.
+    let needle = query.search.to_lowercase();
+    let mut ids: Vec<i64> = titles
+        .iter()
+        .filter(|(_, title)| {
+            query.kind.accepts(title.kind)
+                && holds(title)
+                && title.name.to_lowercase().contains(&needle)
+        })
+        .map(|(id, _)| *id)
+        .collect();
+    if query.status != WatchFilter::Any {
+        let states = personal_by_id(tx, &ids)?;
+        ids.retain(|id| states.get(id).and_then(watch_status) == Some(query.status));
+    }
+    shelves::sort(tx, &titles, &mut ids, query.source, query.sort, now)?;
+    let total = ids.len();
+    let page: Vec<i64> = ids
         .into_iter()
         .skip(query.offset)
         .take(query.limit.clamp(1, 500))
-        .map(|(id, _, _)| {
-            Ok(LibraryEntry {
-                metadata: CatalogService::title_record(tx, id)?,
-                personal: states.remove(&id).ok_or(CatalogError::InvalidCache)?,
-            })
-        })
-        .collect::<Result<_, CatalogError>>()?;
-    Ok(LibraryPage { entries, total })
+        .collect();
+    Ok(LibraryPage {
+        entries: entries(tx, &page, &titles)?,
+        total,
+    })
 }
 pub(super) fn detail(tx: &Transaction<'_>, id: i64) -> Result<LocalDetail, CatalogError> {
     let metadata = CatalogService::title_record(tx, id)?;

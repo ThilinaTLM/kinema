@@ -8,8 +8,8 @@ A pre-1.0 Rust desktop app for movies and TV series, built directly on GPUI
 Kinema browses a local-first movie and series catalog (Cinemeta, TMDB), finds
 sources (Torrentio, Peerflix), resolves them through debrid (Real-Debrid,
 AllDebrid), downloads into managed storage and plays from a loopback server in an
-embedded mpv window or external mpv/VLC. A personal Library tracks membership,
-watched state and resume progress. Linux is the only hands-on tested platform;
+embedded mpv window or external mpv/VLC. My Kinema keeps your
+collections, watched state and resume progress, and shows what to watch next. Linux is the only hands-on tested platform;
 Windows/macOS runtime behavior is unqualified.
 
 ## Documentation

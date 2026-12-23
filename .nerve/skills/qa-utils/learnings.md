@@ -49,8 +49,8 @@ that no longer matches what you see.
   `The Quiet Orbit 1, 2024, Movie, IMDb 8.1`. Titles repeat with different
   numbers, so match with the number: `button:Quiet Orbit 1,`.
   (confirmed 2026-12-16)
-- **Every card has a `Library status unavailable … Retry` button**, because the
-  fixture's Library status fails on purpose. It doubles the Tab stops and adds
+- **Every card has a `Watchlist status unavailable … Retry` button**, because the
+  fixture's Watchlist status fails on purpose. It doubles the Tab stops and adds
   `small-target` findings on touch and TV profiles. (confirmed 2026-12-16)
 - **Tab reaches only the cards that are on screen**, then wraps to the toolbar.
   Arrow keys move through the grid and scroll it. Test remote navigation with
@@ -60,7 +60,7 @@ that no longer matches what you see.
 
 - **Personal state lives in a throwaway SQLite store** behind the real catalog
   worker (except `-failed` scenes, whose reads fail on purpose), so `click
-  button=Refresh` re-reads the same Library, watched and progress values: a
+  button=Refresh` re-reads the same collections, watched and progress values: a
   `diff` before and after shows only the focused Refresh button. Provider
   metadata is offline, and these scenes show no toasts (the main window owns
   them), so a refresh failure is not visible here. (confirmed 2026-12-17)

@@ -14,7 +14,7 @@ use crate::{
 use gpui::*;
 use kinema_core::{
     MediaKind, catalog_normalized::ExternalIdentifier, media::PlaybackTitle,
-    sources::PlaybackTarget,
+    sources::PlaybackTarget, watch_progress::PlaybackProgressTarget,
 };
 use std::{
     collections::HashMap,
@@ -279,6 +279,12 @@ impl AppCoordinator {
                         self.apply_playback_snapshot(*snapshot);
                         if changed_watch {
                             self.refresh_personal_after_catalog(cx);
+                            self.shelves_after_playback(cx);
+                            if snapshot.watch.is_some_and(|watch| watch.watched)
+                                && let PlaybackProgressTarget::Episode(id) = snapshot.target
+                            {
+                                self.refresh_shows(Some(id));
+                            }
                         }
                         if !self.send_pending_ready(&session, cx) {
                             self.send_latest_checkpoint(&session, cx);
@@ -485,11 +491,15 @@ impl AppCoordinator {
             self.send_latest_checkpoint(&session, cx);
         }
         self.advance_swaps(cx);
+        let running = self.playback.runs.len();
         self.playback.runs.retain(|id, run| {
             self.sessions.iter().any(|s| &s.session.id == id)
                 || run.in_flight
                 || (run.latest.is_some() && run.retries <= 3)
         });
+        if self.playback.runs.len() < running {
+            self.shelves_after_playback(cx);
+        }
     }
     pub(crate) fn flush_playback_on_quit(&mut self, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {

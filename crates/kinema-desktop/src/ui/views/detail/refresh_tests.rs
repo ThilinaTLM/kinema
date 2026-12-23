@@ -115,7 +115,7 @@ fn refresh_and_retry_reread_personal_state_and_keep_the_saved_projection(cx: &mu
         window
             .read_with(cx, |d, cx| {
                 assert!(matches!(
-                    d.membership_status(cx),
+                    d.membership_status(kinema_core::library::CollectionKey::Watchlist, cx),
                     ToggleStatus::Known { on: true, .. }
                 ));
                 assert!(matches!(
@@ -137,7 +137,10 @@ fn refresh_and_retry_reread_personal_state_and_keep_the_saved_projection(cx: &mu
         draw(window, cx);
         window
             .read_with(cx, |d, cx| {
-                assert_eq!(d.membership_status(cx), ToggleStatus::Failed);
+                assert_eq!(
+                    d.membership_status(kinema_core::library::CollectionKey::Watchlist, cx),
+                    ToggleStatus::Failed
+                );
                 assert_eq!(d.episode_status(1, 1, cx), ToggleStatus::Failed);
                 assert_eq!(d.episodes(cx).len(), 8, "saved episodes stay shown");
                 assert!(d.local_detail(cx).is_some());

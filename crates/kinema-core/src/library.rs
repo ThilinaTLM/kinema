@@ -1,5 +1,5 @@
 //! Provider-independent personal library policy. Times are UTC Unix milliseconds.
-use crate::MediaKind;
+use crate::{MediaKind, shelves::Shelf};
 
 macro_rules! canonical_id {
     ($name:ident) => {
@@ -18,6 +18,50 @@ macro_rules! canonical_id {
 canonical_id!(TitleId);
 canonical_id!(EpisodeId);
 canonical_id!(SeasonId);
+canonical_id!(CollectionId);
+
+/// A named set of titles the user filled. Built-ins always exist and are found
+/// by key; their labels live in the UI.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum CollectionKey {
+    Watchlist,
+    Favorites,
+    Custom(CollectionId),
+}
+impl CollectionKey {
+    pub const fn custom(self) -> Option<CollectionId> {
+        match self {
+            Self::Custom(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
+/// Longest name of a custom collection, in characters.
+pub const COLLECTION_NAME_MAX: usize = 60;
+
+/// The stored form of a collection name: trimmed, one line, bounded. `None`
+/// when nothing usable is left.
+pub fn collection_name(input: &str) -> Option<String> {
+    let name = input.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!name.is_empty()
+        && name.chars().count() <= COLLECTION_NAME_MAX
+        && !name.chars().any(char::is_control))
+    .then_some(name)
+}
+
+/// Tabs of My Kinema that a custom collection must not be confused with.
+pub const RESERVED_COLLECTION_NAMES: [&str; 4] = ["Overview", "All", "Watchlist", "Favorites"];
+pub fn reserved_collection_name(name: &str) -> bool {
+    RESERVED_COLLECTION_NAMES
+        .iter()
+        .any(|reserved| same_collection_name(reserved, name))
+}
+
+/// Whether two names are the same to the user: case is ignored in any script.
+pub fn same_collection_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum LibraryKind {
@@ -44,13 +88,26 @@ pub enum WatchFilter {
 }
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum LibrarySort {
+    /// The shelf's own order, or what fits the user's interest these days.
     #[default]
+    Smart,
+    LastWatched,
     RecentlyAdded,
     Title,
     NewestRelease,
 }
+/// Which titles a My Kinema grid lists.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum LibrarySource {
+    /// Every title in a collection or in the watch history.
+    #[default]
+    All,
+    Shelf(Shelf),
+    Collection(CollectionKey),
+}
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct LibraryQuery {
+    pub source: LibrarySource,
     pub kind: LibraryKind,
     pub search: String,
     pub status: WatchFilter,
@@ -138,6 +195,20 @@ mod tests {
             .status(),
             Some(WatchFilter::InProgress)
         );
+    }
+    #[test]
+    fn collection_names_are_one_clean_line() {
+        assert_eq!(
+            collection_name("  Horror \n night "),
+            Some("Horror night".into())
+        );
+        assert_eq!(collection_name(" \t "), None);
+        assert_eq!(collection_name("a\u{7}b"), None);
+        assert!(collection_name(&"é".repeat(COLLECTION_NAME_MAX)).is_some());
+        assert_eq!(collection_name(&"é".repeat(COLLECTION_NAME_MAX + 1)), None);
+        assert!(same_collection_name("ÉTÉ", "été"));
+        assert!(!same_collection_name("Horror", "Horror night"));
+        assert!(reserved_collection_name("watchlist") && !reserved_collection_name("Watch"));
     }
     #[test]
     fn merge_and_clock() {

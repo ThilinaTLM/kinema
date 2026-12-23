@@ -1,6 +1,6 @@
 //! Detail conditions and outcomes reported as toasts in the main window.
 //!
-//! Title-level ones (metadata, Library status, rejected writes) show on both
+//! Title-level ones (metadata, saved state, rejected writes) show on both
 //! pages; section ones only while their section is on screen.
 use super::*;
 use crate::{
@@ -43,7 +43,7 @@ impl Detail {
                 ToastSpec::new(
                     "detail-personal-read",
                     AlertTone::Warning,
-                    "Library status unavailable",
+                    "Saved state unavailable",
                 )
                 .body(error.clone())
                 .action("Retry", retry(Self::retry_personal)),

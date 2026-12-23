@@ -181,6 +181,7 @@ impl AppCoordinator {
     /// Discover was opened, or its window came back untouched. Reads the saved
     /// feeds again, so new activity counts, and refreshes those that are old.
     pub(crate) fn open_discover(&mut self, cx: &mut Context<Self>) {
+        self.cancel_landing();
         self.discover.shown = true;
         if self.discover.round.is_none() {
             self.load_discover(Force::None, true, cx);

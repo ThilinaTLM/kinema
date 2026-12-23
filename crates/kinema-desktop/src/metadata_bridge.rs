@@ -113,6 +113,8 @@ pub(crate) enum Polled {
     Cinemeta(MetaEvent),
     /// A round of the Discover page.
     Discover(MetadataEvent),
+    /// A round of refreshing the shows of My Kinema.
+    Shows(MetadataEvent),
     /// Quiet optional enrichment and IMDb mapping; never turn this into a
     /// primary-view failure.
     Enrichment(MetadataEvent),
@@ -131,6 +133,9 @@ pub(crate) fn poll(worker: &CatalogWorker) -> Option<Polled> {
     }
     if matches!(event.action, MetadataAction::Discover(_)) {
         return Some(Polled::Discover(event));
+    }
+    if matches!(event.action, MetadataAction::Shows(_)) {
+        return Some(Polled::Shows(event));
     }
     if matches!(event.action, MetadataAction::Tmdb(_)) {
         return Some(Polled::Tmdb(event));
@@ -173,7 +178,8 @@ pub(crate) fn translate(event: MetadataEvent) -> Option<MetaEvent> {
         MetadataAction::Tmdb(_)
         | MetadataAction::Enrich { .. }
         | MetadataAction::MapImdb { .. }
-        | MetadataAction::Discover(_) => None,
+        | MetadataAction::Discover(_)
+        | MetadataAction::Shows(_) => None,
         MetadataAction::Browse { kind, offset } => {
             let result = result.and_then(|snapshot| match snapshot {
                 MetadataSnapshot::Browse(found) => Ok((found.titles, found.fetched_at)),

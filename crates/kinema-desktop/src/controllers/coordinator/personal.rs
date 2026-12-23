@@ -9,11 +9,11 @@ use crate::catalog::playback_progress::{
     PlaybackProgressOperation, PlaybackProgressResult, PlaybackProgressSnapshot,
 };
 use crate::catalog_worker::local::{LocalEvent, LocalRequest, LocalSubmit, is_mutation};
-use gpui::Context;
+use gpui::{Context, SharedString};
 use kinema_core::watch_progress::PlaybackProgressTarget;
 use kinema_core::{
     catalog_normalized::{CanonicalTitle, ExternalIdentifier, FieldValue},
-    library::{LibraryQuery, TitleId},
+    library::{CollectionId, CollectionKey, LibraryQuery, LibrarySource, TitleId},
 };
 use std::collections::HashMap;
 
@@ -69,10 +69,9 @@ struct LibraryRefresh {
 /// The write that reverses the last removal, while nothing newer replaced it.
 #[derive(Clone, Debug, PartialEq)]
 struct Undo {
-    title: TitleId,
-    /// The request that made the change; a newer intent makes this obsolete.
-    intent: u64,
-    reference: TitleRef,
+    /// The title it changes, and the request that made the change: a newer
+    /// intent makes this obsolete. `None` for a deleted collection.
+    title: Option<(TitleId, u64)>,
     operation: LibraryOperation,
 }
 #[derive(Default)]
@@ -190,9 +189,16 @@ fn subjects(operation: &LibraryOperation) -> Vec<String> {
                 PlaybackProgressTarget::Episode(id) => episode_key(&EpisodeRef::Canonical(*id)),
             }]
         }
-        LibraryOperation::SetMembership { title, .. }
+        LibraryOperation::SetCollected { title, .. }
+        | LibraryOperation::CreateCollection {
+            title: Some(title), ..
+        }
+        | LibraryOperation::SetContinueHidden { title, .. }
         | LibraryOperation::SetDismissed { title, .. }
         | LibraryOperation::SetMovieWatched { title, .. } => vec![title_key(title)],
+        LibraryOperation::RenameCollection { id, .. } | LibraryOperation::DeleteCollection(id) => {
+            vec![format!("collection:{}", id.get())]
+        }
         LibraryOperation::SetEpisodeWatched { episode, .. } => vec![episode_key(episode)],
         LibraryOperation::SetSeasonWatched { snapshot, .. } => snapshot
             .episodes
@@ -347,9 +353,25 @@ impl AppCoordinator {
             .title_labels
             .insert(title_key(&title_ref(title)), title.name().to_owned());
     }
-    fn mutation_label(&self, operation: &LibraryOperation) -> Option<&str> {
+    /// What a write is about: a title or a collection.
+    fn mutation_label(&self, operation: &LibraryOperation) -> Option<String> {
         let reference = match operation {
-            LibraryOperation::SetMembership { title, .. }
+            LibraryOperation::CreateCollection { name, title: None }
+            | LibraryOperation::RenameCollection { name, .. } => return Some(name.clone()),
+            LibraryOperation::RestoreCollection(deleted) => return Some(deleted.name.clone()),
+            LibraryOperation::DeleteCollection(id) => {
+                return self
+                    .my_kinema
+                    .collections
+                    .iter()
+                    .find(|collection| collection.key.custom() == Some(*id))
+                    .and_then(|collection| collection.name.clone());
+            }
+            LibraryOperation::SetCollected { title, .. }
+            | LibraryOperation::CreateCollection {
+                title: Some(title), ..
+            }
+            | LibraryOperation::SetContinueHidden { title, .. }
             | LibraryOperation::SetDismissed { title, .. }
             | LibraryOperation::SetMovieWatched { title, .. } => Some(title.clone()),
             LibraryOperation::SetEpisodeWatched {
@@ -374,20 +396,22 @@ impl AppCoordinator {
         reference
             .as_ref()
             .and_then(|reference| self.personal_state.title_labels.get(&title_key(reference)))
-            .map(String::as_str)
+            .cloned()
     }
     /// Toast description for a write: the title, plus the error on failure.
     fn mutation_message(&self, operation: &LibraryOperation, error: Option<&str>) -> String {
-        let label = self.mutation_label(operation).unwrap_or("This item");
+        let label = self
+            .mutation_label(operation)
+            .unwrap_or_else(|| "This item".into());
         match error {
             Some(error) => format!("{label}: {error}"),
-            None => label.to_owned(),
+            None => label,
         }
     }
     /// Set the personal-state notice: a short label and its description.
-    fn set_personal_notice(&mut self, label: &'static str, detail: String) {
+    fn set_personal_notice(&mut self, label: impl Into<SharedString>, detail: String) {
         self.personal_notice = Some(detail);
-        self.personal_notice_label = Some(label);
+        self.personal_notice_label = Some(label.into());
     }
     fn clear_personal_notice(&mut self) {
         self.personal_notice = None;
@@ -401,7 +425,7 @@ impl AppCoordinator {
         event: LocalEvent,
         cx: &mut Context<Self>,
     ) {
-        self.apply_personal_event(event);
+        self.apply_personal_event(event, cx);
         cx.notify();
     }
     /// Test-only: force one episode's load state, pending flag and "no stored
@@ -548,7 +572,8 @@ impl AppCoordinator {
         for key in keys {
             self.personal_state.pending.insert(key, id);
         }
-        if let LibraryOperation::SetMembership { title, .. }
+        if let LibraryOperation::SetCollected { title, .. }
+        | LibraryOperation::SetContinueHidden { title, .. }
         | LibraryOperation::SetDismissed { title, .. } = &operation
         {
             let id = match title {
@@ -645,9 +670,19 @@ impl AppCoordinator {
             matches!(reference,TitleRef::External{identifier,..} if identifier.valid())
         }
         let safe = match operation {
-            LibraryOperation::SetMembership { title, .. }
+            LibraryOperation::SetCollected { title, .. }
+            | LibraryOperation::CreateCollection {
+                title: Some(title), ..
+            }
+            | LibraryOperation::SetContinueHidden { title, .. }
             | LibraryOperation::SetDismissed { title, .. }
             | LibraryOperation::SetMovieWatched { title, .. } => verified(title),
+            LibraryOperation::CreateCollection { title: None, .. }
+            | LibraryOperation::RenameCollection { .. }
+            | LibraryOperation::DeleteCollection(_)
+            | LibraryOperation::RestoreCollection(_)
+            // Clearing names a stored row by its canonical ID.
+            | LibraryOperation::PlaybackProgress(PlaybackProgressOperation::Clear(_)) => true,
             LibraryOperation::SetEpisodeWatched {
                 episode: EpisodeRef::External(identifier),
                 ..
@@ -696,9 +731,11 @@ impl AppCoordinator {
     fn verified_title_write(title: &BrowseTitle) -> Result<(), String> {
         match title.personal_ref(){TitleRef::External{..}=>Ok(()),TitleRef::Canonical(_)=>Err("This saved title has no verified provider identity. Acquire its metadata before changing personal state.".into())}
     }
-    pub(crate) fn set_membership(
+    /// Adds a title to a collection or removes it.
+    pub(crate) fn set_collected(
         &mut self,
         title: &BrowseTitle,
+        collection: CollectionKey,
         saved: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
@@ -706,14 +743,98 @@ impl AppCoordinator {
         let ready = Self::require_ready(self.personal(title).state)
             .and_then(|()| Self::verified_title_write(title));
         self.submit_mutation(
-            LibraryOperation::SetMembership {
+            LibraryOperation::SetCollected {
                 title: title_ref(title),
+                collection,
                 saved,
                 restore_added_at: None,
             },
             ready,
             cx,
         )
+    }
+    /// Creates a collection; `title` becomes its first title.
+    pub(crate) fn create_collection(
+        &mut self,
+        name: String,
+        title: Option<&BrowseTitle>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let ready = match title {
+            Some(title) => {
+                self.remember_title_label(title);
+                Self::verified_title_write(title)
+            }
+            None => Ok(()),
+        };
+        self.submit_mutation(
+            LibraryOperation::CreateCollection {
+                name,
+                title: title.map(title_ref),
+            },
+            ready,
+            cx,
+        )
+    }
+    pub(crate) fn rename_collection(
+        &mut self,
+        id: CollectionId,
+        name: String,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.submit_mutation(LibraryOperation::RenameCollection { id, name }, Ok(()), cx)
+    }
+    pub(crate) fn delete_collection(
+        &mut self,
+        id: CollectionId,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.submit_mutation(LibraryOperation::DeleteCollection(id), Ok(()), cx)
+    }
+    /// Removes a title from Continue watching until it is watched again.
+    pub(crate) fn set_continue_hidden(
+        &mut self,
+        title: &BrowseTitle,
+        hidden: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.remember_title_label(title);
+        let ready = Self::require_ready(self.personal(title).state)
+            .and_then(|()| Self::verified_title_write(title));
+        self.submit_mutation(
+            LibraryOperation::SetContinueHidden {
+                title: title_ref(title),
+                hidden,
+            },
+            ready,
+            cx,
+        )
+    }
+    pub(super) fn submit_shelves(
+        &mut self,
+        request: crate::catalog::library::ShelvesRequest,
+        generation: u64,
+    ) -> Result<(), String> {
+        self.submit_personal(LibraryOperation::Shelves(request), generation)
+            .map(|_| ())
+    }
+    pub(super) fn library_query(&self) -> Option<LibraryQuery> {
+        self.personal_state.query.clone()
+    }
+    /// Overview is open: no grid follows changes any more.
+    pub(crate) fn close_library(&mut self) {
+        self.personal_state.query = None;
+        self.personal_state.library_refresh = None;
+        self.library = Default::default();
+        self.library_titles.clear();
+        self.library_has_more = false;
+    }
+    /// Remembers a stored title's identity and personal state.
+    pub(super) fn adopt_personal(&mut self, metadata: &CanonicalTitle, personal: PersonalTitle) {
+        self.personal_state.remember_local(metadata);
+        self.personal_state
+            .record_resolution(&local_reference(metadata), &personal);
+        self.personal_state.put_title(personal);
     }
     /// "Not interested": hides a title from Discover, or allows it again.
     pub(crate) fn set_dismissed(
@@ -849,12 +970,12 @@ impl AppCoordinator {
     }
     pub(crate) fn can_undo_personal_write(&self) -> bool {
         self.personal_state.undo.as_ref().is_some_and(|undo| {
-            self.personal_state.intents.get(&undo.title) == Some(&undo.intent)
-                && !self.personal_state.pending.contains_key(
-                    &self
-                        .personal_state
-                        .canonical_subject(title_key(&undo.reference)),
-                )
+            undo.title.is_none_or(|(title, intent)| {
+                self.personal_state.intents.get(&title) == Some(&intent)
+            }) && !subjects(&undo.operation)
+                .into_iter()
+                .map(|key| self.personal_state.canonical_subject(key))
+                .any(|key| self.personal_state.pending.contains_key(&key))
         })
     }
     pub(crate) fn undo_personal_write(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
@@ -1142,9 +1263,20 @@ impl AppCoordinator {
                 self.local_details.failed(generation, error);
             }
         }
+        self.shelves_changed(cx);
         if let Some(query) = self.personal_state.query.clone() {
             self.load_library(query, cx);
         }
+    }
+    /// A committed write about one title.
+    fn acknowledge_title(&mut self, reference: &TitleRef, state: &PersonalTitle, request: u64) {
+        self.personal_state.record_resolution(reference, state);
+        self.personal_state
+            .intents
+            .entry(state.title_id)
+            .and_modify(|intent| *intent = (*intent).max(request))
+            .or_insert(request);
+        self.my_kinema.acted_on(state.title_id);
     }
     pub(super) fn drain_personal(&mut self, cx: &mut Context<Self>) -> bool {
         let events = self
@@ -1161,7 +1293,7 @@ impl AppCoordinator {
             if self.apply_playback_event(&event, cx) || self.apply_flow_event(&event, cx) {
                 continue;
             }
-            invalidate |= self.apply_personal_event(event);
+            invalidate |= self.apply_personal_event(event, cx);
         }
         if let Some(detail) = self.local_details.value_mut() {
             if let Some(PersonalLoad::Ready(state)) = self
@@ -1184,6 +1316,7 @@ impl AppCoordinator {
             }
         }
         if invalidate {
+            self.shelves_changed(cx);
             if let Some(query) = self.personal_state.query.clone() {
                 self.load_library(query, cx);
             }
@@ -1204,7 +1337,7 @@ impl AppCoordinator {
         }
         changed
     }
-    fn apply_personal_event(&mut self, event: LocalEvent) -> bool {
+    fn apply_personal_event(&mut self, event: LocalEvent, cx: &mut Context<Self>) -> bool {
         let LocalEvent {
             request,
             revision,
@@ -1264,6 +1397,9 @@ impl AppCoordinator {
                             self.personal_state.library_refresh = None;
                         }
                         self.library.failed(request.generation, error);
+                    }
+                    LibraryOperation::Shelves(_) => {
+                        self.apply_shelves(request.generation, Err(error), cx);
                     }
                     LibraryOperation::Detail(_) => {
                         self.local_details.failed(request.generation, error);
@@ -1353,47 +1489,114 @@ impl AppCoordinator {
                             }
                         }
                     }
-                    LibraryResult::Membership {
+                    LibraryResult::Shelves(page) => {
+                        self.apply_shelves(request.generation, Ok(page), cx);
+                    }
+                    LibraryResult::Collected {
                         personal,
                         previous_added_at,
                     } => {
-                        let reference = match &request.operation {
-                            LibraryOperation::SetMembership { title, .. } => title.clone(),
-                            _ => unreachable!("membership acknowledgement"),
+                        let LibraryOperation::SetCollected {
+                            title: reference,
+                            collection,
+                            ..
+                        } = request.operation.clone()
+                        else {
+                            unreachable!("collection acknowledgement");
                         };
-                        self.personal_state.record_resolution(&reference, &personal);
-                        self.personal_state
-                            .intents
-                            .entry(personal.title_id)
-                            .and_modify(|intent| *intent = (*intent).max(request.request_id))
-                            .or_insert(request.request_id);
-
-                        if personal.added_at.is_none()
-                            && let Some(time) = previous_added_at
-                        {
+                        self.acknowledge_title(&reference, &personal, request.request_id);
+                        let saved = personal.is_in(collection);
+                        if !saved && let Some(time) = previous_added_at {
                             self.personal_state.undo = Some(Undo {
-                                title: personal.title_id,
-                                intent: request.request_id,
-                                reference: reference.clone(),
-                                operation: LibraryOperation::SetMembership {
+                                title: Some((personal.title_id, request.request_id)),
+                                operation: LibraryOperation::SetCollected {
                                     title: reference,
+                                    collection,
                                     saved: true,
                                     restore_added_at: Some(time),
                                 },
                             });
-                            let detail = self.mutation_message(&request.operation, None);
-                            self.set_personal_notice("Removed from Library", detail);
-                        } else {
-                            let detail = self.mutation_message(&request.operation, None);
-                            self.set_personal_notice(
-                                if personal.added_at.is_some() {
-                                    "Added to Library"
-                                } else {
-                                    "Removed from Library"
-                                },
-                                detail,
-                            );
                         }
+                        let name = self.my_kinema.collection_label(collection);
+                        let detail = self.mutation_message(&request.operation, None);
+                        self.set_personal_notice(
+                            if saved {
+                                format!("Added to {name}")
+                            } else {
+                                format!("Removed from {name}")
+                            },
+                            detail,
+                        );
+                        self.personal_state.put_title(personal);
+                    }
+                    LibraryResult::CollectionCreated { id, personal } => {
+                        let LibraryOperation::CreateCollection { name, title } =
+                            request.operation.clone()
+                        else {
+                            unreachable!("collection acknowledgement");
+                        };
+                        let detail = self.mutation_message(&request.operation, None);
+                        if let (Some(personal), Some(title)) = (personal, title) {
+                            self.acknowledge_title(&title, &personal, request.request_id);
+                            self.personal_state.put_title(personal);
+                            self.set_personal_notice(format!("Added to {name}"), detail);
+                        } else {
+                            self.my_kinema.created(id);
+                            self.set_personal_notice("Collection created", detail);
+                        }
+                        self.collections_changed(cx);
+                    }
+                    LibraryResult::CollectionRenamed => {
+                        let detail = self.mutation_message(&request.operation, None);
+                        self.set_personal_notice("Collection renamed", detail);
+                        self.collections_changed(cx);
+                    }
+                    LibraryResult::CollectionDeleted(deleted) => {
+                        self.set_personal_notice("Collection deleted", deleted.name.clone());
+                        self.my_kinema.deleted(deleted.id);
+                        let open = LibrarySource::Collection(CollectionKey::Custom(deleted.id));
+                        if self
+                            .library_query()
+                            .is_some_and(|query| query.source == open)
+                        {
+                            self.close_library();
+                        }
+                        self.collections_changed(cx);
+                        self.personal_state.undo = Some(Undo {
+                            title: None,
+                            operation: LibraryOperation::RestoreCollection(deleted),
+                        });
+                    }
+                    LibraryResult::CollectionRestored(_) => {
+                        let detail = self.mutation_message(&request.operation, None);
+                        self.set_personal_notice("Collection restored", detail);
+                        self.collections_changed(cx);
+                    }
+                    LibraryResult::ContinueHidden(personal) => {
+                        let LibraryOperation::SetContinueHidden { title, hidden } =
+                            request.operation.clone()
+                        else {
+                            unreachable!("hide acknowledgement");
+                        };
+                        self.acknowledge_title(&title, &personal, request.request_id);
+                        let detail = self.mutation_message(&request.operation, None);
+                        if hidden {
+                            self.personal_state.undo = Some(Undo {
+                                title: Some((personal.title_id, request.request_id)),
+                                operation: LibraryOperation::SetContinueHidden {
+                                    title,
+                                    hidden: false,
+                                },
+                            });
+                        }
+                        self.set_personal_notice(
+                            if hidden {
+                                "Removed from Continue watching"
+                            } else {
+                                "Back in Continue watching"
+                            },
+                            detail,
+                        );
                         self.personal_state.put_title(personal);
                     }
                     LibraryResult::Dismissed(state) => {
@@ -1403,19 +1606,12 @@ impl AppCoordinator {
                             unreachable!("dismissal acknowledgement");
                         };
                         let (title, dismissed) = (title.clone(), *dismissed);
-                        self.personal_state.record_resolution(&title, &state);
-                        self.personal_state
-                            .intents
-                            .entry(state.title_id)
-                            .and_modify(|intent| *intent = (*intent).max(request.request_id))
-                            .or_insert(request.request_id);
+                        self.acknowledge_title(&title, &state, request.request_id);
                         let detail = self.mutation_message(&request.operation, None);
                         if dismissed {
                             self.discover.dismiss(&title);
                             self.personal_state.undo = Some(Undo {
-                                title: state.title_id,
-                                intent: request.request_id,
-                                reference: title.clone(),
+                                title: Some((state.title_id, request.request_id)),
                                 operation: LibraryOperation::SetDismissed {
                                     title,
                                     dismissed: false,
@@ -1433,11 +1629,15 @@ impl AppCoordinator {
                         {
                             self.personal_state.record_resolution(title, &state);
                         }
+                        self.my_kinema.acted_on(state.title_id);
                         self.personal_state.put_title(state);
                         let detail = self.mutation_message(&request.operation, None);
                         self.set_personal_notice("Watched state saved", detail);
                     }
                     LibraryResult::Episode(state) => {
+                        if state.watch.is_some_and(|watch| watch.watched) {
+                            self.refresh_shows(Some(state.episode_id));
+                        }
                         self.personal_state.put_episode(state);
                         let detail = self.mutation_message(&request.operation, None);
                         self.set_personal_notice("Watched state saved", detail);
@@ -1491,14 +1691,8 @@ impl AppCoordinator {
                             self.library_titles.clear();
                         }
                         for entry in entries {
-                            self.personal_state.remember_local(&entry.metadata);
-                            self.personal_state.record_resolution(
-                                &local_reference(&entry.metadata),
-                                &entry.personal,
-                            );
-                            self.personal_state.put_title(entry.personal);
-                            self.library_titles
-                                .push(BrowseTitle::Local(LocalBrowseTitle::new(entry.metadata)));
+                            let title = self.adopt(entry);
+                            self.library_titles.push(title);
                         }
                         self.library_has_more = self.library_titles.len() < page.total;
                         self.library

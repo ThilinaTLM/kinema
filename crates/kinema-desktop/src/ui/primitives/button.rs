@@ -105,6 +105,8 @@ pub struct Button {
     aria_name: Option<SharedString>,
     /// Sits on a raised panel (a toast, a menu): one tone above it.
     in_panel: bool,
+    /// Only looks like a button; see [`Button::face_only`].
+    face_only: bool,
 }
 
 /// Colours of a button state: fills, ink and the light on its face.
@@ -280,6 +282,7 @@ impl Button {
             handler: None,
             focus: None,
             square: false,
+            face_only: false,
             badge: None,
             over_art: false,
             tooltip: None,
@@ -318,6 +321,12 @@ impl Button {
     /// accessible name and default tooltip.
     pub fn square(mut self, square: bool) -> Self {
         self.square = square;
+        self
+    }
+    /// The look alone, for the trigger of a [`Popover`](super::popover::Popover):
+    /// the popover owns the role, the name, the focus and the click.
+    pub fn face_only(mut self) -> Self {
+        self.face_only = true;
         self
     }
     pub fn icon(mut self, icon: IconName) -> Self {
@@ -455,8 +464,15 @@ impl RenderOnce for Button {
         // Busy hides the face (keeping its width) under a spinner.
         let face_ink = |color: Hsla| if busy { transparent(color) } else { color };
         let (rest_ink, hover_ink) = (face_ink(look.ink.0), face_ink(look.ink.1));
-        Pressable::new(self.id.clone(), Role::Button)
-            .name(name)
+        let face_only = self.face_only;
+        let semantics = if face_only {
+            Role::GenericContainer
+        } else {
+            Role::Button
+        };
+        Pressable::new(self.id.clone(), semantics)
+            .focusable(!face_only)
+            .when(!face_only, |el| el.name(name))
             .when_some(toggled, |el, state| el.toggled(state))
             .disabled(self.disabled)
             .busy(busy)

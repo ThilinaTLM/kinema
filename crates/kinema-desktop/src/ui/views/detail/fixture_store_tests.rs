@@ -86,14 +86,18 @@ fn lab_store_reads_back_each_scenes_title_and_personal_records() {
             panic!("titles")
         };
         let PersonalTitle {
-            added_at,
+            collections,
             has_resume,
             playback_progress,
             movie_watch,
             show_summary,
             ..
         } = titles.into_iter().next().unwrap().unwrap();
-        assert_eq!(added_at, records.added_at, "{scene}: Library membership");
+        assert_eq!(
+            collections,
+            crate::catalog::library::watchlisted(records.added_at),
+            "{scene}: Watchlist"
+        );
         assert_eq!(
             movie_watch.map(|w| w.watched),
             records.movie_watched,

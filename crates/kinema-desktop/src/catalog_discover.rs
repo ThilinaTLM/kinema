@@ -322,7 +322,7 @@ fn plan(tx: &Transaction<'_>, request: &DiscoverRequest) -> Result<Plan, Catalog
 fn activity(tx: &Transaction<'_>) -> Result<Vec<Seed>, CatalogError> {
     let mut statement = tx.prepare(
         "WITH signals(id,strength,at) AS (
-            SELECT title_id,2,added_at FROM library_entries
+            SELECT title_id,2,added_at FROM collection_items
             UNION ALL SELECT title_id,0,updated_at FROM movie_watch_state WHERE watched=1
             UNION ALL SELECT title_id,1,updated_at FROM movie_playback_progress WHERE position_ms>0
             UNION ALL SELECT s.series_id,0,w.updated_at FROM episode_watch_state w
@@ -371,7 +371,7 @@ fn genres(tx: &Transaction<'_>, title: i64) -> Result<Vec<String>, CatalogError>
     })
 }
 
-fn external_id(
+pub(super) fn external_id(
     tx: &Transaction<'_>,
     title: i64,
     namespace: &str,
@@ -385,7 +385,7 @@ fn external_id(
         .optional()?)
 }
 
-fn tmdb_id(tx: &Transaction<'_>, title: i64) -> Result<Option<u64>, CatalogError> {
+pub(super) fn tmdb_id(tx: &Transaction<'_>, title: i64) -> Result<Option<u64>, CatalogError> {
     external_id(tx, title, "tmdb")?
         .map(|id| id.parse().map_err(|_| CatalogError::InvalidCache))
         .transpose()
@@ -432,7 +432,10 @@ fn unanswered(history: FeedHistory) -> FeedState {
     }
 }
 
-fn feed_state(tx: &Transaction<'_>, feed: Feed) -> Result<(FeedState, FeedHistory), CatalogError> {
+pub(super) fn feed_state(
+    tx: &Transaction<'_>,
+    feed: Feed,
+) -> Result<(FeedState, FeedHistory), CatalogError> {
     let key =
         crate::tmdb::cache_query_identity(&TmdbQuery::Feed(feed)).map_err(CatalogError::Tmdb)?;
     let history = CatalogService::page_history(tx, "tmdb", &key)?;

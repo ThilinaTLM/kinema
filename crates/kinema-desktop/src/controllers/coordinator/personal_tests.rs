@@ -23,7 +23,7 @@ fn state(saved: bool, watched: bool) -> PersonalTitle {
         dismissed: false,
         title_id: id(),
         kind: MediaKind::Movie,
-        added_at: saved.then_some(10),
+        collections: crate::catalog::library::watchlisted(saved.then_some(10)),
         has_resume: false,
         playback_progress: None,
         movie_watch: Some(kinema_core::library::WatchState {
@@ -51,7 +51,7 @@ fn mutation_snapshot_updates_all_provider_aliases() {
     store.put_title(state(true, true));
     for key in ["imdb", "tmdb", "title:1"] {
         assert!(
-            matches!(store.title_states.get(key),Some(PersonalLoad::Ready(p)) if p.added_at==Some(10)&&p.movie_watch.is_some_and(|w|w.watched))
+            matches!(store.title_states.get(key),Some(PersonalLoad::Ready(p)) if p.added_to(kinema_core::library::CollectionKey::Watchlist)==Some(10)&&p.movie_watch.is_some_and(|w|w.watched))
         );
     }
 }
@@ -200,7 +200,7 @@ mod integration {
         c.update(&mut cx,|c,cx|{
             c.report_personal_failure("Old route failure".into(),cx);c.cancel_details();assert!(c.personal_notice.is_none());
             c.report_personal_failure("Current route failure".into(),cx);
-            c.apply_personal_event(event(1,1,LibraryOperation::SetMovieWatched{title:TitleRef::Canonical(id()),watched:true},LibraryResult::Movie(state(true,true))));
+            c.apply_personal_event(event(1,1,LibraryOperation::SetMovieWatched{title:TitleRef::Canonical(id()),watched:true},LibraryResult::Movie(state(true,true))), cx);
             assert_eq!(c.personal_notice.as_deref(),Some("Current route failure"));assert!(c.personal_notice_failed());assert!(!c.can_retry_personal_write());
             assert!(matches!(c.personal_state.title_states.get("title:1"),Some(PersonalLoad::Ready(p)) if p.movie_watch.unwrap().watched));
         });
@@ -309,13 +309,14 @@ mod integration {
         crate::catalog::library::LibraryEntry {
             metadata: record,
             personal,
+            placement: Default::default(),
         }
     }
     #[test]
     fn partial_identity_failures_do_not_disable_known_titles_or_episodes() {
         let mut cx = TestAppContext::single();
         let c = cx.new(|cx| AppCoordinator::fixture(vec![], None, cx));
-        c.update(&mut cx, |c, _| {
+        c.update(&mut cx, |c, cx| {
             let known = local_reference(&metadata(1));
             let missing = TitleRef::External {
                 kind: MediaKind::Movie,
@@ -324,15 +325,18 @@ mod integration {
                     external_id: "tt9999999".into(),
                 },
             };
-            c.apply_personal_event(event(
-                1,
-                0,
-                LibraryOperation::ReadTitles(vec![known.clone(), missing.clone()]),
-                LibraryResult::Titles(vec![
-                    Ok(state(true, false)),
-                    Err(crate::catalog::CatalogError::MissingIdentityMapping),
-                ]),
-            ));
+            c.apply_personal_event(
+                event(
+                    1,
+                    0,
+                    LibraryOperation::ReadTitles(vec![known.clone(), missing.clone()]),
+                    LibraryResult::Titles(vec![
+                        Ok(state(true, false)),
+                        Err(crate::catalog::CatalogError::MissingIdentityMapping),
+                    ]),
+                ),
+                cx,
+            );
             assert!(matches!(
                 c.personal_state.title_states.get(&title_key(&known)),
                 Some(PersonalLoad::Ready(_))
@@ -351,19 +355,22 @@ mod integration {
                 season: 1,
                 episode: 2,
             };
-            c.apply_personal_event(event(
-                2,
-                0,
-                LibraryOperation::ReadEpisodes(vec![first.clone(), absent.clone()]),
-                LibraryResult::Episodes(vec![
-                    Ok(PersonalEpisode {
-                        episode_id: EpisodeId::new(1).unwrap(),
-                        watch: None,
-                        playback_progress: episode_progress(EpisodeId::new(1).unwrap()),
-                    }),
-                    Err(crate::catalog::CatalogError::MissingIdentityMapping),
-                ]),
-            ));
+            c.apply_personal_event(
+                event(
+                    2,
+                    0,
+                    LibraryOperation::ReadEpisodes(vec![first.clone(), absent.clone()]),
+                    LibraryResult::Episodes(vec![
+                        Ok(PersonalEpisode {
+                            episode_id: EpisodeId::new(1).unwrap(),
+                            watch: None,
+                            playback_progress: episode_progress(EpisodeId::new(1).unwrap()),
+                        }),
+                        Err(crate::catalog::CatalogError::MissingIdentityMapping),
+                    ]),
+                ),
+                cx,
+            );
             assert!(matches!(
                 c.episode_personal(&first).state,
                 PersonalLoad::Ready(_)
@@ -386,7 +393,15 @@ mod integration {
             record.identifiers.clear();
             let title = BrowseTitle::Local(LocalBrowseTitle::new(record));
             c.fixture_personal(&title, state(true, false), vec![]);
-            assert!(c.set_membership(&title, false, cx).is_err());
+            assert!(
+                c.set_collected(
+                    &title,
+                    kinema_core::library::CollectionKey::Watchlist,
+                    false,
+                    cx
+                )
+                .is_err()
+            );
             assert!(c.personal_notice_failed());
             assert!(!c.can_retry_personal_write());
             assert!(c.personal_state.requests.is_empty());
@@ -408,10 +423,18 @@ mod integration {
                 .insert("name".into(), FieldValue::Text("Origin Movie".into()));
             let title = BrowseTitle::Local(LocalBrowseTitle::new(record));
             c.fixture_personal(&title, state(true, false), vec![]);
-            assert!(c.set_membership(&title, false, cx).is_err());
+            assert!(
+                c.set_collected(
+                    &title,
+                    kinema_core::library::CollectionKey::Watchlist,
+                    false,
+                    cx
+                )
+                .is_err()
+            );
             assert!(c.can_retry_personal_write());
             assert!(c.personal_notice_failed());
-            assert_eq!(c.personal_notice_label, Some("Couldn’t save change"));
+            assert_eq!(c.personal_notice_label, Some("Couldn’t save change".into()));
             assert!(
                 c.personal_notice
                     .as_deref()
@@ -432,7 +455,7 @@ mod integration {
             );
             assert!(!c.can_retry_personal_write());
             assert!(!c.personal_notice_failed());
-            assert_eq!(c.personal_notice_label, Some("Watched state saved"));
+            assert_eq!(c.personal_notice_label, Some("Watched state saved".into()));
             assert!(
                 c.personal_notice
                     .as_deref()
@@ -456,11 +479,11 @@ mod integration {
             c.load_library(query,cx);let generation=c.library.generation();
             let (&first,operation)=c.personal_state.requests.iter().next().unwrap();let operation=operation.clone();
             assert!(matches!(&operation,LibraryOperation::List(query) if query.limit==500&&query.offset==0));
-            c.apply_personal_event(LocalEvent{request:LocalRequest{request_id:first,generation,operation},revision:0,result:Ok(LibraryResult::Page(crate::catalog::library::LibraryPage{entries:(1..=500).map(entry).collect(),total:600}))});
+            c.apply_personal_event(LocalEvent{request:LocalRequest{request_id:first,generation,operation},revision:0,result:Ok(LibraryResult::Page(crate::catalog::library::LibraryPage{entries:(1..=500).map(entry).collect(),total:600}))}, cx);
             assert_eq!(c.library_titles.len(),600);assert_eq!(c.library.value().unwrap().len(),600);assert!(c.library.busy());
             let (&next,operation)=c.personal_state.requests.iter().next().unwrap();let operation=operation.clone();
             assert!(matches!(&operation,LibraryOperation::List(query) if query.limit==100&&query.offset==500));
-            c.apply_personal_event(LocalEvent{request:LocalRequest{request_id:next,generation,operation},revision:0,result:Ok(LibraryResult::Page(crate::catalog::library::LibraryPage{entries:(501..=600).map(entry).collect(),total:600}))});
+            c.apply_personal_event(LocalEvent{request:LocalRequest{request_id:next,generation,operation},revision:0,result:Ok(LibraryResult::Page(crate::catalog::library::LibraryPage{entries:(501..=600).map(entry).collect(),total:600}))}, cx);
             assert_eq!(c.library_titles.len(),600);assert!(!c.library.busy());assert_eq!(c.library_titles.last().unwrap().key(),"canonical:600");
         });
     }
@@ -495,25 +518,28 @@ mod integration {
     fn local_detail_remaps_open_subject_and_mutation_identity_after_merge() {
         let mut cx = TestAppContext::single();
         let c = cx.new(|cx| AppCoordinator::fixture(vec![], None, cx));
-        c.update(&mut cx, |c, _| {
+        c.update(&mut cx, |c, cx| {
             let cached = BrowseTitle::Local(LocalBrowseTitle::new(metadata(2)));
             c.personal_state.remember_local(&metadata(2));
             let generation = c.local_details.begin(true);
             c.personal_state.local_detail_ref = Some(cached.personal_ref());
-            c.apply_personal_event(LocalEvent {
-                request: LocalRequest {
-                    request_id: 1,
-                    generation,
-                    operation: LibraryOperation::Detail(cached.personal_ref()),
+            c.apply_personal_event(
+                LocalEvent {
+                    request: LocalRequest {
+                        request_id: 1,
+                        generation,
+                        operation: LibraryOperation::Detail(cached.personal_ref()),
+                    },
+                    revision: 0,
+                    result: Ok(LibraryResult::Detail(Box::new(LocalDetail {
+                        metadata: metadata(1),
+                        personal: state(true, false),
+                        seasons: vec![],
+                        episodes: vec![],
+                    }))),
                 },
-                revision: 0,
-                result: Ok(LibraryResult::Detail(Box::new(LocalDetail {
-                    metadata: metadata(1),
-                    personal: state(true, false),
-                    seasons: vec![],
-                    episodes: vec![],
-                }))),
-            });
+                cx,
+            );
             assert!(matches!(c.personal(&cached).state,PersonalLoad::Ready(p) if p.title_id==id()));
             assert_eq!(c.local_details.value().unwrap().metadata.id, 1);
             assert_eq!(cached.personal_ref(), local_reference(&metadata(1)));
@@ -523,20 +549,20 @@ mod integration {
     fn committed_mutation_survives_closed_detail_and_rejects_old_read() {
         let mut cx = TestAppContext::single();
         let c = cx.new(|cx| AppCoordinator::fixture(vec![], None, cx));
-        c.update(&mut cx,|c,_|{
+        c.update(&mut cx,|c,cx|{
             c.cancel_details();
-            c.apply_personal_event(event(2,2,LibraryOperation::SetMovieWatched{title:TitleRef::Canonical(id()),watched:true},LibraryResult::Movie(state(true,true))));
-            c.apply_personal_event(event(1,1,LibraryOperation::ReadTitles(vec![TitleRef::Canonical(id())]),LibraryResult::Titles(vec![Ok(state(false,false))])));
-            assert!(matches!(c.personal_state.title_states.get("title:1"),Some(PersonalLoad::Ready(p)) if p.added_at==Some(10)&&p.movie_watch.is_some_and(|w|w.watched)));
+            c.apply_personal_event(event(2,2,LibraryOperation::SetMovieWatched{title:TitleRef::Canonical(id()),watched:true},LibraryResult::Movie(state(true,true))), cx);
+            c.apply_personal_event(event(1,1,LibraryOperation::ReadTitles(vec![TitleRef::Canonical(id())]),LibraryResult::Titles(vec![Ok(state(false,false))])), cx);
+            assert!(matches!(c.personal_state.title_states.get("title:1"),Some(PersonalLoad::Ready(p)) if p.added_to(kinema_core::library::CollectionKey::Watchlist)==Some(10)&&p.movie_watch.is_some_and(|w|w.watched)));
         });
     }
     #[test]
     fn duplicate_old_mutation_ack_cannot_revert_newer_committed_state() {
         let mut cx = TestAppContext::single();
         let c = cx.new(|cx| AppCoordinator::fixture(vec![], None, cx));
-        c.update(&mut cx,|c,_|{
-            c.apply_personal_event(event(2,2,LibraryOperation::SetMovieWatched{title:TitleRef::Canonical(id()),watched:true},LibraryResult::Movie(state(true,true))));
-            c.apply_personal_event(event(1,1,LibraryOperation::SetMovieWatched{title:TitleRef::Canonical(id()),watched:false},LibraryResult::Movie(state(true,false))));
+        c.update(&mut cx,|c,cx|{
+            c.apply_personal_event(event(2,2,LibraryOperation::SetMovieWatched{title:TitleRef::Canonical(id()),watched:true},LibraryResult::Movie(state(true,true))), cx);
+            c.apply_personal_event(event(1,1,LibraryOperation::SetMovieWatched{title:TitleRef::Canonical(id()),watched:false},LibraryResult::Movie(state(true,false))), cx);
             assert!(matches!(c.personal_state.title_states.get("title:1"),Some(PersonalLoad::Ready(p)) if p.movie_watch.unwrap().watched));
         });
     }
@@ -544,9 +570,9 @@ mod integration {
     fn failed_mutation_retains_previous_snapshot_and_releases_guard() {
         let mut cx = TestAppContext::single();
         let c = cx.new(|cx| AppCoordinator::fixture(vec![], None, cx));
-        c.update(&mut cx,|c,_|{
+        c.update(&mut cx,|c,cx|{
             c.personal_state.put_title(state(true,false));c.personal_state.record_resolution(&local_reference(&metadata(1)),&state(true,false));c.personal_state.title_labels.insert(title_key(&local_reference(&metadata(1))),"Origin Movie".into());c.personal_state.pending.insert("title:1".into(),3);
-            c.apply_personal_event(LocalEvent{request:LocalRequest{request_id:3,generation:0,operation:LibraryOperation::SetMovieWatched{title:local_reference(&metadata(1)),watched:true}},revision:0,result:Err("commit failed".into())});
+            c.apply_personal_event(LocalEvent{request:LocalRequest{request_id:3,generation:0,operation:LibraryOperation::SetMovieWatched{title:local_reference(&metadata(1)),watched:true}},revision:0,result:Err("commit failed".into())}, cx);
             assert!(!c.personal_state.pending.contains_key("title:1"));
             assert_eq!(c.personal_state.failed_write.as_ref().map(|(_,error)|error.as_str()),Some("commit failed"));
             c.cancel_details();
@@ -558,18 +584,21 @@ assert!(matches!(c.personal_state.title_states.get("title:1"),Some(PersonalLoad:
     fn superseded_library_response_never_resurrects_removed_rows() {
         let mut cx = TestAppContext::single();
         let c = cx.new(|cx| AppCoordinator::fixture(vec![], None, cx));
-        c.update(&mut cx, |c, _| {
+        c.update(&mut cx, |c, cx| {
             let old = c.library.begin(true);
             let current = c.library.begin(true);
-            c.apply_personal_event(LocalEvent {
-                request: LocalRequest {
-                    request_id: 1,
-                    generation: old,
-                    operation: LibraryOperation::List(LibraryQuery::default()),
+            c.apply_personal_event(
+                LocalEvent {
+                    request: LocalRequest {
+                        request_id: 1,
+                        generation: old,
+                        operation: LibraryOperation::List(LibraryQuery::default()),
+                    },
+                    revision: 0,
+                    result: Err("obsolete".into()),
                 },
-                revision: 0,
-                result: Err("obsolete".into()),
-            });
+                cx,
+            );
             assert_eq!(c.library.generation(), current);
             assert!(c.library.busy());
             assert!(c.library.error().is_none());
@@ -579,29 +608,32 @@ assert!(matches!(c.personal_state.title_states.get("title:1"),Some(PersonalLoad:
     fn undo_is_available_only_for_unsuperseded_membership_intent() {
         let mut cx = TestAppContext::single();
         let c = cx.new(|cx| AppCoordinator::fixture(vec![], None, cx));
-        c.update(&mut cx, |c, _| {
+        c.update(&mut cx, |c, cx| {
             c.personal_state.intents.insert(id(), 4);
-            c.apply_personal_event(event(
-                4,
-                1,
-                LibraryOperation::SetMembership {
-                    title: TitleRef::Canonical(id()),
-                    saved: false,
-                    restore_added_at: None,
-                },
-                LibraryResult::Membership {
-                    personal: state(false, false),
-                    previous_added_at: Some(7),
-                },
-            ));
+            c.apply_personal_event(
+                event(
+                    4,
+                    1,
+                    LibraryOperation::SetCollected {
+                        collection: kinema_core::library::CollectionKey::Watchlist,
+                        title: TitleRef::Canonical(id()),
+                        saved: false,
+                        restore_added_at: None,
+                    },
+                    LibraryResult::Collected {
+                        personal: state(false, false),
+                        previous_added_at: Some(7),
+                    },
+                ),
+                cx,
+            );
             assert!(c.can_undo_personal_write());
             assert_eq!(
                 c.personal_state.undo,
                 Some(Undo {
-                    title: id(),
-                    intent: 4,
-                    reference: TitleRef::Canonical(id()),
-                    operation: LibraryOperation::SetMembership {
+                    title: Some((id(), 4)),
+                    operation: LibraryOperation::SetCollected {
+                        collection: kinema_core::library::CollectionKey::Watchlist,
                         title: TitleRef::Canonical(id()),
                         saved: true,
                         restore_added_at: Some(7),
@@ -632,7 +664,7 @@ fn stale_saved_card_writes_survivor_not_reused_rowid() {
         INSERT INTO metadata_fetches(id,title_id,provider,resource_key,locale) VALUES(1,2,'cinemeta','detail','en-US'),(2,1,'cinemeta','survivor','en-US');
         INSERT INTO field_provenance(title_id,field_name,supplied_by,quality,fetch_state_id,observed_at) VALUES(2,'name','cinemeta','detail',1,0),(1,'name','cinemeta','detail',2,0);
         INSERT INTO title_identifiers(namespace,media_kind,external_id,title_id,fetch_state_id,observed_at) VALUES('imdb','movie','tt1234567',2,1,0);
-        INSERT INTO library_entries(title_id,added_at) VALUES(2,7);").unwrap();
+        INSERT INTO collection_items(collection_id,title_id,added_at) VALUES (1,2,7);").unwrap();
         let LibraryResult::Detail(old) = service
             .library_operation(LibraryOperation::Detail(TitleRef::Canonical(
                 TitleId::new(2).unwrap(),
@@ -645,7 +677,7 @@ fn stale_saved_card_writes_survivor_not_reused_rowid() {
         // Model the committed result of a verified graph merge, then SQLite
         // reuses the deleted maximum rowid for an entirely different title.
         sql.execute_batch("BEGIN;
-        UPDATE library_entries SET title_id=1 WHERE title_id=2;
+        UPDATE collection_items SET title_id=1 WHERE title_id=2;
         UPDATE title_identifiers SET title_id=1 WHERE title_id=2;
         UPDATE metadata_fetches SET title_id=1 WHERE title_id=2;
         DELETE FROM field_provenance WHERE title_id=2;
@@ -664,8 +696,9 @@ fn stale_saved_card_writes_survivor_not_reused_rowid() {
             2
         );
         let reference = title_ref(&cached);
-        let LibraryResult::Membership { personal, .. } = service
-            .library_operation(LibraryOperation::SetMembership {
+        let LibraryResult::Collected { personal, .. } = service
+            .library_operation(LibraryOperation::SetCollected {
+                collection: kinema_core::library::CollectionKey::Watchlist,
                 title: reference.clone(),
                 saved: false,
                 restore_added_at: None,
@@ -704,8 +737,9 @@ fn stale_saved_card_writes_survivor_not_reused_rowid() {
                 .movie_watch
                 .is_some_and(|state| state.watched)
         );
-        let LibraryResult::Membership { personal, .. } = service
-            .library_operation(LibraryOperation::SetMembership {
+        let LibraryResult::Collected { personal, .. } = service
+            .library_operation(LibraryOperation::SetCollected {
+                collection: kinema_core::library::CollectionKey::Watchlist,
                 title: cached.personal_ref(),
                 saved: true,
                 restore_added_at: Some(7),
@@ -714,10 +748,16 @@ fn stale_saved_card_writes_survivor_not_reused_rowid() {
         else {
             panic!("undo")
         };
-        assert_eq!((personal.title_id, personal.added_at), (id(), Some(7)));
+        assert_eq!(
+            (
+                personal.title_id,
+                personal.added_to(kinema_core::library::CollectionKey::Watchlist)
+            ),
+            (id(), Some(7))
+        );
         assert_eq!(
             sql.query_row(
-                "SELECT count(*) FROM library_entries WHERE title_id=2",
+                "SELECT count(*) FROM collection_items WHERE title_id=2",
                 [],
                 |r| r.get::<_, i64>(0)
             )
@@ -778,4 +818,17 @@ fn provider_details_belong_to_a_local_title_only_by_identity_and_kind() {
     ));
     // Without a stored TMDB identity nothing matches, whatever the name.
     assert!(!tmdb_belongs(&metadata(4), &tmdb(42, MediaKind::Movie)));
+}
+
+#[test]
+fn clearing_saved_progress_passes_the_identity_check() {
+    use crate::catalog::playback_progress::PlaybackProgressOperation;
+    use kinema_core::watch_progress::PlaybackProgressTarget;
+    let clear = |target| {
+        AppCoordinator::verify_mutation_identity(&LibraryOperation::PlaybackProgress(
+            PlaybackProgressOperation::Clear(target),
+        ))
+    };
+    assert!(clear(PlaybackProgressTarget::Movie(id())).is_ok());
+    assert!(clear(PlaybackProgressTarget::Episode(EpisodeId::new(3).unwrap())).is_ok());
 }

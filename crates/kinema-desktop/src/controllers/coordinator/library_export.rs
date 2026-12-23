@@ -81,7 +81,7 @@ impl AppCoordinator {
                 operation: LibraryOperation::Export,
             }) {
                 LocalSubmit::Queued => Ok(()),
-                LocalSubmit::Full => Err("The Library is busy saving changes. Retry.".into()),
+                LocalSubmit::Full => Err("Kinema is busy saving changes. Retry.".into()),
                 LocalSubmit::Closed => Err("The catalog worker is not running.".into()),
             },
         };
@@ -216,7 +216,9 @@ mod tests {
         use gpui::{AppContext, TestAppContext};
         use kinema_core::MediaKind;
         use kinema_core::catalog_normalized::ExternalIdentifier;
-        use kinema_core::library_export::{ExportSource, LibraryExport};
+        use kinema_core::library_export::{
+            ExportCollectionRef, ExportMembership, ExportSource, LibraryExport,
+        };
 
         fn event(
             request_id: u64,
@@ -236,6 +238,7 @@ mod tests {
         fn document() -> LibraryExport {
             LibraryExport::build(
                 1,
+                Vec::new(),
                 [
                     ExportSource {
                         kind: MediaKind::Movie,
@@ -243,7 +246,11 @@ mod tests {
                             namespace: "imdb".into(),
                             external_id: "tt0133093".into(),
                         }],
-                        library_added_at: Some(1),
+                        collections: vec![ExportMembership {
+                            collection: ExportCollectionRef::Watchlist,
+                            added_at: 1,
+                        }],
+                        hidden_at: None,
                         dismissed_at: None,
                         watched: None,
                         progress: None,
@@ -252,7 +259,11 @@ mod tests {
                     ExportSource {
                         kind: MediaKind::Movie,
                         identifiers: Vec::new(),
-                        library_added_at: Some(2),
+                        collections: vec![ExportMembership {
+                            collection: ExportCollectionRef::Watchlist,
+                            added_at: 2,
+                        }],
+                        hidden_at: None,
                         dismissed_at: None,
                         watched: None,
                         progress: None,

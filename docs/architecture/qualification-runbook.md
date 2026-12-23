@@ -9,7 +9,7 @@ keys or sleep inhibition, so a person runs these checks on real hardware.
 
 - **Run it on a dedicated OS user account** (or a VM with GPU passthrough for
   the GPU cases). Release builds use the native app directories and the real OS
-  keyring, so a personal account mixes test data with real Library records and
+  keyring, so a personal account mixes test data with real personal records and
   credentials.
 - **Results never go into the docs.** Copy the [results template](#results-template)
   into a GitHub issue titled `Qualification: <OS> <version> @ <short commit>`.
@@ -222,12 +222,12 @@ paths.
 
 ### Q11. Cache loss
 
-1. Add titles to the Library, mark one watched, and leave another partly
+1. Add titles to the Watchlist and to a new collection, mark one watched, and leave another partly
    played. Stream one title so a managed download exists.
 2. Quit, delete the whole cache directory, and start Kinema.
 3. Play the previously downloaded title again.
 
-**Expected:** Library membership, watched state and resume positions are intact;
+**Expected:** Collections, watched state and resume positions are intact;
 artwork reloads; the Transfers popover shows no stale assets; the title
 downloads again and plays. No error claims data loss.
 

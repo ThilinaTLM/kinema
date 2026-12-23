@@ -1,5 +1,5 @@
 //! Storage section: usage card (amount, meter, legend, Clean up), Limit
-//! presets with Custom, the media Folder with Open, and Export library.
+//! presets with Custom, the media Folder with Open, and Export my data.
 //!
 //! Sizes are shown as "GB" and counted in binary units (1 GB = 2³⁰ bytes),
 //! matching the stored limit.
@@ -93,10 +93,10 @@ impl SettingsWindow {
                 [self.limit_setting(&p, cx), self.folder_row(&p)],
                 &p,
             )))
-            .child(rows::group_label("Library", false, &p))
+            .child(rows::group_label("My Kinema", false, &p))
             .child(rows::list(
                 "library-list",
-                "Library",
+                "My Kinema",
                 [self.export_row(cx)],
                 &p,
             ))
@@ -366,7 +366,7 @@ impl SettingsWindow {
         let status = self.coordinator.read(cx).library_export_status().cloned();
         let running = status == Some(ExportStatus::Running);
         let weak = cx.entity().downgrade();
-        let mut row = SettingRow::new("library-export", "Export library")
+        let mut row = SettingRow::new("library-export", "Export my data")
             .info(EXPORT_TIP)
             .action(
                 Button::new("settings-export-library", "Export…")
@@ -451,5 +451,5 @@ const CLEANUP_TIP: &str =
 const RESERVED_TIP: &str = "Space held for files that are still downloading.";
 const LIMIT_TIP: &str =
     "Downloads stop at the limit. Clean up to make room; nothing is removed on its own.";
-const EXPORT_TIP: &str = "Saves your Library, watched history and resume points as a JSON file. \
+const EXPORT_TIP: &str = "Saves your collections, watch history and resume points as a JSON file. \
      Keys and file locations are never included.";

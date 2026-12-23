@@ -254,10 +254,10 @@ impl SettingsWindow {
             })
             .footer(primary);
         // Main-window Tab/Esc bindings would bypass the sheet's focus trap and
-        // dismissal; `KinemaWelcome` unbinds them (see `bind_keys`).
+        // dismissal; `KinemaSheet` unbinds them (see `bind_keys`).
         div()
             .id("welcome-host")
-            .key_context("KinemaWelcome")
+            .key_context("KinemaSheet")
             .absolute()
             .inset_0()
             .child(sheet)

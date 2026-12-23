@@ -4,7 +4,7 @@ use super::*;
 /// Header controls. Every view composes the same primitives (see
 /// `ui::blocks::toolbar`), so only the slot contents differ between routes.
 impl MainWindow {
-    /// Discover/Browse/Library as text tabs with the lamp underline; the
+    /// Discover/Browse/My Kinema as text tabs with the lamp underline; the
     /// selected tab is the current scope.
     pub(super) fn scope_control(&self, scope: Scope, cx: &mut Context<Self>) -> AnyElement {
         let weak = cx.entity().downgrade();
@@ -14,7 +14,7 @@ impl MainWindow {
             .child(
                 Tabs::new(
                     "scope",
-                    [Scope::Discover, Scope::Browse, Scope::Library]
+                    [Scope::Discover, Scope::Browse, Scope::MyKinema]
                         .map(|scope| (scope, SharedString::from(scope_face(scope).1))),
                     scope,
                 )
@@ -27,7 +27,7 @@ impl MainWindow {
             .into_any_element()
     }
 
-    /// Movies/Series (Browse) or All/Movies/Series (Discover, Library), always
+    /// Movies/Series (Browse) or All/Movies/Series (Discover, My Kinema), always
     /// visible; glyphs only in a compact header.
     pub(super) fn kind_control(
         &self,
@@ -114,9 +114,12 @@ impl MainWindow {
     ) -> AnyElement {
         let weak = cx.entity().downgrade();
         let (selector, active) = match scope {
-            // Discover's rows are fixed; there is nothing to filter.
+            // The rows of Discover and Overview are fixed; nothing to filter.
             Scope::Discover => return div().into_any_element(),
-            Scope::Library => (
+            Scope::MyKinema if self.browse.read(cx).overview() => {
+                return div().into_any_element();
+            }
+            Scope::MyKinema => (
                 "library-filters",
                 filters::library_active(&self.browse.read(cx).library_filters()),
             ),
@@ -149,9 +152,10 @@ impl MainWindow {
                     })
                     .content_with(move |_, _, cx| match scope {
                         Scope::Discover => div().into_any_element(),
-                        Scope::Library => {
+                        Scope::MyKinema => {
                             let current = browse.read(cx).library_filters();
-                            filters::library_panel(current, move |next, _, cx| {
+                            let source = browse.read(cx).tab().source().unwrap_or_default();
+                            filters::library_panel(source, current, move |next, _, cx| {
                                 let _ = weak
                                     .update(cx, |this, cx| this.update_filters(cx, |f| *f = next));
                             })
@@ -276,6 +280,6 @@ pub(super) fn scope_face(scope: Scope) -> (IconName, &'static str) {
     match scope {
         Scope::Discover => (IconName::Compass, "Discover"),
         Scope::Browse => (IconName::Film, "Browse"),
-        Scope::Library => (IconName::Library, "Library"),
+        Scope::MyKinema => (IconName::Library, "My Kinema"),
     }
 }

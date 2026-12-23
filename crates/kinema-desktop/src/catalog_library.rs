@@ -8,6 +8,7 @@ use kinema_core::watch_progress::PlaybackProgressTarget;
 use kinema_core::{
     catalog_normalized::{CanonicalChild, CanonicalTitle, ExternalIdentifier},
     library::*,
+    shelves::Placement,
 };
 use rusqlite::Transaction;
 
@@ -37,7 +38,7 @@ pub(crate) enum EpisodeRef {
 pub(crate) struct PersonalTitle {
     pub title_id: TitleId,
     pub kind: MediaKind,
-    pub added_at: Option<i64>,
+    pub collections: Vec<Collected>,
     pub movie_watch: Option<WatchState>,
     pub playback_progress: Option<PlaybackProgressSnapshot>,
     pub show_summary: Option<ShowSummary>,
@@ -45,6 +46,17 @@ pub(crate) struct PersonalTitle {
     pub has_resume: bool,
     /// "Not interested": Discover never shows it.
     pub dismissed: bool,
+}
+impl PersonalTitle {
+    pub(crate) fn is_in(&self, collection: CollectionKey) -> bool {
+        self.added_to(collection).is_some()
+    }
+    pub(crate) fn added_to(&self, collection: CollectionKey) -> Option<i64> {
+        self.collections
+            .iter()
+            .find(|item| item.key == collection)
+            .map(|item| item.added_at)
+    }
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct PersonalEpisode {
@@ -56,6 +68,7 @@ pub(crate) struct PersonalEpisode {
 pub(crate) struct LibraryEntry {
     pub metadata: CanonicalTitle,
     pub personal: PersonalTitle,
+    pub placement: Placement,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LibraryPage {
@@ -99,10 +112,29 @@ pub(crate) enum LibraryOperation {
     ReadEpisodes(Vec<EpisodeRef>),
     List(LibraryQuery),
     Detail(TitleRef),
-    SetMembership {
+    /// The shelves of My Kinema and the user's collections.
+    Shelves(ShelvesRequest),
+    SetCollected {
         title: TitleRef,
+        collection: CollectionKey,
         saved: bool,
         restore_added_at: Option<i64>,
+    },
+    /// Creates a collection, with its first title if there is one.
+    CreateCollection {
+        name: String,
+        title: Option<TitleRef>,
+    },
+    RenameCollection {
+        id: CollectionId,
+        name: String,
+    },
+    DeleteCollection(CollectionId),
+    RestoreCollection(DeletedCollection),
+    /// Removes a title from Continue watching until there is newer activity.
+    SetContinueHidden {
+        title: TitleRef,
+        hidden: bool,
     },
     SetDismissed {
         title: TitleRef,
@@ -137,10 +169,20 @@ pub(crate) enum LibraryResult {
     Episodes(Vec<Result<PersonalEpisode, CatalogError>>),
     Page(LibraryPage),
     Detail(Box<LocalDetail>),
-    Membership {
+    Shelves(ShelvesPage),
+    Collected {
         personal: PersonalTitle,
         previous_added_at: Option<i64>,
     },
+    CollectionCreated {
+        id: CollectionId,
+        /// The first title, when one was given.
+        personal: Option<PersonalTitle>,
+    },
+    CollectionRenamed,
+    CollectionDeleted(DeletedCollection),
+    CollectionRestored(CollectionId),
+    ContinueHidden(PersonalTitle),
     Dismissed(PersonalTitle),
     Movie(PersonalTitle),
     Episode(PersonalEpisode),
@@ -171,6 +213,13 @@ fn kind_name(kind: MediaKind) -> &'static str {
         MediaKind::Series => "series",
     }
 }
+fn kind_of(name: &str) -> Result<MediaKind, CatalogError> {
+    match name {
+        "movie" => Ok(MediaKind::Movie),
+        "series" => Ok(MediaKind::Series),
+        _ => Err(CatalogError::InvalidCache),
+    }
+}
 fn episode_id(tx: &Transaction<'_>, reference: &EpisodeRef) -> Result<i64, CatalogError> {
     let found: Option<i64> = match reference {
         EpisodeRef::Canonical(id) => tx.query_row("SELECT id FROM episodes WHERE id=?1", [id.get()], |r|r.get(0)).optional()?,
@@ -192,7 +241,7 @@ pub(super) fn wall_millis() -> Result<i64, CatalogError> {
     .map_err(|_| CatalogError::Clock)
 }
 pub(super) fn mutation_time(tx: &Transaction<'_>) -> Result<i64, CatalogError> {
-    let last: i64 = tx.query_row("SELECT max(value) FROM (SELECT coalesce(max(updated_at),0) value FROM movie_watch_state UNION ALL SELECT coalesce(max(updated_at),0) FROM episode_watch_state UNION ALL SELECT coalesce(max(updated_at),0) FROM movie_playback_progress UNION ALL SELECT coalesce(max(updated_at),0) FROM episode_playback_progress)", [], |r|r.get(0))?;
+    let last: i64 = tx.query_row("SELECT max(value) FROM (SELECT coalesce(max(updated_at),0) value FROM movie_watch_state UNION ALL SELECT coalesce(max(updated_at),0) FROM episode_watch_state UNION ALL SELECT coalesce(max(updated_at),0) FROM movie_playback_progress UNION ALL SELECT coalesce(max(updated_at),0) FROM episode_playback_progress UNION ALL SELECT coalesce(max(hidden_at),0) FROM continue_hidden)", [], |r|r.get(0))?;
     next_watch_timestamp(wall_millis()?, last).ok_or(CatalogError::Clock)
 }
 fn watch(
@@ -225,11 +274,21 @@ fn episode_personal(tx: &Transaction<'_>, id: i64) -> Result<PersonalEpisode, Ca
     })
 }
 
+#[path = "catalog_collections.rs"]
+mod collections;
 #[path = "catalog_library_export.rs"]
 mod export;
 #[path = "catalog_library_query.rs"]
 mod query;
+#[path = "catalog_shelves.rs"]
+pub(super) mod shelves;
+#[cfg(any(test, feature = "ui-probe"))]
+pub(crate) use collections::watchlisted;
+pub(crate) use collections::{Collected, Collection, DeletedCollection};
 use query::{detail, listing, personal, snapshot};
+#[cfg(all(test, feature = "ui-probe-test"))]
+pub(crate) use shelves::ShelfRow;
+pub(crate) use shelves::{ShelvesPage, ShelvesRequest};
 
 impl CatalogService {
     /// Mutations commit before returning. Accepted requests must not be canceled by navigation.
@@ -266,33 +325,62 @@ impl CatalogService {
                 }
                 LibraryResult::Episodes(query::batch_episodes(&tx, &refs)?)
             }
-            LibraryOperation::List(query) => LibraryResult::Page(listing(&tx, query)?),
+            LibraryOperation::List(query) => {
+                LibraryResult::Page(listing(&tx, &query, wall_millis()?)?)
+            }
             LibraryOperation::Export => {
                 LibraryResult::Export(Box::new(export::export(&tx, wall_millis()?)?))
             }
             LibraryOperation::Detail(reference) => {
                 LibraryResult::Detail(Box::new(detail(&tx, title_id(&tx, &reference)?)?))
             }
-            LibraryOperation::SetMembership {
+            LibraryOperation::Shelves(request) => {
+                LibraryResult::Shelves(shelves::page(&tx, &request, wall_millis()?)?)
+            }
+            LibraryOperation::SetCollected {
                 title,
+                collection,
                 saved,
                 restore_added_at,
             } => {
                 let id = title_id(&tx, &title)?;
-                let previous_added_at = personal(&tx, id)?.added_at;
-                if saved {
-                    let time = restore_added_at.unwrap_or(wall_millis()?);
-                    if time < 0 {
-                        return Err(CatalogError::Clock);
-                    }
-                    tx.execute("INSERT INTO library_entries(title_id,added_at) VALUES (?1,?2) ON CONFLICT(title_id) DO NOTHING",params![id,time])?;
-                } else {
-                    tx.execute("DELETE FROM library_entries WHERE title_id=?1", [id])?;
+                let time = restore_added_at.unwrap_or(wall_millis()?);
+                if time < 0 {
+                    return Err(CatalogError::Clock);
                 }
-                LibraryResult::Membership {
+                let previous_added_at = collections::set(&tx, id, collection, saved, time)?;
+                LibraryResult::Collected {
                     personal: personal(&tx, id)?,
                     previous_added_at,
                 }
+            }
+            LibraryOperation::CreateCollection { name, title } => {
+                let now = wall_millis()?;
+                let id = collections::create(&tx, &name, now)?;
+                let personal = match title {
+                    Some(title) => {
+                        let title = title_id(&tx, &title)?;
+                        collections::set(&tx, title, CollectionKey::Custom(id), true, now)?;
+                        Some(personal(&tx, title)?)
+                    }
+                    None => None,
+                };
+                LibraryResult::CollectionCreated { id, personal }
+            }
+            LibraryOperation::RenameCollection { id, name } => {
+                collections::rename(&tx, id, &name)?;
+                LibraryResult::CollectionRenamed
+            }
+            LibraryOperation::DeleteCollection(id) => {
+                LibraryResult::CollectionDeleted(collections::delete(&tx, id)?)
+            }
+            LibraryOperation::RestoreCollection(deleted) => {
+                LibraryResult::CollectionRestored(collections::restore(&tx, &deleted)?)
+            }
+            LibraryOperation::SetContinueHidden { title, hidden } => {
+                let id = title_id(&tx, &title)?;
+                collections::set_hidden(&tx, id, hidden)?;
+                LibraryResult::ContinueHidden(personal(&tx, id)?)
             }
             LibraryOperation::SetDismissed { title, dismissed } => {
                 let id = title_id(&tx, &title)?;

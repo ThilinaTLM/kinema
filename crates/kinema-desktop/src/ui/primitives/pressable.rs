@@ -457,7 +457,9 @@ impl RenderOnce for Pressable {
         let mut el = self
             .base
             .relative()
-            .role(self.role)
+            // A container is a face whose owner carries the semantics; GPUI
+            // refuses the role itself, since it never reaches the tree.
+            .when(self.role != Role::GenericContainer, |el| el.role(self.role))
             .when_some(self.name, |el, name| el.aria_label(name))
             .when_some(self.selected, |el, selected| el.aria_selected(selected))
             .when_some(self.toggled, |el, state| el.aria_toggled(state.into()))

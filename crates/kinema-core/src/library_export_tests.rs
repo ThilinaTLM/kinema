@@ -25,12 +25,30 @@ fn movie(identifiers: Vec<ExternalIdentifier>) -> ExportSource {
     ExportSource {
         kind: MediaKind::Movie,
         identifiers,
-        library_added_at: Some(10),
+        collections: watchlist(10),
+        hidden_at: None,
         dismissed_at: None,
         watched: None,
         progress: None,
         episodes: Vec::new(),
     }
+}
+fn member(collection: ExportCollectionRef, added_at: i64) -> ExportMembership {
+    ExportMembership {
+        collection,
+        added_at,
+    }
+}
+fn watchlist(added_at: i64) -> Vec<ExportMembership> {
+    vec![member(ExportCollectionRef::Watchlist, added_at)]
+}
+fn custom() -> Vec<ExportCollection> {
+    ["Heist", "Empty"]
+        .map(|name| ExportCollection {
+            name: name.into(),
+            created_at: 5,
+        })
+        .into()
 }
 fn episode(season: u32, number: u32) -> ExportEpisode {
     ExportEpisode {
@@ -44,7 +62,8 @@ fn series(identifiers: Vec<ExternalIdentifier>, episodes: Vec<ExportEpisode>) ->
     ExportSource {
         kind: MediaKind::Series,
         identifiers,
-        library_added_at: None,
+        collections: Vec::new(),
+        hidden_at: None,
         dismissed_at: None,
         watched: None,
         progress: None,
@@ -60,6 +79,11 @@ fn sample() -> Vec<ExportSource> {
         ExportSource {
             watched: watched(true, 30),
             progress: progress(60_000, 31),
+            hidden_at: Some(32),
+            collections: vec![
+                member(ExportCollectionRef::Custom("Heist".into()), 11),
+                member(ExportCollectionRef::Watchlist, 10),
+            ],
             ..movie(vec![id("tmdb", "603")])
         },
         movie(vec![id("imdb", "tt0133093")]),
@@ -69,7 +93,7 @@ fn sample() -> Vec<ExportSource> {
 
 #[test]
 fn round_trip_preserves_every_record() -> TestResult {
-    let document = LibraryExport::build(1_000, sample());
+    let document = LibraryExport::build(1_000, custom(), sample());
     let bytes = document.to_json()?;
     assert_eq!(bytes.last(), Some(&b'\n'));
     assert_eq!(LibraryExport::from_json(&bytes)?, document);
@@ -78,15 +102,30 @@ fn round_trip_preserves_every_record() -> TestResult {
 
 #[test]
 fn header_and_shape_are_stable() -> TestResult {
-    let document = LibraryExport::build(1_000, sample());
+    let document = LibraryExport::build(1_000, custom(), sample());
     let value: serde_json::Value = serde_json::from_slice(&document.to_json()?)?;
     assert_eq!(value["format"], "kinema-library");
-    assert_eq!(value["version"], 2);
+    assert_eq!(value["version"], 3);
     assert_eq!(value["exported_at"], 1_000);
     let tmdb_movie = &value["items"][0];
     assert_eq!(tmdb_movie["kind"], "movie");
     assert_eq!(tmdb_movie["ids"], serde_json::json!({"tmdb": "603"}));
-    assert_eq!(tmdb_movie["library"]["added_at"], 10);
+    assert_eq!(
+        tmdb_movie["collections"],
+        serde_json::json!([
+            {"collection": "watchlist", "added_at": 10},
+            {"collection": {"custom": "Heist"}, "added_at": 11},
+        ])
+    );
+    assert_eq!(tmdb_movie["continue_hidden"]["hidden_at"], 32);
+    // Empty collections are the user's too.
+    assert_eq!(
+        value["collections"],
+        serde_json::json!([
+            {"name": "Empty", "created_at": 5},
+            {"name": "Heist", "created_at": 5},
+        ])
+    );
     assert_eq!(
         tmdb_movie["watched"],
         serde_json::json!({"watched": true, "updated_at": 30})
@@ -99,14 +138,14 @@ fn header_and_shape_are_stable() -> TestResult {
     assert!(value["items"][2].get("watched").is_none());
     assert!(value["items"][2].get("progress").is_none());
     assert!(value["items"][2].get("episodes").is_none());
-    assert!(value["items"][3].get("library").is_none());
+    assert!(value["items"][3].get("collections").is_none());
     Ok(())
 }
 
 #[test]
 fn ordering_is_deterministic_and_independent_of_input_order() -> TestResult {
-    let forward = LibraryExport::build(1, sample());
-    let reversed = LibraryExport::build(1, sample().into_iter().rev());
+    let forward = LibraryExport::build(1, custom(), sample());
+    let reversed = LibraryExport::build(1, custom(), sample().into_iter().rev());
     assert_eq!(forward.to_json()?, reversed.to_json()?);
     let keys = forward
         .items
@@ -143,6 +182,7 @@ fn ordering_is_deterministic_and_independent_of_input_order() -> TestResult {
 fn tmdb_ids_order_numerically() {
     let document = LibraryExport::build(
         1,
+        custom(),
         vec![
             movie(vec![id("tmdb", "1000")]),
             movie(vec![id("tmdb", "99")]),
@@ -160,6 +200,7 @@ fn tmdb_ids_order_numerically() {
 fn titles_without_a_valid_external_id_are_counted_not_dropped() {
     let document = LibraryExport::build(
         1,
+        custom(),
         vec![
             movie(Vec::new()),
             movie(vec![id("imdb", "not-an-id"), id("tmdb", "007")]),
@@ -188,6 +229,7 @@ fn titles_without_a_valid_external_id_are_counted_not_dropped() {
 fn invalid_identifiers_are_dropped_but_valid_siblings_kept() {
     let document = LibraryExport::build(
         1,
+        custom(),
         vec![movie(vec![
             id("imdb", "garbage"),
             id("tmdb", "603"),
@@ -207,12 +249,14 @@ fn invalid_identifiers_are_dropped_but_valid_siblings_kept() {
 #[test]
 fn titles_without_personal_records_are_not_exported_or_skipped() {
     let empty = ExportSource {
-        library_added_at: None,
+        collections: Vec::new(),
+        hidden_at: None,
         dismissed_at: None,
         ..movie(vec![id("imdb", "tt0133093")])
     };
     let bare = ExportSource {
-        library_added_at: None,
+        collections: Vec::new(),
+        hidden_at: None,
         dismissed_at: None,
         ..movie(Vec::new())
     };
@@ -225,7 +269,7 @@ fn titles_without_personal_records_are_not_exported_or_skipped() {
             progress: None,
         }],
     );
-    let document = LibraryExport::build(1, vec![empty, bare, hollow_episodes]);
+    let document = LibraryExport::build(1, custom(), vec![empty, bare, hollow_episodes]);
     assert!(document.items.is_empty());
     assert_eq!(document.skipped, SkippedCounts::default());
 }
@@ -233,13 +277,14 @@ fn titles_without_personal_records_are_not_exported_or_skipped() {
 #[test]
 fn a_dismissed_title_is_a_personal_record() {
     let dismissed = ExportSource {
-        library_added_at: None,
+        collections: Vec::new(),
+        hidden_at: None,
         dismissed_at: Some(7),
         watched: None,
         progress: None,
         ..movie(vec![id("imdb", "tt0133093")])
     };
-    let document = LibraryExport::build(1, [dismissed]);
+    let document = LibraryExport::build(1, custom(), [dismissed]);
     assert_eq!(
         document.items.first().and_then(|item| item.dismissed),
         Some(ExportDismissal { dismissed_at: 7 })
@@ -251,7 +296,7 @@ fn kind_specific_records_never_cross_kinds() {
     let odd_series = ExportSource {
         watched: watched(true, 1),
         progress: progress(5, 1),
-        library_added_at: Some(1),
+        collections: watchlist(1),
         dismissed_at: None,
         ..series(vec![id("imdb", "tt0903747")], Vec::new())
     };
@@ -259,7 +304,7 @@ fn kind_specific_records_never_cross_kinds() {
         episodes: vec![episode(1, 1)],
         ..movie(vec![id("imdb", "tt0133093")])
     };
-    let document = LibraryExport::build(1, vec![odd_series, odd_movie]);
+    let document = LibraryExport::build(1, custom(), vec![odd_series, odd_movie]);
     assert!(document.items.iter().all(|i| match i.kind {
         ExportKind::Series => i.watched.is_none() && i.progress.is_none(),
         ExportKind::Movie => i.episodes.is_empty(),
@@ -270,8 +315,10 @@ fn kind_specific_records_never_cross_kinds() {
 fn unwatched_mutations_keep_their_timestamp() -> TestResult {
     let document = LibraryExport::build(
         1,
+        custom(),
         vec![ExportSource {
-            library_added_at: None,
+            collections: Vec::new(),
+            hidden_at: None,
             dismissed_at: None,
             watched: watched(false, 77),
             ..movie(vec![id("imdb", "tt0133093")])
@@ -287,7 +334,7 @@ fn unwatched_mutations_keep_their_timestamp() -> TestResult {
 
 #[test]
 fn document_has_no_local_row_ids_or_locations() -> TestResult {
-    let text = String::from_utf8(LibraryExport::build(1, sample()).to_json()?)?;
+    let text = String::from_utf8(LibraryExport::build(1, custom(), sample()).to_json()?)?;
     for forbidden in [
         "\"id\"",
         "title_id",
@@ -316,18 +363,18 @@ fn parse_rejects_foreign_or_future_documents() {
         Err(ExportParseError::WrongFormat)
     );
     assert_eq!(
-        LibraryExport::from_json(br#"{"format":"kinema-library","version":1}"#),
+        LibraryExport::from_json(br#"{"format":"kinema-library","version":2}"#),
         Err(ExportParseError::UnsupportedVersion)
     );
     assert_eq!(
         LibraryExport::from_json(
-            br#"{"format":"kinema-library","version":2,"exported_at":1,"items":[{"kind":"movie","ids":{}}],"skipped":{"titles":0,"episodes":0}}"#
+            br#"{"format":"kinema-library","version":3,"exported_at":1,"collections":[],"items":[{"kind":"movie","ids":{}}],"skipped":{"titles":0,"episodes":0}}"#
         ),
         Err(ExportParseError::InvalidIdentity)
     );
     assert_eq!(
         LibraryExport::from_json(
-            br#"{"format":"kinema-library","version":2,"exported_at":1,"items":[],"skipped":{"titles":0,"episodes":0},"extra":1}"#
+            br#"{"format":"kinema-library","version":3,"exported_at":1,"collections":[],"items":[],"skipped":{"titles":0,"episodes":0},"extra":1}"#
         ),
         Err(ExportParseError::Malformed)
     );
@@ -356,8 +403,8 @@ fn several_ids_in_one_namespace_resolve_independently_of_order() -> TestResult {
         id("tmdb", "99"),
         id("imdb", "tt0111161"),
     ];
-    let forward = LibraryExport::build(1, vec![movie(ids.clone())]);
-    let reversed = LibraryExport::build(1, vec![movie(ids.into_iter().rev().collect())]);
+    let forward = LibraryExport::build(1, custom(), vec![movie(ids.clone())]);
+    let reversed = LibraryExport::build(1, custom(), vec![movie(ids.into_iter().rev().collect())]);
     assert_eq!(forward.to_json()?, reversed.to_json()?);
     assert_eq!(
         forward.items[0].ids,

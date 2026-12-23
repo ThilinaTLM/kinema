@@ -21,6 +21,7 @@ pub mod notifications;
 pub mod provider;
 pub mod release;
 pub mod search_groups;
+pub mod shelves;
 pub mod sources;
 pub mod stream_choice;
 pub mod subtitle_languages;

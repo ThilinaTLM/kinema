@@ -18,6 +18,7 @@ mod personal;
 mod playback;
 mod resolver;
 mod search;
+mod shelves;
 pub(crate) use continuity::EpisodeLaunch;
 #[cfg(all(test, feature = "ui-probe-test"))]
 pub(crate) use continuity::{NeighbourEvent, SessionProbe, SwapError, SwapRequest, SwapStep};
@@ -39,6 +40,9 @@ pub(crate) use personal::{
 };
 pub(crate) use playback::PlaybackIntent;
 pub use resolver::PickerSpec;
+pub(crate) use shelves::CollectionNaming;
+pub use shelves::LandingPage;
+pub(crate) use shelves::{ShelfView, unix_millis};
 
 use crate::{
     app::{AppAction, AppCommand, AppEvent, AppOutcome, AppWorker, CredentialState},
@@ -240,6 +244,11 @@ pub enum CoordinatorEvent {
     /// The cached check of this credential changed; read it with
     /// [`AppCoordinator::credential_check`].
     CredentialCheck(crate::app::CredentialTarget),
+    /// Ask for the name of a collection in the main window; see
+    /// [`AppCoordinator::take_naming`].
+    NameCollection,
+    /// The app chose the page it opens on (once per start).
+    Landed(LandingPage),
     /// The answer to [`AppCoordinator::play_episode_direct`].
     DirectPlay {
         ticket: u64,
@@ -324,7 +333,7 @@ pub struct AppCoordinator {
     pub(crate) season_snapshot: Resource<SeasonSnapshot>,
     pub(crate) personal_notice: Option<String>,
     /// Short toast label for [`Self::personal_notice`] (its description).
-    pub(crate) personal_notice_label: Option<&'static str>,
+    pub(crate) personal_notice_label: Option<SharedString>,
     worker: Result<CatalogWorker, String>,
     app: Result<AppWorker, String>,
     tracker: Tracker,
@@ -344,6 +353,8 @@ pub struct AppCoordinator {
     pub(crate) titles: Vec<BrowseTitle>,
     /// The personalized Discover page (see `discover`).
     pub(crate) discover: discover::Discover,
+    /// Shelves and collections (see `shelves`).
+    pub(crate) my_kinema: shelves::MyKinema,
     /// Browse search results, one group per kind (see `search`).
     pub(crate) search: search::SearchGroups,
     pub(crate) details: Resource<TitleDetails>,
@@ -471,6 +482,7 @@ impl AppCoordinator {
             collection: Resource::default(),
             titles: Vec::new(),
             discover: Default::default(),
+            my_kinema: Default::default(),
             search: Default::default(),
             details: Resource::default(),
             sources: Resource::default(),
@@ -574,6 +586,7 @@ impl AppCoordinator {
             collection,
             titles: titles.clone(),
             discover: Default::default(),
+            my_kinema: Default::default(),
             search: Default::default(),
             details: Resource::default(),
             sources: Resource::default(),
@@ -742,7 +755,11 @@ impl AppCoordinator {
         self.titles.clear();
         self.search.forget();
         self.reset_card_enrichment();
-        self.browse_deferred = self.discover_shown();
+        self.browse_deferred = self.discover_shown() || self.my_kinema_shown() || self.landing();
+        if self.landing() {
+            // The first page is about to be chosen; Browse is not empty yet.
+            self.collection.begin(true);
+        }
         if !self.browse_deferred {
             self.load(self.kind, self.query.clone(), false, cx);
         }
@@ -890,9 +907,10 @@ impl AppCoordinator {
             Polled::Cinemeta(MetaEvent::Details { stage, .. }) => {
                 !matches!(stage, Stage::Failed(_))
             }
-            Polled::Tmdb(event) | Polled::Enrichment(event) | Polled::Discover(event) => {
-                event.result.is_ok()
-            }
+            Polled::Tmdb(event)
+            | Polled::Enrichment(event)
+            | Polled::Discover(event)
+            | Polled::Shows(event) => event.result.is_ok(),
         });
         let mut changed = self.drain_personal(cx) || !search.is_empty() || !metadata.is_empty();
         for event in search {
@@ -995,6 +1013,7 @@ impl AppCoordinator {
                 // ── enrichment: quiet; never a primary-view failure ──
                 Polled::Enrichment(event) => self.apply_enrichment(event),
                 Polled::Discover(event) => self.apply_discover(event),
+                Polled::Shows(event) => self.apply_show_refresh(event),
                 // ── episode continuity: its own slot and generation space ──
                 Polled::Continuity(event) => self.flow_indexer_event(event, cx),
                 // ── search: per-kind groups with their own generations ──
@@ -1433,9 +1452,9 @@ impl AppCoordinator {
                 self.accepted_settings = Some(settings.clone());
                 self.credentials = credentials.clone();
                 self.tmdb_credential = Some(tmdb_credential.clone());
-                if first && self.query.is_empty() && self.discover_available() {
-                    // The app opens on Discover: the window follows this.
-                    self.open_discover(cx);
+                if first && self.query.is_empty() {
+                    // The window follows `CoordinatorEvent::Landed`.
+                    self.begin_landing(cx);
                 } else {
                     self.discover_settings_changed(discover, cx);
                 }
@@ -3612,7 +3631,7 @@ mod detail_request_tests {
                 dismissed: false,
                 title_id: TitleId::new(id).unwrap_or_else(|| panic!("id")),
                 kind: MediaKind::Movie,
-                added_at: None,
+                collections: crate::catalog::library::watchlisted(None),
                 has_resume: false,
                 playback_progress: None,
                 movie_watch: None,

@@ -268,6 +268,13 @@ fn set_library(coordinator: &Entity<AppCoordinator>, ids: &[u64], cx: &mut TestA
     });
 }
 
+/// The All grid of My Kinema.
+fn open_all(view: &mut MainWindow, window: &mut Window, cx: &mut Context<MainWindow>) {
+    view.switch_scope(Scope::MyKinema, window, cx);
+    view.browse
+        .update(cx, |b, cx| b.set_tab(Tab::Grid(LibrarySource::All), cx));
+}
+
 fn type_in_search(main: WindowHandle<MainWindow>, text: &str, cx: &mut TestAppContext) {
     main.update(cx, |view, _, cx| {
         view.search.update(cx, |s, cx| s.set_text(text, cx))
@@ -281,10 +288,8 @@ fn library_scope_reads_local_results_and_restores_each_scopes_context(cx: &mut T
     let (coordinator, main) = fixture_window(cx);
     let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
     assert_eq!(browse.read_with(cx, |b, _| b.card_keys()), ["Movie:tmdb:1"]);
-    main.update(cx, |view, window, cx| {
-        view.switch_scope(Scope::Library, window, cx)
-    })
-    .unwrap();
+    main.update(cx, |view, window, cx| open_all(view, window, cx))
+        .unwrap();
     set_library(&coordinator, &[7, 8], cx);
     draw(main, cx);
     // Library shows its own rows, never the provider grid filtered.
@@ -319,10 +324,8 @@ fn library_scope_reads_local_results_and_restores_each_scopes_context(cx: &mut T
 fn stale_browse_search_cannot_leak_into_library_or_provider(cx: &mut TestAppContext) {
     let (coordinator, main) = fixture_window(cx);
     let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
-    main.update(cx, |view, window, cx| {
-        view.switch_scope(Scope::Library, window, cx)
-    })
-    .unwrap();
+    main.update(cx, |view, window, cx| open_all(view, window, cx))
+        .unwrap();
     type_in_search(main, "dune", cx);
     cx.background_executor
         .advance_clock(Duration::from_millis(400));
@@ -334,10 +337,8 @@ fn stale_browse_search_cannot_leak_into_library_or_provider(cx: &mut TestAppCont
     // A Browse edit is still inside its debounce window when the user
     // flips back to Library.
     type_in_search(main, "Other", cx);
-    main.update(cx, |view, window, cx| {
-        view.switch_scope(Scope::Library, window, cx)
-    })
-    .unwrap();
+    main.update(cx, |view, window, cx| open_all(view, window, cx))
+        .unwrap();
     cx.run_until_parked();
     cx.background_executor
         .advance_clock(Duration::from_millis(600));
@@ -349,7 +350,7 @@ fn stale_browse_search_cannot_leak_into_library_or_provider(cx: &mut TestAppCont
         assert_eq!(c.query, "Provider", "no provider fetch")
     });
     // Rapid back-and-forth settles on the provider's own query.
-    for scope in [Scope::Browse, Scope::Library, Scope::Browse] {
+    for scope in [Scope::Browse, Scope::MyKinema, Scope::Browse] {
         main.update(cx, |view, window, cx| view.switch_scope(scope, window, cx))
             .unwrap();
     }
@@ -388,10 +389,8 @@ fn membership_toggle_reports_failure_without_opening_detail(cx: &mut TestAppCont
 fn filtered_out_focus_moves_to_next_then_previous_card(cx: &mut TestAppContext) {
     let (coordinator, main) = fixture_window(cx);
     let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
-    main.update(cx, |view, window, cx| {
-        view.switch_scope(Scope::Library, window, cx)
-    })
-    .unwrap();
+    main.update(cx, |view, window, cx| open_all(view, window, cx))
+        .unwrap();
     set_library(&coordinator, &[1, 2, 3], cx);
     draw(main, cx);
     let focused = |cx: &mut TestAppContext| {
@@ -422,11 +421,17 @@ fn one_filters_chip_per_scope_collapses_to_icon_at_960(cx: &mut TestAppContext) 
     let (_, main) = fixture_window(cx);
     let mut visual = VisualTestContext::from_window(main.into(), cx);
     for (scope, selector, other) in [
-        (Scope::Library, "library-filters", "browse-filters"),
+        (Scope::MyKinema, "library-filters", "browse-filters"),
         (Scope::Browse, "browse-filters", "library-filters"),
     ] {
-        main.update(cx, |view, window, cx| view.switch_scope(scope, window, cx))
-            .unwrap();
+        main.update(cx, |view, window, cx| {
+            if scope == Scope::MyKinema {
+                open_all(view, window, cx)
+            } else {
+                view.switch_scope(scope, window, cx)
+            }
+        })
+        .unwrap();
         let mut widths = Vec::new();
         for width in [1280., 960.] {
             visual.simulate_resize(size(px(width), px(800.)));
@@ -454,14 +459,14 @@ fn scope_tab_click_switches_scope(cx: &mut TestAppContext) {
     let mut visual = VisualTestContext::from_window(main.into(), cx);
     visual.simulate_resize(size(px(1280.), px(800.)));
     let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
-    for expected in [Scope::Library, Scope::Browse, Scope::Discover] {
+    for expected in [Scope::MyKinema, Scope::Browse, Scope::Discover] {
         draw(main, cx);
         // Discover, Browse and Library, left to right.
         let tabs = visual.debug_bounds("scope-toggle").expect("scope tabs");
         let x = match expected {
             Scope::Discover => tabs.left() + tabs.size.width * 0.15,
             Scope::Browse => tabs.left() + tabs.size.width * 0.5,
-            Scope::Library => tabs.left() + tabs.size.width * 0.85,
+            Scope::MyKinema => tabs.left() + tabs.size.width * 0.85,
         };
         visual.simulate_click(point(x, tabs.center().y), Modifiers::default());
         draw(main, cx);
@@ -620,10 +625,8 @@ fn a_wheel_notch_glides_the_browse_grid(cx: &mut TestAppContext) {
 #[gpui::test]
 fn library_requests_the_next_local_page_only_when_more_exist(cx: &mut TestAppContext) {
     let (coordinator, main) = fixture_window(cx);
-    main.update(cx, |view, window, cx| {
-        view.switch_scope(Scope::Library, window, cx)
-    })
-    .unwrap();
+    main.update(cx, |view, window, cx| open_all(view, window, cx))
+        .unwrap();
     // Establish the active query (the fixture has no worker, so the read fails).
     coordinator.update(cx, |c, cx| {
         c.load_library(Default::default(), cx);
@@ -699,12 +702,13 @@ fn local_entry(id: i64, added_at: Option<i64>) -> crate::catalog::library::Libra
             dismissed: false,
             title_id: TitleId::new(id).unwrap(),
             kind: MediaKind::Movie,
-            added_at,
+            collections: crate::catalog::library::watchlisted(added_at),
             movie_watch: None,
             playback_progress: None,
             has_resume: false,
             show_summary: None,
         },
+        placement: Default::default(),
     }
 }
 
@@ -730,14 +734,15 @@ fn commit(
                     request: LocalRequest {
                         request_id: revision * 10,
                         generation: 0,
-                        operation: LibraryOperation::SetMembership {
+                        operation: LibraryOperation::SetCollected {
+                            collection: kinema_core::library::CollectionKey::Watchlist,
                             title: TitleRef::Canonical(TitleId::new(id).unwrap()),
                             saved,
                             restore_added_at: None,
                         },
                     },
                     revision,
-                    result: Ok(LibraryResult::Membership {
+                    result: Ok(LibraryResult::Collected {
                         personal,
                         previous_added_at,
                     }),
@@ -775,10 +780,8 @@ fn committed_remove_then_undo_restores_card_order_and_keeps_focus_by_title(
     use crate::ui::blocks::state_toggle::ToggleStatus;
     let (coordinator, main) = fixture_window(cx);
     let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
-    main.update(cx, |view, window, cx| {
-        view.switch_scope(Scope::Library, window, cx)
-    })
-    .unwrap();
+    main.update(cx, |view, window, cx| open_all(view, window, cx))
+        .unwrap();
     let all = || {
         vec![
             local_entry(1, Some(30)),
@@ -830,10 +833,8 @@ fn committed_remove_then_undo_restores_card_order_and_keeps_focus_by_title(
 fn back_to_library_reruns_the_same_local_query_and_keeps_cards(cx: &mut TestAppContext) {
     let (coordinator, main) = fixture_window(cx);
     let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
-    main.update(cx, |view, window, cx| {
-        view.switch_scope(Scope::Library, window, cx)
-    })
-    .unwrap();
+    main.update(cx, |view, window, cx| open_all(view, window, cx))
+        .unwrap();
     coordinator.update(cx, |c, cx| c.load_library(Default::default(), cx));
     set_library(&coordinator, &[1, 2], cx);
     draw(main, cx);
@@ -850,7 +851,7 @@ fn back_to_library_reruns_the_same_local_query_and_keeps_cards(cx: &mut TestAppC
         assert!(c.library.generation() > before, "same query re-run on Back");
     });
     browse.read_with(cx, |b, _| {
-        assert_eq!(b.scope(), Scope::Library);
+        assert_eq!(b.scope(), Scope::MyKinema);
         assert_eq!(b.library_filters(), LibraryFilters::default());
         assert_eq!(b.card_keys().len(), 2, "loaded cards survive the refresh");
     });
@@ -917,13 +918,13 @@ fn notices_are_toasts_and_closing_clears_only_that_notice(cx: &mut TestAppContex
             "Embedded playback failed.",
         );
         c.personal_notice = Some("Dune".into());
-        c.personal_notice_label = Some("Added to Library");
+        c.personal_notice_label = Some("Added to Watchlist".into());
         cx.notify();
     });
     draw(main, cx);
     // Labels name what happened; the notice text is the description.
     let titles = toasts.read_with(cx, |h, _| h.visible_titles());
-    assert_eq!(titles, ["Playback problem", "Added to Library"]);
+    assert_eq!(titles, ["Playback problem", "Added to Watchlist"]);
     // Failures are sticky; the close button clears exactly that notice.
     cx.background_executor
         .advance_clock(Duration::from_secs(60));
@@ -1098,29 +1099,28 @@ fn typing_on_discover_searches_in_browse(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_app_opens_on_discover_only_with_tmdb(cx: &mut TestAppContext) {
-    for (tmdb, expected) in [(false, Scope::Browse), (true, Scope::Discover)] {
+fn the_app_opens_on_the_page_the_coordinator_chose(cx: &mut TestAppContext) {
+    for (page, expected) in [
+        (LandingPage::Browse, Scope::Browse),
+        (LandingPage::Discover, Scope::Discover),
+        (LandingPage::MyKinema, Scope::MyKinema),
+    ] {
         let (coordinator, main) = fixture_window(cx);
-        coordinator.update(cx, |c, cx| {
-            if tmdb {
-                // What the coordinator does with the first settings.
-                c.open_discover(cx);
-            }
-            cx.emit(settings_snapshot(crate::settings::WelcomeState::Completed));
-        });
+        coordinator.update(cx, |_, cx| cx.emit(CoordinatorEvent::Landed(page)));
         draw(main, cx);
         let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
         assert_eq!(browse.read_with(cx, |b, _| b.scope()), expected);
+        assert!(browse.read_with(cx, |b, _| b.tab()) == Tab::Overview);
         // Later settings never move the user.
         main.update(cx, |view, window, cx| {
-            view.switch_scope(Scope::Library, window, cx)
+            view.switch_scope(Scope::Browse, window, cx)
         })
         .unwrap();
         coordinator.update(cx, |_, cx| {
             cx.emit(settings_snapshot(crate::settings::WelcomeState::Completed));
         });
         draw(main, cx);
-        assert_eq!(browse.read_with(cx, |b, _| b.scope()), Scope::Library);
+        assert_eq!(browse.read_with(cx, |b, _| b.scope()), Scope::Browse);
     }
 }
 
@@ -1207,4 +1207,26 @@ fn the_grid_follows_coordinator_notifications_and_nothing_else(cx: &mut TestAppC
     .unwrap();
     draw(main, cx);
     assert_eq!(keys(cx).len(), before.len() - 2);
+}
+
+#[gpui::test]
+fn escape_closes_the_naming_sheet_while_its_field_has_focus(cx: &mut TestAppContext) {
+    let (coordinator, main) = fixture_window(cx);
+    cx.update(|cx| {
+        crate::ui::primitives::text_input::bind_keys(cx);
+        crate::ui::views::settings::bind_keys(cx);
+    });
+    draw(main, cx);
+    coordinator.update(cx, |c, cx| {
+        c.name_collection(
+            crate::controllers::coordinator::CollectionNaming::New(None),
+            cx,
+        )
+    });
+    draw(main, cx);
+    draw(main, cx);
+    assert!(main.read_with(cx, |v, _| v.modal_open()).unwrap());
+    cx.simulate_keystrokes(main.into(), "escape");
+    draw(main, cx);
+    assert!(!main.read_with(cx, |v, _| v.modal_open()).unwrap());
 }

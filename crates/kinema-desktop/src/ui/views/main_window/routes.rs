@@ -12,6 +12,9 @@ impl MainWindow {
         if matches!(self.route, Route::Browse) {
             self.browse
                 .update(cx, |b, cx| b.remember_context(window, cx));
+            // Behind a title nothing is under the user's hand.
+            self.coordinator
+                .update(cx, |c, _| c.note_my_kinema_touched(false));
         }
         // Retire the old view/subscription before its shared resources change.
         // Browse stays mounted as an entity, preserving its selection and scroll.
@@ -62,8 +65,8 @@ impl MainWindow {
         }
     }
 
-    /// Native fixture seam for production Library captures: seeds saved results and
-    /// personal state, selects Library and mirrors the toolbar, with no worker read.
+    /// Native fixture seam for production My Kinema captures: seeds saved results
+    /// and personal state, selects the All grid and mirrors the toolbar, with no worker read.
     #[cfg(feature = "ui-probe")]
     pub(crate) fn show_library_fixture(
         &mut self,
@@ -89,10 +92,96 @@ impl MainWindow {
             b.show_library_fixture(filters, search, window, cx)
         });
         self.search.update(cx, |s, cx| {
-            s.set_placeholder(Scope::Library.search_placeholder(), cx);
+            s.set_placeholder(Scope::MyKinema.search_placeholder(), cx);
             s.set_text(search, cx);
         });
         cx.notify();
+    }
+    /// Native fixture seam: Overview with `titles` spread over every shelf.
+    #[cfg(feature = "ui-probe")]
+    pub(crate) fn show_overview_fixture(
+        &mut self,
+        titles: Vec<(BrowseTitle, crate::controllers::coordinator::PersonalTitle)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::catalog::library::Collection;
+        use crate::controllers::coordinator::ShelfView;
+        use kinema_core::{
+            library::{CollectionId, CollectionKey},
+            shelves::{DAY_MS, NextUp, Placement, Position, Shelf},
+        };
+        let now = crate::controllers::coordinator::unix_millis();
+        let mut placements = Vec::new();
+        let mut rows = Vec::new();
+        let mut rest = titles.clone().into_iter();
+        for (shelf, count, total) in [
+            (Shelf::Continue, 4, 4),
+            (Shelf::Watchlist, 4, 42),
+            (Shelf::CaughtUp, 2, 2),
+            (Shelf::Watched, 2, 2),
+        ] {
+            let shown: Vec<_> = rest.by_ref().take(count).collect();
+            if shown.is_empty() {
+                continue;
+            }
+            for (index, (title, personal)) in shown.iter().enumerate() {
+                let index = index as i64;
+                let next = (shelf == Shelf::Continue).then(|| NextUp {
+                    episode: (title.kind() == MediaKind::Series).then_some((2, 4)),
+                    position: (index != 3).then_some(Position {
+                        at_ms: (index + 1) * 24 * 60_000,
+                        duration_ms: Some(118 * 60_000),
+                        updated_at: now,
+                    }),
+                    new_episode: index == 3,
+                });
+                placements.push((
+                    personal.title_id,
+                    Placement {
+                        shelf: Some(shelf),
+                        next,
+                        next_air_day: (shelf == Shelf::CaughtUp)
+                            .then_some(now / DAY_MS + 1 + index * 40),
+                        ..Placement::default()
+                    },
+                ));
+            }
+            rows.push(ShelfView {
+                shelf,
+                total,
+                titles: shown.into_iter().map(|(title, _)| title).collect(),
+            });
+        }
+        let named = [
+            (1, CollectionKey::Watchlist, None),
+            (2, CollectionKey::Favorites, None),
+        ]
+        .into_iter()
+        .chain(CollectionId::new(3).map(|id| {
+            (
+                3,
+                CollectionKey::Custom(id),
+                Some("Horror night".to_owned()),
+            )
+        }));
+        let collections = named
+            .map(|(id, key, name)| Collection {
+                id,
+                key,
+                name,
+                created_at: 0,
+                count: 0,
+            })
+            .collect();
+        self.coordinator.update(cx, |c, cx| {
+            for (title, personal) in titles {
+                c.fixture_personal(&title, personal, Vec::new());
+            }
+            c.fixture_my_kinema(rows, collections, placements);
+            cx.notify();
+        });
+        self.switch_scope(Scope::MyKinema, window, cx);
     }
     /// Native fixture seam: open the seeded Discover page.
     #[cfg(feature = "ui-probe")]
@@ -112,8 +201,13 @@ impl MainWindow {
         }
         self.browse
             .update(cx, |b, cx| b.set_scope(scope, window, cx));
+        self.sync_search(cx);
+    }
+    /// The search field shows the text of the page that is open now.
+    pub(super) fn sync_search(&mut self, cx: &mut Context<Self>) {
+        let scope = self.browse.read(cx).scope();
         let (text, placeholder) = match scope {
-            Scope::Library => (
+            Scope::MyKinema => (
                 self.browse.read(cx).library_search().to_owned(),
                 scope.search_placeholder(),
             ),
@@ -203,8 +297,8 @@ impl MainWindow {
         let status = self.coordinator.read(cx).library_export_status()?.clone();
         let (tone, label, message) = match &status {
             ExportStatus::Running => return None,
-            ExportStatus::Done(message) => (AlertTone::Success, "Library exported", message),
-            ExportStatus::Failed(message) => (AlertTone::Error, "Library export failed", message),
+            ExportStatus::Done(message) => (AlertTone::Success, "Personal data exported", message),
+            ExportStatus::Failed(message) => (AlertTone::Error, "Export failed", message),
         };
         let coordinator = self.coordinator.downgrade();
         let spec = ToastSpec::new("library-export", tone, label)
@@ -232,7 +326,7 @@ impl MainWindow {
             let failed = c.personal_notice_failed();
             (
                 c.personal_notice.clone()?,
-                c.personal_notice_label,
+                c.personal_notice_label.clone(),
                 failed,
                 failed && c.can_retry_personal_write(),
                 !failed && c.can_undo_personal_write(),
@@ -255,8 +349,8 @@ impl MainWindow {
             }
         };
         let label = label.unwrap_or(match tone {
-            AlertTone::Error => "Couldn’t save change",
-            _ => "Library updated",
+            AlertTone::Error => "Couldn’t save change".into(),
+            _ => "Saved".into(),
         });
         let mut spec = ToastSpec::new("personal-notice", tone, label)
             .body(message)
@@ -357,8 +451,9 @@ impl MainWindow {
     }
     pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
         match &self.route {
-            Route::Browse if self.browse.read(cx).scope() == Scope::Library => {
-                self.browse.update(cx, |b, cx| b.reload_library(cx))
+            Route::Browse if self.browse.read(cx).scope() == Scope::MyKinema => {
+                self.browse.update(cx, |b, cx| b.reload_library(cx));
+                self.coordinator.update(cx, |c, cx| c.revisit_my_kinema(cx));
             }
             Route::Browse if self.browse.read(cx).scope() == Scope::Discover => {
                 self.coordinator.update(cx, |c, cx| c.refresh_discover(cx))
@@ -389,8 +484,9 @@ impl MainWindow {
         // Detail may have acquired metadata that changes derived watch status, sort
         // or titles; re-run the same local query (no remote request, loaded range
         // retained by the coordinator) before focus returns to the grid.
-        if self.browse.read(cx).scope() == Scope::Library {
+        if self.browse.read(cx).scope() == Scope::MyKinema {
             self.browse.update(cx, |b, cx| b.reload_library(cx));
+            self.coordinator.update(cx, |c, cx| c.revisit_my_kinema(cx));
         }
         self.browse.update(cx, |b, cx| b.restore_focus(window, cx));
         cx.notify();

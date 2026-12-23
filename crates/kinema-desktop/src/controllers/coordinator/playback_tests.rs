@@ -142,7 +142,7 @@ mod integration {
                     dismissed: false,
                     title_id: required(TitleId::new(1)),
                     kind: MediaKind::Movie,
-                    added_at: None,
+                    collections: crate::catalog::library::watchlisted(None),
                     movie_watch: snapshot(None).watch,
                     playback_progress: Some(snapshot(None)),
                     show_summary: None,

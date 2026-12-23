@@ -50,7 +50,7 @@ use crate::{
 
 actions!(design_lab, [NextFocus, PreviousFocus]);
 
-const SCENES: [&str; 69] = [
+const SCENES: [&str; 71] = [
     "patterns",
     "patterns-states",
     "detail-live-tmdb-movie",
@@ -59,6 +59,9 @@ const SCENES: [&str; 69] = [
     "detail-live-tmdb-series-streams",
     "detail-live-no-art",
     "library-live",
+    // My Kinema as it opens: shelves, progress and air dates.
+    "library-live-overview",
+    "library-live-overview-empty",
     "library-live-filtered",
     "library-live-empty",
     // Library with a global notice and a personal confirmation as toasts.
@@ -326,7 +329,7 @@ pub fn run_native() {
                             "Zero Hour",
                         ];
                         let mut entries = Vec::new();
-                        if scene != "library-live-empty" {
+                        if !scene.ends_with("-empty") {
                             for (i, name) in names.iter().enumerate() {
                                 let series = i % 3 == 0;
                                 let id = 100 + i as i64;
@@ -376,7 +379,7 @@ pub fn run_native() {
                                     title_id: TitleId::new(id)
                                         .unwrap_or_else(|| panic!("fixture id")),
                                     kind: metadata.kind,
-                                    added_at: Some(1_700_000_000_000 + i as i64),
+                                    collections: crate::catalog::library::watchlisted(Some(1_700_000_000_000 + i as i64)),
                                     has_resume: false,
                                     playback_progress: None,
                                     movie_watch: (!series).then_some(WatchState {
@@ -432,7 +435,7 @@ pub fn run_native() {
                                     "Embedded playback failed. Try another player in Settings.",
                                 );
                                 c.personal_notice = Some("North Harbor".into());
-                                c.personal_notice_label = Some("Added to Library");
+                                c.personal_notice_label = Some("Added to Watchlist".into());
                             }
                             c
                         });
@@ -449,7 +452,11 @@ pub fn run_native() {
                             ""
                         };
                         let mut main = main;
-                        main.show_library_fixture(entries, filters, search, window, cx);
+                        if scene.starts_with("library-live-overview") {
+                            main.show_overview_fixture(entries, window, cx);
+                        } else {
+                            main.show_library_fixture(entries, filters, search, window, cx);
+                        }
                         main
                     })
                 })

@@ -6,7 +6,6 @@
 
 pub mod ambient_background;
 pub mod filter_panel;
-pub mod library_toggle;
 pub mod media_card;
 mod media_hero;
 pub mod overlay;
@@ -20,6 +19,7 @@ pub mod thumb;
 pub mod toolbar;
 pub mod watch_mark;
 pub mod watched_toggle;
+pub mod watchlist_toggle;
 pub mod window_frame;
 
 pub use media_hero::{MediaHero, MetaItem, POSTER_ASPECT, uses_over_art};

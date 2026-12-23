@@ -54,6 +54,7 @@ The Lamp fonts have no ★ (U+2605); draw ratings with the `star` glyph.
 | `fullscreen-exit` | [`corners-in`](https://phosphoricons.com/?q=corners-in) |  |
 | `grid` | [`squares-four`](https://phosphoricons.com/?q=squares-four) | Board |
 | `grip` | [`dots-six-vertical`](https://phosphoricons.com/?q=dots-six-vertical) | Drag handle |
+| `heart` | [`heart`](https://phosphoricons.com/?q=heart) | Favorite; fill when on |
 | `history` | [`clock-counter-clockwise`](https://phosphoricons.com/?q=clock-counter-clockwise) | Board |
 | `info` | [`info`](https://phosphoricons.com/?q=info) |  |
 | `key` | [`key`](https://phosphoricons.com/?q=key) |  |
@@ -137,6 +138,7 @@ Transport controls (play, pause, skip, stop) default to Fill, as on the board.
 | `IconName::Refresh` | `refresh.regular.svg` |
 | `IconName::Search` | `search.regular.svg` |
 | `IconName::Settings` | `settings.regular.svg` |
+| `IconName::Heart` | `heart.regular.svg` |
 | `IconName::Star` | `star.regular.svg` |
 | `IconName::Stop` | `stop.fill.svg` |
 | `IconName::Transfers` | `transfers.regular.svg` |
