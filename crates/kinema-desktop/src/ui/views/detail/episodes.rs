@@ -15,7 +15,7 @@ use crate::{
     ui::blocks::thumb::{Thumb, ThumbState},
     ui::blocks::watch_mark::{WatchMark, WatchMarkState},
     ui::motion::interaction::StateFill,
-    ui::primitives::{Pressable, Tabs},
+    ui::primitives::{Pressable, Tabs, WindowedRows},
 };
 use kinema_core::watch_progress::{self, Tally, WatchedState};
 
@@ -940,8 +940,12 @@ impl Detail {
 
     /// Episodes below the details: season tabs and a responsive card grid.
     /// Clicking a card opens the Streams page for that episode.
-    pub(super) fn episodes_section(&mut self, width: Pixels, cx: &mut Context<Self>) -> AnyElement {
-        let tile = episode_grid(width).item_width();
+    pub(super) fn episodes_section(
+        &mut self,
+        width: Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let episodes = self.episodes(cx);
         let (loaded, busy, error) = self.episodes_load(cx);
         let sel = selection(loaded, episodes.is_empty(), error.is_some(), busy);
@@ -983,35 +987,93 @@ impl Detail {
             view = view.hint(error.clone());
         }
         if sel.state == ViewState::Content {
-            #[cfg(all(test, feature = "ui-probe-test"))]
-            super::work::count(super::work::Section::EpisodeCards, episodes.len());
-            #[cfg(all(test, feature = "ui-probe-test"))]
-            let _watch = super::work::stopwatch(super::work::Timed::CardLoop);
-            let art = self.episode_art_ctx(self.season.unwrap_or_default(), cx);
-            let cards: Vec<_> = episodes
-                .iter()
-                .cloned()
-                .map(|ep| self.episode_card(ep, tile, next, &art, cx))
-                .collect();
-            view = view.content(episode_grid(width).children(cards));
+            view = view.content(self.episode_rows(episodes, width, next, window, cx));
         }
         column.child(view).into_any_element()
+    }
+
+    /// The open season's cards. A season can hold hundreds of episodes, so
+    /// only the rows near the viewport are built.
+    fn episode_rows(
+        &self,
+        episodes: Rc<Vec<CatalogEpisode>>,
+        width: Pixels,
+        next: Option<(u32, u32)>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> WindowedRows {
+        let cols = episode_grid(width).columns();
+        let art = self.episode_art_ctx(self.season.unwrap_or_default(), cx);
+        let keep: Vec<usize> = episodes
+            .iter()
+            .enumerate()
+            .filter(|(_, ep)| {
+                let key = (ep.season, ep.number);
+                self.episode_menu == Some(key)
+                    || self
+                        .episode_focus
+                        .get(&key)
+                        .is_some_and(|f| f.is_focused(window) || f.contains_focused(window, cx))
+            })
+            .map(|(index, _)| index / cols)
+            .collect();
+        let weak = cx.entity().downgrade();
+        WindowedRows::new(
+            episodes.len().div_ceil(cols),
+            width,
+            geometry::EPISODE_GRID_GAP,
+            move |row, _, cx| {
+                weak.update(cx, |this, cx| {
+                    let first = row * cols;
+                    let range = first..(first + cols).min(episodes.len());
+                    #[cfg(all(test, feature = "ui-probe-test"))]
+                    super::work::count(super::work::Section::EpisodeCards, range.len());
+                    #[cfg(all(test, feature = "ui-probe-test"))]
+                    let _watch = super::work::stopwatch(super::work::Timed::CardLoop);
+                    let grid = episode_grid(width);
+                    let tile = grid.item_width();
+                    let cards: Vec<_> = range
+                        .map(|index| {
+                            this.episode_card(
+                                episodes[index].clone(),
+                                (index + 1, episodes.len()),
+                                tile,
+                                next,
+                                &art,
+                                cx,
+                            )
+                        })
+                        .collect();
+                    grid.children(cards).into_any_element()
+                })
+                .unwrap_or_else(|_| div().into_any_element())
+            },
+        )
+        .keep(keep)
+    }
+
+    pub(super) fn episode_focus_handle(
+        &mut self,
+        key: (u32, u32),
+        cx: &mut Context<Self>,
+    ) -> FocusHandle {
+        self.episode_focus
+            .entry(key)
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
     }
 
     fn episode_card(
         &mut self,
         ep: CatalogEpisode,
+        (position, total): (usize, usize),
         tile: Pixels,
         next: Option<(u32, u32)>,
         art: &EpisodeArtCtx,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = *theme::palette(cx);
-        let focus = self
-            .episode_focus
-            .entry((ep.season, ep.number))
-            .or_insert_with(|| cx.focus_handle().tab_stop(true))
-            .clone();
+        let focus = self.episode_focus_handle((ep.season, ep.number), cx);
         let click_focus = focus.clone();
         let name = episode_name(&ep);
         let marker = episode_marker(&ep);
@@ -1110,6 +1172,9 @@ impl Detail {
         let progress_items = self.progress_menu(Some((ep.season, ep.number)), cx);
         let card = Pressable::new(("episode", id), Role::ListItem)
             .name(format!("{marker} {name}"))
+            // Only cards near the viewport are in the accessibility tree.
+            .aria_position_in_set(position)
+            .aria_size_of_set(total)
             .focus_handle(focus)
             .debug_selector(move || format!("episode-{id}"))
             .w(tile)
@@ -1136,7 +1201,8 @@ impl Detail {
                     .child(still)
                     .child(body),
             )
-            .context_menu(("episode-menu", id), move |_, _| {
+            .context_menu(("episode-menu", id), move |_, cx| {
+                let _ = find.update(cx, |s, _| s.episode_menu = Some((ep.season, ep.number)));
                 let mut items = vec![
                     menu_item(labels::PLAY, {
                         let find = find.clone();

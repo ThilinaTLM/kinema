@@ -201,6 +201,9 @@ pub(crate) struct Detail {
     selected: Option<usize>,
     stream_focus: Vec<FocusHandle>,
     episode_focus: HashMap<(u32, u32), FocusHandle>,
+    /// Episode whose context menu opened last. Its card stays built while
+    /// scrolled away, because the open menu lives in it.
+    episode_menu: Option<(u32, u32)>,
     inline: Option<usize>,
     /// Inline playback session and the candidate index it plays; dropping
     /// it cancels its preparation/launch.
@@ -339,6 +342,7 @@ impl Detail {
             selected: None,
             stream_focus: Vec::new(),
             episode_focus: HashMap::new(),
+            episode_menu: None,
             inline: None,
             play: None,
             play_subscriptions: Vec::new(),
@@ -1106,13 +1110,13 @@ impl Detail {
         } else if !self.pending_return_focus {
             None
         } else if self.is_series() {
+            // The card may be scrolled away and not built: focusing its handle
+            // is what builds it.
+            let episodes = self.episodes(cx);
             self.episode_return_focus
-                .and_then(|key| self.episode_focus.get(&key).cloned())
-                .or_else(|| {
-                    self.episodes(cx)
-                        .first()
-                        .and_then(|e| self.episode_focus.get(&(e.season, e.number)).cloned())
-                })
+                .filter(|key| episodes.iter().any(|e| (e.season, e.number) == *key))
+                .or_else(|| episodes.first().map(|e| (e.season, e.number)))
+                .map(|key| self.episode_focus_handle(key, cx))
         } else {
             Some(self.primary_focus.clone())
         };

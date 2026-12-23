@@ -334,7 +334,7 @@ impl Detail {
         if self.is_series() {
             #[cfg(all(test, feature = "ui-probe-test"))]
             let _watch = super::work::stopwatch(super::work::Timed::EpisodesSection);
-            let episodes = self.episodes_section(width, cx);
+            let episodes = self.episodes_section(width, window, cx);
             scroll = scroll
                 .child(body_shell(episodes, gutter))
                 .child(body_shell(facts, gutter));
