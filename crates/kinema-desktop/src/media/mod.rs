@@ -120,7 +120,7 @@ pub struct CleanupReport {
     pub freed_bytes: u64,
     pub protected_files: usize,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UsageSnapshot {
     pub reserved_bytes: u64,
     pub limit_bytes: u64,

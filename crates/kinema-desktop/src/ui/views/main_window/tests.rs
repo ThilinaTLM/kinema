@@ -1164,3 +1164,47 @@ fn dismissing_a_card_hides_it_and_undo_brings_it_back(cx: &mut TestAppContext) {
     assert_eq!(browse.read_with(cx, |b, _| b.card_keys()), before);
     coordinator.read_with(cx, |c, _| assert!(!c.can_undo_personal_write()));
 }
+
+#[gpui::test]
+fn the_grid_follows_coordinator_notifications_and_nothing_else(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        theme::init(cx);
+        theme::set_reduce_motion(true, cx);
+        bind_keys(cx);
+    });
+    let titles = (1..=4)
+        .map(|id| BrowseTitle::Tmdb(movie(id, &format!("Movie {id}"))))
+        .collect();
+    let coordinator = cx.new(|cx| AppCoordinator::fixture(titles, None, cx));
+    let main =
+        cx.add_window(|window, cx| MainWindow::with_coordinator(coordinator.clone(), window, cx));
+    draw(main, cx);
+    let keys = |cx: &mut TestAppContext| {
+        main.read_with(cx, |m, cx| m.browse.read(cx).card_keys())
+            .unwrap()
+    };
+    let before = keys(cx);
+    assert!(before.len() > 1);
+    // A frame without a notification (scrolling, hover) reuses the cells.
+    coordinator.update(cx, |c, _| {
+        c.titles.pop();
+    });
+    draw(main, cx);
+    assert_eq!(keys(cx), before);
+    coordinator.update(cx, |_, cx| cx.notify());
+    draw(main, cx);
+    assert_eq!(keys(cx), before[..before.len() - 1]);
+    // View-owned inputs rebuild without the coordinator.
+    coordinator.update(cx, |c, _| {
+        c.titles.pop();
+    });
+    main.update(cx, |m, _, cx| {
+        m.browse.update(cx, |b, cx| {
+            b.sort = Sort::Title;
+            cx.notify();
+        })
+    })
+    .unwrap();
+    draw(main, cx);
+    assert_eq!(keys(cx).len(), before.len() - 2);
+}

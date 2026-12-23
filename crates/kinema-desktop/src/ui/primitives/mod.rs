@@ -30,6 +30,7 @@ pub mod tabs;
 pub mod text_input;
 pub mod toast;
 pub mod tooltip;
+pub mod windowed_rows;
 
 mod card;
 mod carousel;
@@ -55,3 +56,4 @@ pub use section::Section;
 pub use skeleton::{Skeleton, SkeletonShape, SkeletonText};
 pub use spinner::Spinner;
 pub use tabs::Tabs;
+pub use windowed_rows::WindowedRows;

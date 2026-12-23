@@ -589,11 +589,17 @@ sizes of their own.
 | `Cluster::new(gap)` | A wrapping row (chips, facts, headings with notes) | `.row_gap(gap)`, `.align`, `.justify` |
 | `Split::new(side_width)` | Children in a main pane that takes the free width, `.side(..)` beside it | `.placement(Start/End)`, `.collapsed(bool)` stacks the side panel below (above for `Start`); `.gap(..)` spaces the panes |
 | `ResponsiveGrid::new(width, GridSpec)` | A wrapping row of equal-width items | `.row_gap(gap)`; read `.columns()` and `.item_width()` to size items and limit rows |
+| `WindowedRows::new(count, width, gap, row)` | Equal-height rows in a page that scrolls as a whole; builds only those near the clip | `.keep(rows)`: the rows holding focus or an open menu, which stay built with their neighbours |
 
 - `Stack`, `Cluster` and `ResponsiveGrid` forward `Element` to their `div`:
   they take `.id`, `.role`, listeners, `Styled` calls and children like a
   `div`, add no element to the tree, and carry no role. Call their own
   setters (`row_gap`, `align`) before `.id(..)`.
+- `WindowedRows` (`ui::primitives::windowed_rows`) builds rows during prepaint,
+  and only built rows are in the accessibility tree: give items
+  `.aria_position_in_set` and `.aria_size_of_set`. Focusing the handle of an
+  item that is not built works if its row is passed to `.keep` on the next
+  render.
 - **All column math is `grid_columns(width, GridSpec)`**: the fewest columns
   whose items are at most `max` wide, never so many that they get narrower
   than `min`, never fewer than `min_columns`, items sharing the width minus

@@ -207,6 +207,9 @@ The `ui::blocks::window_frame` block owns all of it; views only place
 - **Series order:** hero → Episodes (season tabs, or wrapping season tiles
   with progress for long series, a next-up highlight, and **Continue S1 E3**
   in the hero) → About → Cast → Similar.
+- **Only the episode rows near the viewport are built** (`WindowedRows`),
+  because a season can hold hundreds of episodes. Tab still visits every
+  episode in order from any scroll position.
 - **Season header:** the season tabs' labels and lamp underline sit on the
   content's left edge (the tab padding hangs into the gutter). Under them
   the season overview across the full content width, clamped to two lines;
@@ -650,7 +653,17 @@ over it), aligned with the header's right edge, newest on top.
   scrolling. Never cache GPUI elements themselves. Keep invalidation
   conservative, because a stale UI is worse than an extra render.
 - Virtualize long collections. Do not trade away keyboard focus or tab stops for
-  virtualization.
+  virtualization. A list that owns its scroller uses GPUI's `uniform_list`;
+  equal-height rows inside a page that scrolls as a whole use
+  [`WindowedRows`](design-system.md#layout-primitives-uiprimitiveslayout), which
+  keeps both ends and the focused row built.
+- **Notify only when a shown value changed.** The coordinator is observed by
+  every window, so each notification redraws them. Media telemetry arrives
+  every second and is dropped when it repeats what is shown (the smoothed
+  transfer speed counts, because it keeps falling after bytes stop).
+- **Mutating the coordinator must notify.** Browse rebuilds its cells only
+  after a coordinator notification or when its own inputs change, not on every
+  scroll or hover frame.
 - **Cached views** (`Entity::cached(style)`) skip render, layout, prepaint and
   paint while nothing they read changed. Vendored patch 0015 makes them safe
   for accessibility: a reused view keeps its nodes, focus and actions. Rules:

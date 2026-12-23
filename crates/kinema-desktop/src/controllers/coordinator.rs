@@ -403,6 +403,8 @@ pub struct AppCoordinator {
     player_titles: std::collections::HashMap<String, kinema_core::media::PlaybackTitle>,
     rates: kinema_core::transfer_rate::RateTracker,
     rate_epoch: std::time::Instant,
+    /// Speed when telemetry last arrived; it keeps falling after bytes stop.
+    telemetry_speed: u64,
     // ── detail: provider-scoped recommendation page ──
     pub(crate) similar: Resource<crate::tmdb::TmdbPage>,
     similar_request: Option<(TmdbQuery, u64)>,
@@ -454,6 +456,7 @@ impl AppCoordinator {
             player_titles: Default::default(),
             rates: Default::default(),
             rate_epoch: std::time::Instant::now(),
+            telemetry_speed: 0,
             settings: None,
             accepted_settings: None,
             tmdb_credential: None,
@@ -556,6 +559,7 @@ impl AppCoordinator {
             player_titles: Default::default(),
             rates: Default::default(),
             rate_epoch: std::time::Instant::now(),
+            telemetry_speed: 0,
             settings: Some(Settings::default()),
             accepted_settings: Some(Settings::default()),
             tmdb_credential: None,
@@ -1103,9 +1107,8 @@ impl AppCoordinator {
             .ok()
             .map(|a| std::iter::from_fn(|| a.poll()).collect())
             .unwrap_or_default();
-        changed |= !events.is_empty();
         for event in events {
-            self.apply_app(event, cx);
+            changed |= self.apply_app_changes(event, cx);
         }
         self.retry_embedded_releases(cx);
         self.retry_playback_progress(cx);
@@ -1113,6 +1116,28 @@ impl AppCoordinator {
         if changed {
             cx.notify();
         }
+    }
+    /// Applies `event`; false when it was telemetry that repeats what is shown.
+    /// Telemetry arrives every second for as long as the media service runs, and
+    /// each notification redraws every window that observes this entity.
+    fn apply_app_changes(&mut self, event: AppEvent, cx: &mut Context<Self>) -> bool {
+        let changed = match &event.outcome {
+            AppOutcome::Usage(usage) => self.usage.as_ref() != Some(usage),
+            AppOutcome::SessionUpdates(updates) => updates.iter().any(|update| {
+                self.sessions
+                    .iter()
+                    .find(|row| row.session.id == update.id)
+                    .is_some_and(|row| {
+                        row.origin != update.origin
+                            || row.progress != update.progress
+                            || row.can_reveal != update.can_reveal
+                    })
+            }),
+            _ => true,
+        };
+        self.apply_app(event, cx);
+        let speed = self.transfer_bytes_per_second();
+        std::mem::replace(&mut self.telemetry_speed, speed) != speed || changed
     }
     fn apply_app(&mut self, event: AppEvent, cx: &mut Context<Self>) {
         // Usage/invalidation are unsolicited; don't consume command bookkeeping.
@@ -2737,6 +2762,60 @@ mod session_tests {
                 cx,
             );
             assert!(!c.needs_quit_confirmation());
+        });
+    }
+
+    #[test]
+    fn repeated_telemetry_is_not_a_change_until_a_shown_value_moves() {
+        let mut cx = gpui::TestAppContext::single();
+        let coordinator = cx.new(|cx| AppCoordinator::fixture(vec![], None, cx));
+        coordinator.update(&mut cx, |c, cx| {
+            c.fixture_lease("one", "http://127.0.0.1/one");
+            let event = |outcome| AppEvent {
+                generation: 0,
+                outcome,
+            };
+            let usage = |downloaded_bytes| {
+                event(AppOutcome::Usage(crate::media::UsageSnapshot {
+                    reserved_bytes: 10,
+                    limit_bytes: 100,
+                    downloaded_bytes,
+                }))
+            };
+            let progress = |downloaded_bytes| {
+                event(AppOutcome::SessionUpdates(vec![
+                    crate::media::SessionUpdate {
+                        id: "one".into(),
+                        origin: crate::media::SessionOrigin::Remote,
+                        progress: Some(crate::media::SessionProgress {
+                            downloaded_bytes,
+                            total_bytes: 10_000,
+                        }),
+                        can_reveal: true,
+                    },
+                ]))
+            };
+            assert!(c.apply_app_changes(usage(1), cx), "first value");
+            assert!(!c.apply_app_changes(usage(1), cx), "same usage");
+            assert!(c.apply_app_changes(usage(2), cx), "new usage");
+            assert!(c.apply_app_changes(progress(0), cx), "first progress");
+            assert!(!c.apply_app_changes(progress(0), cx), "same progress");
+            // A speed was measured; bytes then stop. The shown speed still
+            // falls, so the repeated progress has to reach the toolbar.
+            c.rate_epoch -= std::time::Duration::from_secs(1);
+            assert!(c.apply_app_changes(progress(5_000), cx));
+            assert!(c.transfer_bytes_per_second() > 0);
+            c.rate_epoch -= std::time::Duration::from_secs(1);
+            assert!(c.apply_app_changes(progress(5_000), cx), "speed fell");
+            for _ in 0..60 {
+                c.rate_epoch -= std::time::Duration::from_secs(1);
+                c.apply_app_changes(progress(5_000), cx);
+            }
+            assert_eq!(c.transfer_bytes_per_second(), 0);
+            c.rate_epoch -= std::time::Duration::from_secs(1);
+            assert!(!c.apply_app_changes(progress(5_000), cx), "idle again");
+            // Everything that is not telemetry still notifies.
+            assert!(c.apply_app_changes(event(AppOutcome::Released { id: "one".into() }), cx));
         });
     }
 

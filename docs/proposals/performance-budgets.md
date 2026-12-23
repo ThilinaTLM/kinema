@@ -15,8 +15,8 @@ complexity "for performance" cannot be judged.
   and render cadence. Earlier investigations found occasional dips in the rate
   of accepted images and stalls from the cache pausing. These were not
   correlated with seeks, resizes or UI stalls.
-- **Detail scrolling** was improved by deriving view models once per revision.
-  The next step would be episode rows that are aware of the viewport.
+- **Detail scrolling** derives view models once per revision and builds only
+  the episode rows near the viewport.
 - **CI** caching (rust-cache + sccache) has not been measured.
 
 ## Recommendation

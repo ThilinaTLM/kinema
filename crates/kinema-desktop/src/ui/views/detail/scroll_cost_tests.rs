@@ -329,9 +329,11 @@ fn wheel_scroll_reuses_personal_state_and_season_summaries(cx: &mut TestAppConte
         let (window, _, mut visual) = window_for(shape, true, cx);
         let c = measure_scroll(window, &mut visual);
         let name = shape.label;
+        // A step draws twice, at most 8 of 3-4 card rows each, however long
+        // the season is.
         assert!(
-            c.cards >= count_for(shape, 1) as usize,
-            "{name}: cards still built"
+            c.cards > 0 && c.cards <= 64,
+            "{name}: only cards near the viewport are built: {c:?}"
         );
         // Check raw totals: integer per-step averages could round a single
         // unwanted rebuild down to zero and hide an invalidation regression.
@@ -692,4 +694,130 @@ fn loading_failed_and_pending_states_stay_distinct(cx: &mut TestAppContext) {
         }
     );
     assert_snapshot_matches_direct(window, &mut visual, "after state changes");
+}
+
+// ---------------------------------------------------------------------------
+// Only the rows near the viewport are built.
+
+const LONG: Shape = Shape {
+    label: "one season x 150",
+    seasons: 1,
+    per_season: 150,
+    first_season: 150,
+};
+fn focused_episode(window: WindowHandle<Detail>, visual: &mut VisualTestContext) -> Option<u32> {
+    window
+        .update(visual, |d, window, _| {
+            d.episode_focus
+                .iter()
+                .find(|(_, focus)| focus.is_focused(window))
+                .map(|((_, number), _)| *number)
+        })
+        .unwrap_or_else(|e| panic!("focused:{e}"))
+}
+fn focus_episode(window: WindowHandle<Detail>, number: u32, visual: &mut VisualTestContext) {
+    window
+        .update(visual, |d, window, cx| {
+            d.episode_focus_handle((1, number), cx).focus(window, cx);
+        })
+        .unwrap_or_else(|e| panic!("focus:{e}"));
+    draw(window, visual);
+}
+fn tab(window: WindowHandle<Detail>, forward: bool, visual: &mut VisualTestContext) {
+    window
+        .update(visual, |_, window, cx| {
+            if forward {
+                window.focus_next(cx);
+            } else {
+                window.focus_prev(cx);
+            }
+        })
+        .unwrap_or_else(|e| panic!("tab:{e}"));
+    draw(window, visual);
+}
+
+#[gpui::test]
+fn tab_visits_every_episode_in_order_without_scrolling(cx: &mut TestAppContext) {
+    let (window, _, mut visual) = window_for(LONG, true, cx);
+    assert!(
+        visual.debug_bounds("episode-75").is_none(),
+        "a card far below the viewport is not built"
+    );
+    for forward in [true, false] {
+        let (from, to) = if forward { (1, 150) } else { (150, 1) };
+        focus_episode(window, from, &mut visual);
+        let mut seen = vec![from];
+        // Each card has two stops: itself and its watched mark.
+        for _ in 0..2 * 149 {
+            tab(window, forward, &mut visual);
+            if let Some(number) = focused_episode(window, &mut visual) {
+                seen.push(number);
+            }
+        }
+        let expected: Vec<u32> = if forward {
+            (from..=to).collect()
+        } else {
+            (to..=from).rev().collect()
+        };
+        assert_eq!(seen, expected, "forward: {forward}");
+    }
+}
+
+#[gpui::test]
+fn scrolling_builds_the_cards_in_view_at_their_place(cx: &mut TestAppContext) {
+    let (window, _, mut visual) = window_for(LONG, true, cx);
+    let first = visual
+        .debug_bounds("episode-1")
+        .unwrap_or_else(|| panic!("first card"));
+    let second_row = (2..=150)
+        .find_map(|n| {
+            let selector: &'static str = Box::leak(format!("episode-{n}").into_boxed_str());
+            visual
+                .debug_bounds(selector)
+                .filter(|b| b.top() > first.top())
+                .map(|b| (n - 1, b.top() - first.top()))
+        })
+        .unwrap_or_else(|| panic!("a second row"));
+    let (cols, pitch) = second_row;
+    let row = 74 / cols;
+    window
+        .update(&mut visual, |d, _, cx| {
+            let offset = first.top() + pitch * row as f32 - px(200.);
+            d.scroll.set_offset(point(px(0.), -offset));
+            cx.notify();
+        })
+        .unwrap_or_else(|e| panic!("scroll:{e}"));
+    draw(window, &mut visual);
+    let card = visual
+        .debug_bounds("episode-75")
+        .unwrap_or_else(|| panic!("the card scrolled into view is built"));
+    let expected = px(200.);
+    assert!(
+        (card.top() - expected).abs() < px(1.),
+        "{:?} is not where a fully built grid puts it ({expected:?})",
+        card.top()
+    );
+    assert!(visual.debug_bounds("episode-40").is_none(), "rows above");
+    assert!(visual.debug_bounds("episode-110").is_none(), "rows below");
+}
+
+#[gpui::test]
+fn back_from_streams_focuses_a_card_that_is_scrolled_away(cx: &mut TestAppContext) {
+    let (window, _, mut visual) = window_for(LONG, true, cx);
+    window
+        .update(&mut visual, |d, _, cx| {
+            let episode = d.episodes(cx)[119].clone();
+            d.open_episode(episode, cx);
+        })
+        .unwrap_or_else(|e| panic!("open:{e}"));
+    draw(window, &mut visual);
+    window
+        .update(&mut visual, |d, _, cx| assert!(d.go_back(cx)))
+        .unwrap_or_else(|e| panic!("back:{e}"));
+    draw(window, &mut visual);
+    draw(window, &mut visual);
+    assert_eq!(focused_episode(window, &mut visual), Some(120));
+    tab(window, true, &mut visual);
+    tab(window, true, &mut visual);
+    assert_eq!(focused_episode(window, &mut visual), Some(121));
 }

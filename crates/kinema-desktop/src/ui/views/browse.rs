@@ -189,6 +189,20 @@ type Subject = (
     Option<BrowseFilters>,
 );
 
+/// Everything the cells are derived from. While it is unchanged, a frame (one
+/// scroll step, one hover) reuses the cells instead of comparing every loaded
+/// title again.
+#[derive(Clone, PartialEq)]
+struct SyncKey {
+    /// Coordinator notifications seen: titles, personal state, settings.
+    revision: u64,
+    subject: Subject,
+    sort: Sort,
+    /// Discover rows show a number of cards that depends on both.
+    discover_cols: usize,
+    expanded: HashSet<RowKey>,
+}
+
 struct Cell {
     title: BrowseTitle,
     card: Entity<PosterCard>,
@@ -198,6 +212,10 @@ struct Cell {
 pub(crate) struct Browse {
     coordinator: Entity<AppCoordinator>,
     cells: Vec<Cell>,
+    /// Bumped by every coordinator notification.
+    revision: u64,
+    /// What `cells` was last built from; `None` rebuilds on the next frame.
+    synced: Option<SyncKey>,
     pub sort: Sort,
     scroll: UniformListScrollHandle,
     wheel: SmoothWheel,
@@ -259,10 +277,15 @@ impl Browse {
         }
     }
     pub fn new(coordinator: Entity<AppCoordinator>, cx: &mut Context<Self>) -> Self {
-        let observation = cx.observe(&coordinator, |_, _, cx| cx.notify());
+        let observation = cx.observe(&coordinator, |this: &mut Self, _, cx| {
+            this.revision += 1;
+            cx.notify();
+        });
         Self {
             coordinator,
             cells: Vec::new(),
+            revision: 0,
+            synced: None,
             sort: Sort::default(),
             scroll: UniformListScrollHandle::new(),
             wheel: SmoothWheel::new(),
@@ -384,6 +407,7 @@ impl Browse {
         self.pending_scroll = Some(ctx.scroll_row).filter(|row| *row > 0);
         // Cards belong to one scope; the other's list is rebuilt from its source.
         self.cells.clear();
+        self.synced = None;
         self.subject = self.current_subject(cx);
         self.last_visible = Default::default();
         self.page_request_generation = None;
@@ -511,6 +535,17 @@ impl Browse {
             Scope::Browse => c.note_browse_touched(touched),
             Scope::Library => {}
         });
+        let key = SyncKey {
+            revision: self.revision,
+            subject: subject.clone(),
+            sort: self.sort,
+            discover_cols: self.discover_cols,
+            expanded: self.expanded.clone(),
+        };
+        if self.synced.as_ref() == Some(&key) {
+            return;
+        }
+        self.synced = Some(key);
         if self.scope == Scope::Discover {
             let revision = self.coordinator.read(cx).discover.revision;
             if revision != self.discover_revision {
