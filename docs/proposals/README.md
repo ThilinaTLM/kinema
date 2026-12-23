@@ -107,6 +107,7 @@ What exists today (link the architecture page), and the constraints that apply.
 | [Player enhancements](player-enhancements.md) | playback | Draft |
 | [HDR playback](hdr-playback.md) | playback | Draft |
 | [Watch history and data portability](watch-history-and-portability.md) | data | Draft |
+| [My Kinema: collections, shelves and smart order](my-kinema.md) | data / UI | Accepted |
 | [Title backdrop on Browse](browse-backdrop.md) | UI | Draft |
 | [UI refinements](ui-refinements.md) | UI | Draft |
 | [Visual baselines](visual-baselines.md) | tooling | Draft |
@@ -147,6 +148,8 @@ design. Remove an item once it ships and its rules are in `architecture/`.
 
 **Data**
 
+- [ ] Replace the Library with My Kinema: collections, Continue watching and
+  other history shelves, and smart order: [My Kinema](my-kinema.md)
 - [ ] Import of the Library (export exists) and watch history, with safe
   merging, no credentials, and optional sync across devices:
   [watch history and portability](watch-history-and-portability.md)
