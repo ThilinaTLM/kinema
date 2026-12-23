@@ -794,8 +794,7 @@ fn scrolling_builds_the_cards_in_view_at_their_place(cx: &mut TestAppContext) {
     let expected = px(200.);
     assert!(
         (card.top() - expected).abs() < px(1.),
-        "{:?} is not where a fully built grid puts it ({expected:?})",
-        card.top()
+        "the card is not where a fully built grid puts it"
     );
     assert!(visual.debug_bounds("episode-40").is_none(), "rows above");
     assert!(visual.debug_bounds("episode-110").is_none(), "rows below");
