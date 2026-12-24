@@ -444,18 +444,15 @@ fn executable(path: &Path) -> bool {
             return false;
         }
     };
-    if !metadata.is_file() {
-        return false;
-    }
     #[cfg(unix)]
-    {
+    let has_execute_bit = {
         use std::os::unix::fs::PermissionsExt;
         metadata.permissions().mode() & 0o111 != 0
-    }
+    };
+    // Other systems have no execute bit.
     #[cfg(not(unix))]
-    {
-        true
-    }
+    let has_execute_bit = true;
+    metadata.is_file() && has_execute_bit
 }
 
 #[cfg(test)]

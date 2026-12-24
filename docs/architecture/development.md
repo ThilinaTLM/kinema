@@ -5,7 +5,7 @@ set up that way.
 
 ## Toolchain and workspace
 
-- **Rust 1.97.1** is pinned in `rust-toolchain.toml` (with clippy and rustfmt).
+- **Rust 1.100.1** is pinned in `rust-toolchain.toml` (with clippy and rustfmt).
   The workspace uses edition 2024 and resolver 3.
 - **Shared dependency versions live in the root `[workspace.dependencies]`.**
   Commit intentional `Cargo.lock` changes, and always pass `--locked` so a stale

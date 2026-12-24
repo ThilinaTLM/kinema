@@ -15,7 +15,7 @@ struct Permit;
 impl Permit {
     fn take() -> Option<Self> {
         SLOTS
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n < GLOBAL_SLOTS).then_some(n + 1)
             })
             .ok()

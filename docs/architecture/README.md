@@ -60,7 +60,7 @@ flowchart TB
 | `kinema-desktop` | GPUI presentation (`ui/`), orchestration (`controllers/`), adapters (catalog/SQLite, providers, media server, credentials, settings, desktop integration) | Domain rules that can be pure |
 | `kinema-mpv` | Native libmpv loading, commands, events, decode/render workers, GPU-surface interop. This is the **only** crate allowed to use `unsafe` | Library, SQL or UI knowledge |
 
-The root workspace owns shared dependency versions, the toolchain (Rust 1.97.1,
+The root workspace owns shared dependency versions, the toolchain (Rust 1.100.1,
 edition 2024, resolver 3) and the [vendored GPUI/HAL patches](development.md#vendored-patches).
 
 ## Principles

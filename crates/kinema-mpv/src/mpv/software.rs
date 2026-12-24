@@ -23,7 +23,7 @@ impl Frame {
     /// Swaps red/blue in place, retaining the allocation, row order and alpha.
     /// `Player::take_frame` and the public `pixels` field remain RGBA8.
     pub fn into_bgra_pixels(mut self) -> Vec<u8> {
-        for pixel in self.pixels.chunks_exact_mut(4) {
+        for pixel in self.pixels.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
         }
         self.pixels
@@ -300,7 +300,7 @@ mod tests {
         }
         let frame = surface.frame().unwrap();
         assert_eq!(frame.pixels.len(), 16);
-        for (pixel, color) in frame.pixels.chunks_exact(4).zip(colors) {
+        for (pixel, color) in frame.pixels.as_chunks::<4>().0.iter().zip(colors) {
             assert_eq!(&pixel[..3], &color);
             assert_eq!(pixel[3], 255);
         }
