@@ -115,18 +115,18 @@ jobs:
           sudo apt-get install -y gcc g++ clang pkg-config libfontconfig-dev libwayland-dev \
             libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
             libssl-dev libzstd-dev vulkan-validationlayers libvulkan1
-      - name: Install Rust 1.97.1
-        run: rustup toolchain install 1.97.1 --profile minimal
+      - name: Install Rust 1.100.1
+        run: rustup toolchain install 1.100.1 --profile minimal
       - name: Check the commit carries the release version
         run: |
-          actual=$(cargo +1.97.1 metadata --no-deps --format-version 1 --locked \
+          actual=$(cargo +1.100.1 metadata --no-deps --format-version 1 --locked \
             | jq -r '.packages[] | select(.name == "kinema-desktop") | .version')
           if [ "$actual" != "$VERSION" ]; then
             echo "::error::Release commit has version $actual, expected $VERSION"
             exit 1
           fi
       - name: Build kinema-desktop (release)
-        run: cargo +1.97.1 build -p kinema-desktop --release --locked
+        run: cargo +1.100.1 build -p kinema-desktop --release --locked
       # libmpv, ANGLE and FFmpeg are loaded at run time and must never be a
       # link-time dependency (nothing is bundled; see the licensing MUST).
       - name: Show and check dynamic dependencies

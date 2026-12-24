@@ -68,9 +68,9 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - name: Install Rust 1.97.1
-        run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt
-      - run: cargo +1.97.1 fmt --all -- --check
+      - name: Install Rust 1.100.1
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt
+      - run: cargo +1.100.1 fmt --all -- --check
 
   native:
     name: Native checks (${{ matrix.os }})
@@ -150,8 +150,8 @@ jobs:
           "MPV_LIBRARY_PATH=$($library.FullName)" >> $env:GITHUB_ENV
           $library.DirectoryName >> $env:GITHUB_PATH
           $ffmpeg.DirectoryName >> $env:GITHUB_PATH
-      - name: Install Rust 1.97.1
-        run: rustup toolchain install 1.97.1 --profile minimal --component clippy
+      - name: Install Rust 1.100.1
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy
       - name: Set up compiler cache
         uses: mozilla-actions/sccache-action@v0.0.9
         with:
@@ -161,17 +161,17 @@ jobs:
           save-if: ${{ github.event_name == 'push' }}
       # Clippy checks the same packages/targets; a preceding cargo check is redundant.
       - name: Lint default-feature workspace and all targets
-        run: cargo +1.97.1 clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo +1.100.1 clippy --workspace --all-targets --locked -- -D warnings
       - name: Lint isolated GPUI fixture (no production services)
-        run: cargo +1.97.1 clippy -p kinema-desktop --lib --bin ui-probe --features ui-probe-test --locked -- -D warnings
+        run: cargo +1.100.1 clippy -p kinema-desktop --lib --bin ui-probe --features ui-probe-test --locked -- -D warnings
       # One build covers the default-feature tests and the GPUI interaction and
       # layout tests: ui-probe-test only adds tests and test support, so a
       # second default-feature test build would rerun a strict subset.
       - name: Test workspace with GPUI interaction and layout tests (not pixels)
         if: env.TESTS == 'true'
-        run: cargo +1.97.1 test --workspace --locked --features kinema-desktop/ui-probe-test
+        run: cargo +1.100.1 test --workspace --locked --features kinema-desktop/ui-probe-test
       # Exercises native libmpv loading, decoding, RGBA output, controls and teardown.
       # CPU rendering is intentional: hosted runners do not qualify GPU presentation/HDR.
       - name: Smoke test native embedded libmpv
         if: env.TESTS == 'true'
-        run: cargo +1.97.1 test -p kinema-mpv --locked mpv::player::tests::real_mpv_render_and_teardown -- --ignored --exact --nocapture --test-threads=1
+        run: cargo +1.100.1 test -p kinema-mpv --locked mpv::player::tests::real_mpv_render_and_teardown -- --ignored --exact --nocapture --test-threads=1

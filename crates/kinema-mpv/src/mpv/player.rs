@@ -2805,7 +2805,9 @@ mod tests {
             if let Some(frame) = player.take_frame()
                 && frame
                     .pixels
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] == 255)
             {
                 saw_red = true;
@@ -2871,7 +2873,7 @@ mod tests {
         .unwrap();
         player.resize(64, 48).unwrap();
         let colour = |frame: &Frame, red: bool| {
-            frame.pixels.chunks_exact(4).any(|p| {
+            frame.pixels.as_chunks::<4>().0.iter().any(|p| {
                 let (hi, lo) = if red { (p[0], p[2]) } else { (p[2], p[0]) };
                 hi > 200 && lo < 40 && p[1] < 40
             })
@@ -2951,7 +2953,7 @@ mod tests {
         loop {
             if let Some(frame) = player.take_frame()
                 && [frame.width, frame.height] == size
-                && frame.pixels.chunks_exact(4).any(|p| {
+                && frame.pixels.as_chunks::<4>().0.iter().any(|p| {
                     p[3] == 255
                         && p[..3]
                             .iter()
@@ -3313,7 +3315,9 @@ mod tests {
                 if let Some(frame) = player.take_frame() {
                     let top = frame
                         .pixels
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .position(|p| p[0] > 180 && p[1] > 180 && p[2] > 180)
                         .map(|i| i / frame.width as usize);
                     if top.is_some_and(|y| {

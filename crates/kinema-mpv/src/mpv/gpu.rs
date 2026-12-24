@@ -611,7 +611,7 @@ fn frame_bytes(size: [u32; 2], max_texture: u32, max_bytes: usize) -> Result<usi
 // Unflipped mpv offscreen-FBO readback is already top-to-bottom RGBA8.
 // Preserve row/color order and normalize only the public opaque-alpha contract.
 fn normalize_rgba(pixels: &mut [u8]) {
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel[3] = 255;
     }
 }
@@ -772,7 +772,15 @@ mod tests {
                     assert_eq!(frame.generation, 1);
                     assert_eq!([frame.frame.width, frame.frame.height], [2, 3]);
                     assert_eq!(frame.frame.pixels.len(), 24);
-                    assert!(frame.frame.pixels.chunks_exact(4).all(|p| p[3] == 255));
+                    assert!(
+                        frame
+                            .frame
+                            .pixels
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .all(|p| p[3] == 255)
+                    );
                 }
                 assert!(
                     Instant::now() < deadline,
@@ -861,7 +869,9 @@ mod tests {
             if let Some(frame) = renderer.poll().unwrap() {
                 last_pixels = frame.frame.pixels;
                 let matches = last_pixels
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .zip([[255_u8, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]])
                     .all(|(actual, expected)| {
                         actual[3] == 255

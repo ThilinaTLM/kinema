@@ -104,11 +104,29 @@ mod tests {
             let icon = decode(asset(platform, light_theme))?;
             assert_eq!((icon.width, icon.height), (size, size));
             assert_eq!(icon.rgba.len(), (size * size * 4) as usize);
-            assert!(icon.rgba.chunks_exact(4).any(|pixel| pixel[3] == 0));
-            assert!(icon.rgba.chunks_exact(4).any(|pixel| pixel[3] == 255));
+            assert!(
+                icon.rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|pixel| pixel[3] == 0)
+            );
+            assert!(
+                icon.rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|pixel| pixel[3] == 255)
+            );
             // Raster antialiasing can round unpremultiplied edge RGB; opaque
             // pixels preserve the exact brand tone and alpha preserves shape.
-            for pixel in icon.rgba.chunks_exact(4).filter(|pixel| pixel[3] == 255) {
+            for pixel in icon
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|pixel| pixel[3] == 255)
+            {
                 assert_eq!(&pixel[..3], &color);
             }
         }

@@ -21,7 +21,7 @@ Windows/macOS runtime behavior is unqualified.
 
 ## Development
 
-Install Rust **1.97.1** through rustup, the
+Install Rust **1.100.1** through rustup, the
 [platform prerequisites](docs/architecture/development.md#prerequisites) and a
 native libmpv. From the repository root:
 

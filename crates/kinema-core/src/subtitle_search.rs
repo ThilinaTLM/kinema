@@ -139,10 +139,8 @@ pub fn movie_hash(size: u64, head: &[u8], tail: &[u8]) -> Option<u64> {
         return None;
     }
     let sum = |bytes: &[u8]| {
-        bytes.chunks_exact(8).fold(0u64, |acc, word| {
-            let mut buffer = [0u8; 8];
-            buffer.copy_from_slice(word);
-            acc.wrapping_add(u64::from_le_bytes(buffer))
+        bytes.as_chunks::<8>().0.iter().fold(0u64, |acc, word| {
+            acc.wrapping_add(u64::from_le_bytes(*word))
         })
     };
     Some(size.wrapping_add(sum(head)).wrapping_add(sum(tail)))
