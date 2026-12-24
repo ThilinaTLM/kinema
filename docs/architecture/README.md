@@ -29,7 +29,7 @@ GPUI. It targets Windows, macOS and Linux and has no KDE dependencies. You brows
 locally cached catalog (Cinemeta and TMDB), find sources (Torrentio or Peerflix),
 resolve them through a debrid service (Real-Debrid or AllDebrid), download into
 managed storage, and play from a loopback server. Playback uses the embedded mpv
-window by default, or external mpv/VLC. A personal Library tracks membership,
+window by default, or external mpv/VLC. My Kinema tracks collections,
 watched state and resume progress.
 
 The project is pre-1.0. Linux is the only platform with hands-on testing. Windows
@@ -91,7 +91,7 @@ wins. Each one is short so you can apply it quickly.
 6. **Identity comes from explicit IDs.** A title, a release/file and an expiring
    playback link are different identities with different lifetimes. Titles merge
    only on explicit external IDs. *Why:* false merges corrupt personal data.
-7. **Personal data is not cache.** Library membership, watched state and resume
+7. **Personal data is not cache.** Collections, watched state and resume
    progress survive every cache cleanup. Downloading or launching media is never
    proof of watching. *Why:* the user cannot recreate it.
 8. **Domain rules are pure and tested.** If a rule can be written without GPUI,

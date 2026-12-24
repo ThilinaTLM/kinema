@@ -192,7 +192,7 @@ fn a_cached_poster_card_keeps_its_card_and_toggle_nodes(cx: &mut TestAppContext)
         .find(|(_, node)| node.label().is_some_and(|l| l.starts_with("Fixture,")))
         .map(|(id, _)| *id)
         .expect("the card node");
-    let (toggle, role) = node(&first, "Add Fixture to Library").expect("the Library toggle");
+    let (toggle, role) = node(&first, "Add Fixture to Watchlist").expect("the Watchlist toggle");
     assert_eq!(role, Role::Button);
     for generation in 1..=2 {
         window
@@ -206,7 +206,7 @@ fn a_cached_poster_card_keeps_its_card_and_toggle_nodes(cx: &mut TestAppContext)
         assert!(node(&tree, &format!("Generation {generation}")).is_some());
         assert!(tree.nodes.iter().any(|(id, _)| *id == card), "card kept");
         assert_eq!(
-            node(&tree, "Add Fixture to Library"),
+            node(&tree, "Add Fixture to Watchlist"),
             Some((toggle, Role::Button))
         );
     }

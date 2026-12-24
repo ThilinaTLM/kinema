@@ -1,12 +1,12 @@
 //! V3 composition root: persistent Browse, route-local Detail, and shared sessions.
 use super::{
     browse::{
-        Browse, BrowseRequest, LibraryFilters, OpenTitle, Scope, Sort,
+        Browse, BrowseRequest, LibraryFilters, OpenTitle, Scope, Sort, Tab,
         filters::{self, BrowsePanel, FilterMode},
     },
     detail::{Detail, OpenDetailTitle},
 };
-use crate::controllers::coordinator::{AppCoordinator, BrowseTitle, CoordinatorEvent};
+use crate::controllers::coordinator::{AppCoordinator, BrowseTitle, CoordinatorEvent, LandingPage};
 use crate::ui::theme::layout::browse::{SEARCH_MIN_WIDTH, SEARCH_WIDTH};
 use crate::ui::theme::{motion::timing, opacity};
 use crate::{
@@ -31,6 +31,7 @@ use crate::{
     ui::theme::typography::{TextRole, TypeExt},
     ui::theme::{self, space as s},
 };
+mod collections;
 mod header;
 use header::scope_face;
 mod routes;
@@ -40,7 +41,11 @@ mod tests;
 mod welcome;
 
 use gpui::{prelude::*, *};
-use kinema_core::{MediaKind, library::LibraryKind, provider::ProviderId};
+use kinema_core::{
+    MediaKind,
+    library::{LibraryKind, LibrarySource},
+    provider::ProviderId,
+};
 use std::{cell::RefCell, rc::Rc};
 
 actions!(
@@ -106,8 +111,9 @@ pub struct MainWindow {
     welcome_subscription: Option<Subscription>,
     /// The automatic first-run check ran (once per start).
     welcome_checked: bool,
-    /// The first settings decided which tab the app opens on.
-    landed: bool,
+    /// Names a collection, while it is open.
+    naming: Option<Entity<super::collection_sheet::CollectionSheet>>,
+    naming_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 impl MainWindow {
@@ -153,7 +159,11 @@ impl MainWindow {
                         this.open_stream_picker(window, cx);
                     }
                     this.welcome_event(event, window, cx);
-                    this.land(event, window, cx);
+                    match event {
+                        CoordinatorEvent::NameCollection => this.open_naming(window, cx),
+                        CoordinatorEvent::Landed(page) => this.land(*page, window, cx),
+                        _ => {}
+                    }
                 },
             ),
             cx.subscribe(&coordinator, |this, _, event: &CoordinatorEvent, cx| {
@@ -184,7 +194,7 @@ impl MainWindow {
             ),
             cx.observe(&coordinator, |this, coordinator, cx| {
                 let query = coordinator.read(cx).query.clone();
-                // Library keeps its own search text; Browse's query never overwrites it.
+                // My Kinema keeps its own search text; Browse's query never overwrites it.
                 if query != this.observed_query && this.browse.read(cx).scope() == Scope::Browse {
                     this.observed_query = query.clone();
                     if this.search.read(cx).text(cx) != query {
@@ -210,7 +220,16 @@ impl MainWindow {
                                 .update(cx, |c, cx| c.load(c.kind, text, false, cx));
                             this.switch_scope(Scope::Browse, window, cx);
                         }
-                        Scope::Library => {
+                        // Overview has no search: the text continues in All.
+                        Scope::MyKinema if this.browse.read(cx).overview() => {
+                            if !text.trim().is_empty() {
+                                this.browse.update(cx, |b, cx| {
+                                    b.set_tab(Tab::Grid(LibrarySource::All), cx);
+                                    b.set_library(b.library_filters(), &text, cx);
+                                });
+                            }
+                        }
+                        Scope::MyKinema => {
                             let (filters, same) = {
                                 let browse = this.browse.read(cx);
                                 (browse.library_filters(), browse.library_search() == text)
@@ -235,10 +254,14 @@ impl MainWindow {
                 |this, _, request: &BrowseRequest, window, cx| match request {
                     BrowseRequest::ShowBrowse => this.switch_scope(Scope::Browse, window, cx),
                     BrowseRequest::ClearLibraryFilters => this.clear_library(cx),
+                    BrowseRequest::TabChanged => this.sync_search(cx),
                 },
             ),
             cx.subscribe_in(&browse, window, |this, _, event: &OpenTitle, window, cx| {
-                this.open_title(event.0.clone(), window, cx);
+                this.open_title(event.title.clone(), window, cx);
+                if let (Some(next), Route::Detail(detail)) = (event.play, &this.route) {
+                    detail.update(cx, |d, cx| d.play_next(next, cx));
+                }
             }),
         ];
         let weak = coordinator.downgrade();
@@ -271,32 +294,22 @@ impl MainWindow {
             welcome: None,
             welcome_subscription: None,
             welcome_checked: false,
-            landed: false,
+            naming: None,
+            naming_subscription: None,
             _subscriptions: subscriptions,
         }
     }
 }
 
 impl MainWindow {
-    /// The app opens on Discover when TMDB is connected, else on Browse. The
-    /// coordinator decides with the first settings, before it loads anything.
-    fn land(&mut self, event: &CoordinatorEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let CoordinatorEvent::App(event) = event else {
-            return;
+    /// Shows the page the coordinator chose to open on.
+    fn land(&mut self, page: LandingPage, window: &mut Window, cx: &mut Context<Self>) {
+        let scope = match page {
+            LandingPage::MyKinema => Scope::MyKinema,
+            LandingPage::Discover => Scope::Discover,
+            LandingPage::Browse => return,
         };
-        if self.landed
-            || !matches!(
-                event.outcome,
-                crate::app::AppOutcome::Settings { .. }
-                    | crate::app::AppOutcome::SettingsWarning { .. }
-            )
-        {
-            return;
-        }
-        self.landed = true;
-        if self.coordinator.read(cx).discover_shown() {
-            self.switch_scope(Scope::Discover, window, cx);
-        }
+        self.switch_scope(scope, window, cx);
     }
 
     /// Close goes through the main-window close route (quit confirmation
@@ -390,7 +403,7 @@ impl Render for MainWindow {
             .track_focus(&self.focus)
             .key_context("KinemaMain")
             .on_action(cx.listener(|this, _: &V3Search, window, cx| {
-                if this.welcome_open() {
+                if this.modal_open() {
                     return;
                 }
                 if !matches!(this.route, Route::Browse) {
@@ -402,12 +415,12 @@ impl Render for MainWindow {
                 this.refresh(cx);
             }))
             .on_action(cx.listener(|this, _: &V3Local, window, cx| {
-                if !this.welcome_open() {
+                if !this.modal_open() {
                     this.open_local(window, cx)
                 }
             }))
             .on_action(cx.listener(|this, _: &V3Transfers, window, cx| {
-                if this.coordinator.read(cx).quit_requested || this.welcome_open() {
+                if this.coordinator.read(cx).quit_requested || this.modal_open() {
                     return;
                 }
                 let handle = this.transfers_popover.borrow().clone();
@@ -424,7 +437,7 @@ impl Render for MainWindow {
                         c.quit_requested = false;
                         cx.notify();
                     });
-                } else if !matches!(this.route, Route::Browse) && !this.welcome_open() {
+                } else if !matches!(this.route, Route::Browse) && !this.modal_open() {
                     this.back(window, cx);
                 }
             }))
@@ -433,7 +446,7 @@ impl Render for MainWindow {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let modifiers = event.keystroke.modifiers;
                 if matches!(this.route, Route::Browse)
-                    && !this.welcome_open()
+                    && !this.modal_open()
                     && !modifiers.control
                     && !modifiers.platform
                     && !modifiers.alt
@@ -480,6 +493,7 @@ impl Render for MainWindow {
                     .right(right)
                     .child(self.toasts.clone())
             })
+            .when_some(self.naming.clone(), |el, naming| el.child(naming))
             .when_some(self.welcome.clone(), |el, welcome| el.child(welcome))
             .when(confirmation, |el| {
                 el.child(super::quit::confirmation_for_close(

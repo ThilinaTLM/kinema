@@ -1,4 +1,4 @@
-//! Independent personal-state icon toggles (Library membership, watched).
+//! Independent personal-state icon toggles (Watchlist, watched).
 //!
 //! The control never infers a state: callers pass the shared snapshot status and
 //! receive the *desired* value, so unknown/failed reads are visibly neither
@@ -45,8 +45,8 @@ impl ToggleKind {
     /// Names the action the next click performs.
     pub fn action_label(self, on: bool, subject: &str) -> String {
         match (self, on) {
-            (ToggleKind::Membership, false) => format!("Add {subject} to Library"),
-            (ToggleKind::Membership, true) => format!("Remove {subject} from Library"),
+            (ToggleKind::Membership, false) => format!("Add {subject} to Watchlist"),
+            (ToggleKind::Membership, true) => format!("Remove {subject} from Watchlist"),
             (ToggleKind::Watched, false) => format!("Mark {subject} as watched"),
             (ToggleKind::Watched, true) => format!("Mark {subject} as unwatched"),
         }
@@ -114,7 +114,7 @@ impl StateToggle {
 impl RenderOnce for StateToggle {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let what = match self.kind {
-            ToggleKind::Membership => "Library status",
+            ToggleKind::Membership => "Watchlist status",
             ToggleKind::Watched => "watched status",
         };
         let (icon, label, on, disabled, busy) = match self.status {
@@ -222,7 +222,7 @@ mod tests {
         assert_eq!(ToggleKind::Watched.icon(true), IconName::CircleCheck);
         assert_eq!(
             ToggleKind::Membership.action_label(false, "Dune"),
-            "Add Dune to Library"
+            "Add Dune to Watchlist"
         );
         assert_eq!(
             ToggleKind::Watched.action_label(true, "Dune"),

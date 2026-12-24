@@ -147,7 +147,7 @@ design. Remove an item once it ships and its rules are in `architecture/`.
 
 **Data**
 
-- [ ] Import of the Library (export exists) and watch history, with safe
+- [ ] Import of collections (export exists) and watch history, with safe
   merging, no credentials, and optional sync across devices:
   [watch history and portability](watch-history-and-portability.md)
 

@@ -104,7 +104,7 @@ fn detail(count: u32) -> LocalDetail {
             dismissed: false,
             title_id: TitleId::new(1).unwrap(),
             kind: MediaKind::Series,
-            added_at: None,
+            collections: crate::catalog::library::watchlisted(None),
             has_resume: false,
             playback_progress: None,
             movie_watch: None,

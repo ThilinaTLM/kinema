@@ -240,6 +240,9 @@ pub(crate) struct Detail {
     season_chosen: bool,
     /// Season tile grid shows every season instead of the two-row window.
     season_expanded: bool,
+    /// The user pressed Play on a Continue watching card: play this episode, or
+    /// the movie, once the title is ready.
+    play_next: Option<Option<(u32, u32)>>,
     /// Season whose overview is shown in full (collapses on season change).
     season_overview_open: Option<u32>,
     /// Whole-series watched change: seasons still to write, the wanted value,
@@ -300,6 +303,7 @@ impl Detail {
                 this.reconcile_similar(cx);
                 this.ensure_episode_personal(cx);
                 this.apply_season_request(cx);
+                this.try_play_next(cx);
                 cx.notify();
             }),
             cx.subscribe(&coordinator, |this, _, event: &CoordinatorEvent, cx| {
@@ -337,6 +341,7 @@ impl Detail {
             episode: None,
             target,
             page: Page::Overview,
+            play_next: None,
             filter: Quality::All,
             stream_page: streams_page::StreamPage::default(),
             selected: None,
@@ -818,6 +823,7 @@ impl Detail {
     }
     fn go_to_streams(&mut self, target: PlaybackTarget, cx: &mut Context<Self>) {
         tracing::debug!(route = "streams", ?target, "UI route changed");
+        self.play_next = None;
         self.stream_page = streams_page::StreamPage::default();
         let active = self
             .coordinator
@@ -1011,6 +1017,50 @@ impl Detail {
     #[cfg(all(test, feature = "ui-probe-test"))]
     pub(crate) fn run_primary_for_test(&mut self, cx: &mut Context<Self>) {
         self.run_primary(cx)
+    }
+    /// Play what Continue watching offers: this episode, or the movie. Without
+    /// a known episode the title just opens.
+    pub(crate) fn play_next(&mut self, episode: Option<(u32, u32)>, cx: &mut Context<Self>) {
+        if self.is_series() {
+            let Some((season, number)) = episode else {
+                return;
+            };
+            // Whether to resume depends on its saved position.
+            let reference = self.episode_ref(season, number);
+            self.coordinator
+                .update(cx, |c, cx| c.load_episode_personal(&[reference], cx));
+        }
+        self.play_next = Some(episode);
+        self.try_play_next(cx);
+    }
+    /// Waits for the title's identity and the episode's saved position; gives up
+    /// quietly when neither can arrive, because the page offers the same action.
+    fn try_play_next(&mut self, cx: &mut Context<Self>) {
+        let Some(episode) = self.play_next else {
+            return;
+        };
+        let known = match episode {
+            Some(_) => self.display_title(cx).imdb().is_some(),
+            None => self.target.is_some(),
+        };
+        let waiting = if known {
+            episode.is_some_and(|(season, number)| {
+                self.episode_status(season, number, cx) == crate::ui::blocks::ToggleStatus::Loading
+            })
+        } else {
+            self.meta_status(cx).busy
+        };
+        if waiting {
+            return;
+        }
+        self.play_next = None;
+        if !known {
+            return;
+        }
+        match episode {
+            Some((season, number)) => self.play_episode(season, number, None, cx),
+            None => self.open_streams(cx),
+        }
     }
     fn run_primary(&mut self, cx: &mut Context<Self>) {
         match self.primary_action(cx) {

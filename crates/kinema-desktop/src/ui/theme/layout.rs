@@ -112,6 +112,8 @@ pub fn window_class(window: &Window) -> SizeClass {
 pub mod detail {
     use gpui::{Pixels, px};
     pub const PAGE_MAX_WIDTH: Pixels = px(2400.);
+    /// Tallest list of collections; longer ones scroll.
+    pub const COLLECTIONS_MAX_HEIGHT: Pixels = px(320.);
     pub const EPISODE_CARD_MIN: Pixels = px(280.);
     pub const EPISODE_CARD_MAX: Pixels = px(360.);
     pub const EPISODE_GRID_GAP: Pixels = px(16.);
@@ -199,8 +201,12 @@ pub mod browse {
 /// Poster cards (`ui::blocks::poster_card`, skeletons).
 pub mod poster {
     use gpui::Pixels;
-    /// Inset of the rating chip and the Library toggle from the poster edge.
+    /// Inset of the rating chip and the Watchlist toggle from the poster edge.
     pub const POSTER_CHIP_INSET: Pixels = super::super::space::S8;
+    /// The play button of a Continue watching card.
+    pub const POSTER_PLAY: Pixels = super::super::space::S48;
+    /// Thickness of its progress line.
+    pub const POSTER_PROGRESS: Pixels = super::super::space::S4;
     /// How far down the hover sheen reaches, as a fraction of the height.
     pub const POSTER_SHEEN_REACH: f32 = 0.4;
     /// Poster aspect: height over width (2:3).

@@ -87,20 +87,25 @@ mod tests {
     use super::*;
     use kinema_core::MediaKind;
     use kinema_core::catalog_normalized::ExternalIdentifier;
-    use kinema_core::library_export::ExportSource;
+    use kinema_core::library_export::{ExportCollectionRef, ExportMembership, ExportSource};
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     fn document() -> LibraryExport {
         LibraryExport::build(
             7,
+            Vec::new(),
             [ExportSource {
                 kind: MediaKind::Movie,
                 identifiers: vec![ExternalIdentifier {
                     namespace: "imdb".into(),
                     external_id: "tt0133093".into(),
                 }],
-                library_added_at: Some(1),
+                collections: vec![ExportMembership {
+                    collection: ExportCollectionRef::Watchlist,
+                    added_at: 1,
+                }],
+                hidden_at: None,
                 dismissed_at: None,
                 watched: None,
                 progress: None,

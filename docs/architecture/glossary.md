@@ -14,8 +14,9 @@ proposals and code reviews use these terms exactly as defined here.
 | Checkpoint (progress) | The saved resume position for a movie or episode ([playback](playback.md#progress-and-resume)) | Watched state; a media checkpoint |
 | Cinema Dock | The embedded player's bottom chrome: time row, seek rail, transport and menus ([playback](playback.md#player-chrome-and-input)) | A floating card; it is an edge-attached scrim |
 | Cinema palette | `Palette::cinema()`, the always-dark palette used by player windows ([design system](design-system.md)) | The app's Dark mode |
-| Discover / Browse / Library (scope) | The three tabs of the Home screen: personal and trending rows, the provider's catalog, and titles the user saved ([UI](ui.md#navigation-and-screens)) | Downloaded files, which are not the Library; TMDB's own `/discover` endpoint, which Browse uses for filters |
-| Dismissed | "Not interested": a title Discover never shows or uses as a seed ([data](data.md#personal-records)) | Removed from the Library; membership is independent |
+| Collection | A list of titles the user chose: Watchlist, Favorites or one they named ([data](data.md#personal-records)) | A shelf, which is derived; a provider's movie collection |
+| Discover / Browse / My Kinema (scope) | The three tabs of the Home screen: personal and trending rows, the provider's catalog, and the user's collections and history ([UI](ui.md#my-kinema)) | Downloaded files, which My Kinema does not list; TMDB's own `/discover` endpoint, which Browse uses for filters |
+| Dismissed | "Not interested": a title Discover never shows or uses as a seed ([data](data.md#personal-records)) | Removed from a collection; membership is independent |
 | Enrichment | Filling missing fields from lower-priority providers after the primary result ([providers](providers.md#metadata-ordered-priority-and-enrichment)) | Replacing primary values; per-field priority still wins |
 | Epoch | A durable per-item counter bumped by each new playback run or a progress clear; it fences stale progress writes ([playback](playback.md#progress-and-resume)) | A generation, which lives in memory only |
 | Feed | One provider list that is refreshed by age: a Browse page, trending, a genre's new releases, or one title's recommendations ([data](data.md#freshness)) | A Discover row, which can combine several feeds |
@@ -25,7 +26,7 @@ proposals and code reviews use these terms exactly as defined here.
 | Kept preparation | A debrid preparation (file list, provider) held by an embedded player window after start, so other files of the pack can play into it ([playback](playback.md#episode-swap-same-window)) | A download or a cached file; it holds no bytes |
 | Known debt | An implemented decision documented as bad or outgrown, with a proposal to fix it ([rule strength](README.md#rule-strength)) | A proposal, which is not built |
 | Lease | A playback session's claim on an asset or local file; releasing it is idempotent ([media](media.md#rules)) | An asset; a player instance (external replay can share a lease) |
-| Membership | A title is in the user's Library (a `library_entries` row) ([data](data.md#personal-records)) | Watched state or progress; all three are independent |
+| Membership | A title is in one of the user's collections (a `collection_items` row) ([data](data.md#personal-records)) | Watched state or progress; all three are independent |
 | Neighbour | The previous or next episode of the one playing, from the canonical listing, skipping specials and crossing seasons ([playback](playback.md#choosing-the-neighbours-stream)) | An episode guessed from file names |
 | Primary (provider) | The first active provider in the priority list; it owns search and browse ([providers](providers.md#metadata-ordered-priority-and-enrichment)) | The only provider that contributes data |
 | Provenance | The supplier, resource and observation time of a field's current value ([data](data.md#merge-rules)) | A history of values; only the current one is kept |
@@ -34,6 +35,7 @@ proposals and code reviews use these terms exactly as defined here.
 | Seed | A title the user watched, started or saved, whose recommendations feed Discover ([providers](providers.md#discover-feeds)) | A torrent seeder |
 | Selection | The `selection` fill plus a marker showing a chosen item | Focus, which is the ring and is independent |
 | Session | A media session, which is a lease plus its local URL ([media](media.md#rules)) | A playback run or a player window |
+| Shelf | A group of My Kinema derived from history, such as Continue watching; never stored ([data](data.md#shelves-and-order)) | A collection, which the user edits |
 | Slot | A queue position in the catalog worker per operation, kind or indexer; it holds at most one queued request ([runtime](runtime.md#catalog-worker)) | A thread |
 | Stream memory | The last played stream per episode and release per season, a personal record of raw indexer strings ([data](data.md#stream-memory)) | Progress or watched state; a cache |
 | Strong match | A candidate release with the same group and resolution as the reference; the only kind chosen without the user ([providers](providers.md#indexers)) | Same pack, which is the same torrent |

@@ -18,8 +18,10 @@ pub(super) const CHOOSE_STREAM: &str = "Choose stream";
 pub(super) const MARK_WATCHED: &str = "Mark watched";
 pub(super) const MARK_UNWATCHED: &str = "Mark unwatched";
 pub(super) const WATCHED: &str = "Watched";
-pub(super) const ADD_TO_LIBRARY: &str = "Add to Library";
-pub(super) const REMOVE_FROM_LIBRARY: &str = "Remove from Library";
+pub(super) const ADD_TO_WATCHLIST: &str = "Add to Watchlist";
+pub(super) const REMOVE_FROM_WATCHLIST: &str = "Remove from Watchlist";
+pub(super) const ADD_TO_FAVORITES: &str = "Add to Favorites";
+pub(super) const REMOVE_FROM_FAVORITES: &str = "Remove from Favorites";
 /// The season commands on an episode's menu, where the menu's own subject
 /// is the episode.
 pub(super) const MARK_SEASON_WATCHED: &str = "Mark season watched";

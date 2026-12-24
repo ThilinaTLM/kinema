@@ -58,11 +58,16 @@ mod normalized_tmdb;
 pub(crate) mod playback_progress;
 #[path = "catalog_schema.rs"]
 mod schema;
+#[path = "catalog_show_refresh.rs"]
+pub(crate) mod show_refresh;
 #[path = "catalog_stream_memory.rs"]
 pub(crate) mod stream_memory;
 
 const ENDPOINT: &str = "https://v3-cinemeta.strem.io/";
-pub(crate) const SCHEMA_VERSION: i64 = 10;
+pub(crate) const SCHEMA_VERSION: i64 = 11;
+/// The copy kept from before the latest upgrade: `catalog.backup.sqlite3`.
+const BACKUP_EXTENSION: &str = "backup.sqlite3";
+const BACKUP_PARTIAL_EXTENSION: &str = "backup.partial";
 const MAX_EPISODES: usize = 20_000;
 const MAX_URL_BYTES: usize = 4096;
 const MAX_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
@@ -76,7 +81,13 @@ const MAX_OVERVIEW_CHARS: usize = 20_000;
 pub(crate) enum CatalogError {
     DataDirectory,
     Storage,
+    /// The copy before an upgrade could not be written.
+    Backup,
     NewerDatabase,
+    InvalidCollectionName,
+    CollectionExists,
+    MissingCollection,
+    TooManyCollections,
     InvalidCache,
     Network,
     HttpStatus,
@@ -100,6 +111,13 @@ impl fmt::Display for CatalogError {
         f.write_str(match self {
             Self::DataDirectory => "The catalog data directory is unavailable.",
             Self::Storage => "The saved catalog could not be opened, read, or updated.",
+            Self::Backup => {
+                "Kinema could not back up its database before upgrading it, so nothing was changed. Free some disk space and restart."
+            }
+            Self::InvalidCollectionName => "Use a name of 1 to 60 characters.",
+            Self::CollectionExists => "A collection with this name already exists.",
+            Self::MissingCollection => "This collection no longer exists.",
+            Self::TooManyCollections => "There is no room for more collections.",
             Self::NewerDatabase => "This catalog was created by a newer version of Kinema Next.",
             Self::InvalidCache => "The saved catalog contains invalid data.",
             Self::Network => "Cinemeta could not be reached or the request timed out.",
@@ -203,8 +221,41 @@ fn initialize_catalog(connection: &mut Connection) -> Result<(), CatalogError> {
     schema::migrate_playback_progress(&tx)?;
     schema::migrate_stream_memory(&tx)?;
     schema::migrate_dismissed(&tx)?;
+    schema::migrate_collections(&tx)?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
+    Ok(())
+}
+
+/// Copies an older catalog beside itself before its upgrade. Older builds
+/// refuse an upgraded catalog, so this is the only way back to one. The copy
+/// of the previous upgrade is replaced only once the new one is complete.
+fn back_up(connection: &Connection, path: &Path) -> Result<(), CatalogError> {
+    let failed = |error: std::io::Error| {
+        tracing::warn!(io_kind = ?error.kind(), "Catalog backup failed; not upgrading");
+        CatalogError::Backup
+    };
+    let partial = path.with_extension(BACKUP_PARTIAL_EXTENSION);
+    match std::fs::remove_file(&partial) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(failed(error)),
+        _ => {}
+    }
+    let target = partial.to_str().ok_or(CatalogError::Backup)?;
+    if let Err(error) = connection.execute("VACUUM INTO ?1", [target]) {
+        tracing::warn!(
+            code = ?error.sqlite_error_code(),
+            "Catalog backup failed; not upgrading"
+        );
+        let _ = std::fs::remove_file(&partial);
+        return Err(CatalogError::Backup);
+    }
+    std::fs::File::options()
+        .write(true)
+        .open(&partial)
+        .and_then(|file| file.sync_all())
+        .and_then(|()| std::fs::rename(&partial, path.with_extension(BACKUP_EXTENSION)))
+        .map_err(failed)?;
+    tracing::info!("Catalog backed up before its upgrade");
     Ok(())
 }
 
@@ -307,6 +358,8 @@ impl CatalogService {
             // Fresh catalogs have no legacy records to preserve. Create only
             // the canonical schema, with its version in the same transaction.
             initialize_catalog(&mut connection)?;
+        } else if version < SCHEMA_VERSION {
+            back_up(&connection, path)?;
         }
         if version == 1 {
             migrate_metadata(&mut connection)?;
@@ -322,6 +375,7 @@ impl CatalogService {
                 // now preserves personal rows even though these start empty.
                 schema::migrate_library(&tx)?;
                 schema::migrate_dismissed(&tx)?;
+                schema::migrate_collections(&tx)?;
                 normalized_backfill::backfill(&tx)?;
             } else if version == 4 {
                 tx.execute_batch("ALTER TABLE metadata_fetches ADD COLUMN facts_json TEXT;")?;
@@ -339,8 +393,11 @@ impl CatalogService {
             if version < 9 {
                 schema::migrate_stream_memory(&tx)?;
             }
-            if version >= 4 {
+            if (4..10).contains(&version) {
                 schema::migrate_dismissed(&tx)?;
+            }
+            if version >= 4 {
+                schema::migrate_collections(&tx)?;
             }
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             tx.commit()?;
@@ -1612,7 +1669,7 @@ mod tests {
             [],
             |row| row.get(0),
         )?;
-        assert_eq!(tables, 20);
+        assert_eq!(tables, 22);
         assert_eq!(
             service
                 .connection
@@ -1669,7 +1726,7 @@ mod tests {
             [],
             |row| row.get(0),
         )?;
-        assert_eq!(tables, 20);
+        assert_eq!(tables, 22);
         assert_eq!(
             connection.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))?,
             SCHEMA_VERSION
@@ -1912,7 +1969,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("v5");
         let service = CatalogService::open(&path)?;
-        service.connection.execute_batch("DROP TABLE dismissed_titles; DROP TABLE season_release_memory; DROP TABLE episode_stream_memory; DROP TABLE movie_playback_progress; DROP TABLE episode_playback_progress; DROP TABLE library_entries; DROP TABLE movie_watch_state; DROP TABLE episode_watch_state;")?;
+        service.connection.execute_batch("DROP TABLE dismissed_titles; DROP TABLE season_release_memory; DROP TABLE episode_stream_memory; DROP TABLE movie_playback_progress; DROP TABLE episode_playback_progress; DROP TABLE collection_items; DROP TABLE collections; DROP TABLE continue_hidden; DROP TABLE movie_watch_state; DROP TABLE episode_watch_state;")?;
         service.connection.pragma_update(None, "user_version", 5)?;
         drop(service);
         let service = CatalogService::open(&path)?;

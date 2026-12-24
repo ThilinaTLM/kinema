@@ -31,12 +31,12 @@ Debug and release use **separate databases**, and nothing is copied between
 them. Settings live in `config/settings.toml`. Artwork goes to
 `cache/artwork`, downloaded subtitles to `cache/subtitles` and media to
 `cache/media`. Credentials are not stored in any of these places. **Deleting
-the database deletes the Library, watched state and resume progress.**
+the database deletes the collections, watched state and resume progress.**
 
 > **Known debt:** personal records exist only in `catalog.sqlite3`. A manual
-> [export](#portability-export) is the only copy outside it; there is no
-> automatic backup and no import yet, so one corrupted or deleted file loses
-> everything since the last export. Do not add more irreplaceable data to the
+> [export](#portability-export) and the copy made before a schema upgrade are
+> the only copies outside it; there is no regular backup and no import yet, so
+> one corrupted or deleted file loses everything since the last export. Do not add more irreplaceable data to the
 > database without a recovery path. Fix:
 > [watch history and portability](../proposals/watch-history-and-portability.md).
 
@@ -63,6 +63,10 @@ govern changes to it:
   at each older version. When a migration cannot keep data faithfully, the user
   must agree explicitly. For example, retiring the legacy provider-cache tables
   discarded some old cached results.
+- **MUST: back up before an upgrade.** `back_up` (`catalog.rs`) copies the catalog
+  to `catalog.backup.sqlite3` beside it, because older builds refuse an upgraded
+  one. If the copy fails, the upgrade stops and nothing changes. The next upgrade
+  replaces it. Restoring it is manual.
 - **Do not add a table for a feature that doesn't exist yet.** Do not add generic
   entity tables, archives or job tables "for later".
 
@@ -74,7 +78,7 @@ govern changes to it:
 | Identity | `title_identifiers`, `season_identifiers`, `episode_identifiers` | These stay separate tables because their collision domains, owner foreign keys and namespace constraints differ |
 | Facts | `ratings`, `field_provenance` | One provenance row per current non-NULL field. Ratings are kept per source, metric and supplier |
 | Provider state | `metadata_fetches`, `catalog_pages`, `catalog_page_items`, `indexer_snapshots` | Fetch state per provider, resource and locale. Saved query and page membership |
-| Personal | `library_entries`, `dismissed_titles`, `movie_watch_state`, `episode_watch_state`, `movie_playback_progress`, `episode_playback_progress`, `season_release_memory`, `episode_stream_memory` | Never cache. See [personal records](#personal-records) |
+| Personal | `collections`, `collection_items`, `continue_hidden`, `dismissed_titles`, `movie_watch_state`, `episode_watch_state`, `movie_playback_progress`, `episode_playback_progress`, `season_release_memory`, `episode_stream_memory` | Never cache. See [personal records](#personal-records) |
 
 The legacy `cinemeta_v3_*`, `indexer_sources_v1` and `tmdb_v1_cache` DDL exists
 only so that old databases can be migrated. New code must not read from or write
@@ -91,7 +95,7 @@ flowchart LR
 ```
 
 - **Read locally first.** Return usable local data immediately, then fetch only
-  what is missing or what the user asked to refresh. Only [catalog feeds](#freshness) refresh by age. Otherwise there is no automatic TTL,
+  what is missing or what the user asked to refresh. Only [feeds and followed shows](#freshness) refresh by age. Otherwise there is no automatic TTL,
   polling or crawling.
 - **Saved queries are not offline search.** A saved search or page can be
   reopened, but arbitrary full-text search over every stored title is not
@@ -108,14 +112,15 @@ flowchart LR
 
 ### Freshness
 
-Catalog feeds are the only data that refreshes by itself
-(`kinema_core::freshness`):
+Catalog feeds and the shows the user follows are the only data that refreshes by
+itself (`kinema_core::freshness`):
 
-| Feed | Refreshed when older than |
+| Data | Refreshed when older than |
 | --- | --- |
 | Trending | 12 h |
 | Browse pages, new in a genre | 24 h |
 | Recommendations of one title | 7 days |
+| Details of a followed show | 24 h |
 
 - **Only when shown.** Opening the tab, or the window returning to it untouched,
   checks the age. There is no timer.
@@ -126,6 +131,13 @@ Catalog feeds are the only data that refreshes by itself
   (`coordinator/feed_refresh.rs`, `coordinator/discover.rs`).
 - A feed's cache key holds no dates. "New in a genre" computes its date window
   when it fetches.
+- **Followed shows** are those in Continue watching or Caught up that are not
+  known to have ended, without the ones the user hid. Opening My Kinema checks
+  them, and finishing an episode checks its show, because watching alone never
+  reveals a new episode. `MetadataAction::Shows` (`catalog_show_refresh.rs`)
+  takes one worker slot behind interactive work, fetches at most 8 shows a round
+  and stops after 12 rounds. Every attempt is recorded, so an outage ends the
+  rounds.
 
 ### Merge rules
 
@@ -156,8 +168,8 @@ and applied in `catalog_normalized_merge.rs`.
   every reference (pages, identifiers, ratings, provenance, fetch state and
   personal rows) and then retires the redundant row. Any conflict rolls back the
   whole merge.
-- Personal rows move with the merge. Library membership takes the union with the
-  earliest `added_at`. For watched state, the newest mutation wins, and a tie
+- Personal rows move with the merge. Collections take the union with the
+  earliest `added_at`, and `hidden_at` keeps the latest. For watched state, the newest mutation wins, and a tie
   prefers unwatched.
 
 ### Locale
@@ -167,13 +179,23 @@ for localized fields. See [proposal](../proposals/metadata-coverage.md).
 
 ## Personal records
 
-Personal records are Library membership, dismissed titles, watched state and
-playback progress.
+Personal records are collections and their items, titles hidden from Continue
+watching, dismissed titles, watched state and playback progress.
 
 - **They are independent.** Membership, watched and resume progress are three
-  separate facts. Saving progress never adds a title to the Library. Removing a
-  title from the Library never clears watched state or progress. Downloading or
+  separate facts. Saving progress never adds a title to a collection. Removing a
+  title from a collection never clears watched state or progress. Downloading or
   launching media never marks anything watched.
+- **Collections** (`collections`, `collection_items`, schema v11): Watchlist and
+  Favorites are built in, found by key and never renamed or deleted; their labels
+  live in code. Names of the user's own collections are unique ignoring case, and
+  the names of the built-in tabs are reserved. Both are checked in Rust, because
+  SQLite folds only ASCII. Deleting a collection deletes its items explicitly in
+  the same transaction, never by cascade. Undo restores the items with their
+  dates, or nothing if one cannot be restored.
+- **Hidden from Continue watching** (`continue_hidden`) lasts until activity newer
+  than `hidden_at`. It keeps the progress, the watched state and the collections.
+- **Shelves are derived, never stored** ([rules](#shelves-and-order)).
 - **Dismissed titles** (`dismissed_titles`, schema v10) are the user's "Not
   interested" choices. They are independent of membership and watched state, and
   a merge of two rows keeps the choice.
@@ -192,18 +214,49 @@ playback progress.
   deleted progress can never come back from a late write. See
   [playback](playback.md#progress-and-resume).
 
+### Shelves and order
+
+`kinema_core::shelves` places a title and orders the page;
+`catalog_shelves.rs` reads the facts. The first matching rule wins:
+
+| Shelf | Rule |
+| --- | --- |
+| Continue watching | An unwatched movie with progress, a started show with an aired episode left, or a rewatch; not hidden |
+| Pick up again | The same, without activity for 60 days |
+| Caught up | A started show with nothing aired left, not known to have ended |
+| Watched | A watched movie, or an ended show with every regular episode watched |
+| Watchlist | In the Watchlist, with no activity |
+
+- **Activity** is a watched mark or a saved position above zero. A watch-state
+  row alone proves nothing: starting a run or marking unwatched also leaves one.
+- **An incomplete listing never means finished.** The show stays in Continue
+  watching without naming an episode.
+- **Aired** means an air date on or before today in UTC. An unknown date does not
+  count as aired. Specials never decide a shelf.
+- **A rewatch** is a position saved at least 6 hours after the watched mark,
+  between 5% and 90% of a known duration. It leaves by itself after 14 days
+  without activity. For a show, only the episode stopped partway is offered.
+- **Continue watching** is ordered by the last activity, or by the next episode's
+  air date if that is later. **Caught up** goes by next air date and **Watched**
+  by last activity.
+- **Collections** default to *Suggested*, a sum of points for what the user
+  watched in the last 30 days (recommended for it, shared genres) and for recent
+  additions and releases. It uses only recommendations Discover already saved.
+  Ranking stays rule-based, as in [Discover](providers.md#discover-feeds).
+
 ### Portability (export)
 
-**Settings → Storage → Export library** writes a versioned JSON file of the
+**Settings → Storage → Export my data** writes a versioned JSON file of the
 personal records. The format is `kinema_core::library_export` (pure, tested);
 `catalog_library_export.rs` reads it and `library_export.rs` writes the file.
 
-- **Format:** `{"format": "kinema-library", "version": 2, "exported_at", "items",
+- **Format:** `{"format": "kinema-library", "version": 3, "exported_at", "items",
   "skipped"}`. Times are UTC Unix milliseconds. A reader refuses another
   `format`, any other `version` and unknown fields. Changing the shape means a
   new version.
-- **Contents:** per title, Library membership (`added_at`) and "Not interested"
-  (`dismissed_at`), and for movies the
+- **Contents:** the collections, by built-in key or name; per title, the
+  collections it is in with their `added_at`, "Not interested" (`dismissed_at`)
+  and hidden from Continue watching (`hidden_at`), and for movies the
   watched state and progress checkpoint; per episode, the watched state and
   progress checkpoint. Watched state keeps its mutation time (`updated_at`),
   including explicit *unwatched* rows, so a later import can apply "newest
@@ -256,7 +309,7 @@ the next episode can start from the same release. Two overwrite-only
   specials never count) that has a record.
 - **MUST: personal record.** Excluded from cache, media, artwork and refresh
   cleanup. Independent of watched state and progress: **Clear saved progress**
-  and Library removal leave it alone. Never store URLs, debrid file IDs or
+  and removal from a collection leave it alone. Never store URLs, debrid file IDs or
   provider file IDs. Never log hashes, names or file names, only counts and
   outcome categories.
 - **Worker:** `LibraryOperation::StreamMemory(StreamMemoryOperation)` goes
@@ -354,7 +407,7 @@ it on a background executor; the decisions are pure (`kinema_core::data_cleanup`
 - **MUST: delete only with consent.** The dialog lists every item (paths, or
   what a keyring entry is) and offers only **Delete and continue** or **Exit**.
   Exit changes nothing, and the next start asks again. A catalog on the list
-  gets an explicit warning that the Library, watch history and resume progress
+  gets an explicit warning that the collections, watch history and resume progress
   will be lost.
 - **Each finding lists only its own items.** Unreadable settings alone are
   deleted alone; the catalog stays.

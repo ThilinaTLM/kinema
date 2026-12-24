@@ -476,8 +476,10 @@ fn merge_snapshots(
 fn merge_personal(tx: &Transaction<'_>, target: Target, loser: i64) -> Result<(), CatalogError> {
     let (table, column, winner) = match target {
         Target::Title(winner) => {
-            tx.execute("INSERT INTO library_entries(title_id,added_at) SELECT ?1,added_at FROM library_entries WHERE title_id=?2 ON CONFLICT(title_id) DO UPDATE SET added_at=min(library_entries.added_at,excluded.added_at)",params![winner,loser])?;
-            tx.execute("DELETE FROM library_entries WHERE title_id=?1", [loser])?;
+            tx.execute("INSERT INTO collection_items(collection_id,title_id,added_at) SELECT collection_id,?1,added_at FROM collection_items WHERE title_id=?2 ON CONFLICT(collection_id,title_id) DO UPDATE SET added_at=min(collection_items.added_at,excluded.added_at)",params![winner,loser])?;
+            tx.execute("DELETE FROM collection_items WHERE title_id=?1", [loser])?;
+            tx.execute("INSERT INTO continue_hidden(title_id,hidden_at) SELECT ?1,hidden_at FROM continue_hidden WHERE title_id=?2 ON CONFLICT(title_id) DO UPDATE SET hidden_at=max(continue_hidden.hidden_at,excluded.hidden_at)",params![winner,loser])?;
+            tx.execute("DELETE FROM continue_hidden WHERE title_id=?1", [loser])?;
             tx.execute("INSERT INTO dismissed_titles(title_id,dismissed_at) SELECT ?1,dismissed_at FROM dismissed_titles WHERE title_id=?2 ON CONFLICT(title_id) DO UPDATE SET dismissed_at=max(dismissed_titles.dismissed_at,excluded.dismissed_at)",params![winner,loser])?;
             tx.execute("DELETE FROM dismissed_titles WHERE title_id=?1", [loser])?;
             ("movie_watch_state", "title_id", winner)

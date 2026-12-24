@@ -96,6 +96,7 @@ icon_names! {
     ExitFullscreen => "fullscreen-exit";
     Grid => "grid";
     Grip => "grip";
+    Heart => "heart";
     History => "history";
     Info => "info";
     Key => "key";

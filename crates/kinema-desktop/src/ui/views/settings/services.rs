@@ -131,7 +131,7 @@ impl Service {
 const CINEMETA_TIP: &str = "Built-in catalog of movies and series. No account needed.";
 const SEARCH_TIP: &str =
     "Search and browse use this service. The other one fills in anything it's missing.";
-const PICKS_TIP: &str = "Discover suggests titles based on your Library and watch history. \
+const PICKS_TIP: &str = "Discover suggests titles based on your collections and watch history. \
      Kinema picks them on this device, but TMDB can see which titles it asks about. Turn this \
      off to see only trending titles.";
 const SOURCE_TIP: &str = "Public indexes that list releases. Neither needs an account. Try \

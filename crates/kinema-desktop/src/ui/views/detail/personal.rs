@@ -1,19 +1,23 @@
-//! Library membership and manual watched controls. All state lives in the shared
+//! Collections and manual watched controls. All state lives in the shared
 //! coordinator; this module only maps it to controls, notices and confirmations.
 use super::*;
 use crate::{
-    controllers::coordinator::{EpisodeRef, PersonalLoad, SeasonSnapshot},
+    controllers::coordinator::{CollectionNaming, EpisodeRef, PersonalLoad, SeasonSnapshot},
     ui::blocks::overlay::OverlayButton,
     ui::blocks::state_toggle::ToggleStatus,
     ui::blocks::watch_mark::{WatchMark, WatchMarkSize, WatchMarkState},
 };
-use crate::{ui::primitives::menu::MenuItem, ui::primitives::menu_item};
-use kinema_core::library::TitleId;
+use crate::{
+    ui::primitives::menu::MenuItem,
+    ui::primitives::menu_item,
+    ui::primitives::popover::{Popover, PopoverHandle},
+};
+use kinema_core::library::{CollectionKey, TitleId};
 
 /// The last write the user asked for, kept so Retry repeats exactly that intent.
 #[derive(Clone, Debug)]
 pub(super) enum Write {
-    Membership(bool),
+    Collected(CollectionKey, bool),
     Movie(bool),
     Episode(EpisodeRef, bool),
     /// Delete the movie checkpoint only; watched state is unchanged.
@@ -102,9 +106,9 @@ impl Detail {
             episode: number,
         }
     }
-    pub(super) fn membership_status(&self, cx: &App) -> ToggleStatus {
+    pub(super) fn membership_status(&self, collection: CollectionKey, cx: &App) -> ToggleStatus {
         let v = self.coordinator.read(cx).personal(&self.title);
-        status(&v.state, v.pending, |t| t.added_at.is_some())
+        status(&v.state, v.pending, |t| t.is_in(collection))
     }
     pub(super) fn movie_watched_status(&self, cx: &App) -> ToggleStatus {
         let v = self.coordinator.read(cx).personal(&self.title);
@@ -250,7 +254,7 @@ impl Detail {
         self.season_chosen |= matches!(write, Write::Episode(..) | Write::Season(..));
         let title = self.title.clone();
         let result = self.coordinator.update(cx, |c, cx| match &write {
-            Write::Membership(on) => c.set_membership(&title, *on, cx),
+            Write::Collected(key, on) => c.set_collected(&title, *key, *on, cx),
             Write::Movie(on) => c.set_movie_watched(&title, *on, cx),
             Write::Episode(reference, on) => c.set_episode_watched(reference.clone(), *on, cx),
             Write::Season(snapshot, on) => c.set_season_watched(snapshot.clone(), *on, cx),
@@ -265,20 +269,122 @@ impl Detail {
     pub(super) fn membership_toggle(
         &self,
         cx: &mut Context<Self>,
-    ) -> crate::ui::blocks::library_toggle::LibraryToggle {
-        use crate::ui::blocks::library_toggle::LibraryToggle;
+    ) -> crate::ui::blocks::watchlist_toggle::WatchlistToggle {
+        use crate::ui::blocks::watchlist_toggle::WatchlistToggle;
         let (change, retry) = (cx.entity().downgrade(), cx.entity().downgrade());
-        LibraryToggle::new(
-            "detail-library",
-            self.membership_status(cx),
+        WatchlistToggle::new(
+            "detail-watchlist",
+            self.membership_status(CollectionKey::Watchlist, cx),
             self.title.name().to_owned(),
         )
         .on_change(move |wanted, _, cx| {
-            let _ = change.update(cx, |d, cx| d.perform(Write::Membership(wanted), cx));
+            let _ = change.update(cx, |d, cx| {
+                d.perform(Write::Collected(CollectionKey::Watchlist, wanted), cx)
+            });
         })
         .on_retry(move |_, cx| {
             let _ = retry.update(cx, |d, cx| d.retry_personal(cx));
         })
+    }
+    /// The heart: Favorites in one click.
+    pub(super) fn favorite_button(&self, over_art: bool, cx: &mut Context<Self>) -> Button {
+        let status = self.membership_status(CollectionKey::Favorites, cx);
+        let (on, pending) = match status {
+            ToggleStatus::Known { on, pending } => (on, pending),
+            _ => (false, false),
+        };
+        let label = if on {
+            "Remove from Favorites"
+        } else {
+            "Add to Favorites"
+        };
+        let button = Button::new("detail-favorite", label)
+            .size(ButtonSize::Lg)
+            .square(true)
+            .icon(IconName::Heart)
+            .over_art(over_art)
+            .selected(on)
+            .busy(pending);
+        if matches!(status, ToggleStatus::Known { .. }) {
+            button.toggled(on).on_click(cx.listener(move |d, _, _, cx| {
+                d.perform(Write::Collected(CollectionKey::Favorites, !on), cx)
+            }))
+        } else {
+            button.disabled_because("Saved state isn\u{2019}t loaded")
+        }
+    }
+    /// The user's own collections, as a checklist.
+    pub(super) fn collections_button(
+        &self,
+        over_art: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let weak = cx.entity().downgrade();
+        Popover::new("detail-collections")
+            .label("Collections")
+            .trigger_with(move |open| {
+                Button::new("detail-collections-button", "Collections")
+                    .face_only()
+                    .size(ButtonSize::Lg)
+                    .square(true)
+                    .icon(IconName::Layers)
+                    .over_art(over_art)
+                    .selected(open)
+            })
+            .content_with(move |popover, _, cx| {
+                let rows = weak
+                    .upgrade()
+                    .map(|detail| detail.update(cx, |d, cx| d.collection_rows(popover, cx)))
+                    .unwrap_or_default();
+                div()
+                    .id("detail-collection-list")
+                    .max_h(theme::layout::detail::COLLECTIONS_MAX_HEIGHT)
+                    .overflow_y_scroll()
+                    .p(s::S8)
+                    .flex()
+                    .flex_col()
+                    .gap(s::S2)
+                    .children(rows)
+            })
+    }
+    fn collection_rows(&self, popover: PopoverHandle, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let state = &self.coordinator.read(cx).my_kinema;
+        let named: Vec<(CollectionKey, String)> = state
+            .collections
+            .iter()
+            .filter(|collection| collection.key.custom().is_some())
+            .map(|collection| (collection.key, state.collection_label(collection.key)))
+            .collect();
+        let mut rows: Vec<AnyElement> = named
+            .into_iter()
+            .enumerate()
+            .map(|(index, (key, name))| {
+                let status = self.membership_status(key, cx);
+                let on = matches!(status, ToggleStatus::Known { on: true, .. });
+                let ready = matches!(status, ToggleStatus::Known { pending: false, .. });
+                Button::new(("detail-collection", index), name)
+                    .variant(ButtonVariant::Ghost)
+                    .icon(if on { IconName::Check } else { IconName::Plus })
+                    .toggled(on)
+                    .disabled(!ready)
+                    .on_click(
+                        cx.listener(move |d, _, _, cx| d.perform(Write::Collected(key, !on), cx)),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        rows.push(
+            Button::new("detail-collection-new", "New collection")
+                .variant(ButtonVariant::Ghost)
+                .on_click(cx.listener(move |d, _, window, cx| {
+                    popover.dismiss(window, cx);
+                    let naming = CollectionNaming::New(Some(Box::new(d.title.clone())));
+                    d.coordinator
+                        .update(cx, |c, cx| c.name_collection(naming, cx));
+                }))
+                .into_any_element(),
+        );
+        rows
     }
     /// Top-right watched mark on an episode still.
     pub(super) fn episode_mark(
@@ -328,12 +434,22 @@ impl Detail {
                 let _ = weak.update(cx, |d, cx| d.perform(write, cx));
             })
         };
-        if let ToggleStatus::Known { on, pending: false } = self.membership_status(cx) {
-            items.push(if on {
-                command(labels::REMOVE_FROM_LIBRARY, Write::Membership(false))
-            } else {
-                command(labels::ADD_TO_LIBRARY, Write::Membership(true))
-            });
+        for (key, add, remove) in [
+            (
+                CollectionKey::Watchlist,
+                labels::ADD_TO_WATCHLIST,
+                labels::REMOVE_FROM_WATCHLIST,
+            ),
+            (
+                CollectionKey::Favorites,
+                labels::ADD_TO_FAVORITES,
+                labels::REMOVE_FROM_FAVORITES,
+            ),
+        ] {
+            if let ToggleStatus::Known { on, pending: false } = self.membership_status(key, cx) {
+                let label = if on { remove } else { add };
+                items.push(command(label, Write::Collected(key, !on)));
+            }
         }
         if !self.is_series()
             && let ToggleStatus::Known { on, pending: false } = self.movie_watched_status(cx)
@@ -349,7 +465,7 @@ impl Detail {
     #[cfg(all(test, feature = "ui-probe-test"))]
     pub(super) fn hero_commands_is_empty(&self, cx: &App) -> bool {
         !matches!(
-            self.membership_status(cx),
+            self.membership_status(CollectionKey::Watchlist, cx),
             ToggleStatus::Known { pending: false, .. }
         )
     }
@@ -577,7 +693,7 @@ impl Detail {
             ToggleStatus::Loading => toggle(0).subject(self.title.name().to_owned()).busy(true),
             _ => toggle(0)
                 .subject(self.title.name().to_owned())
-                .unavailable("Couldn\u{2019}t load it from your library right now."),
+                .unavailable("Couldn\u{2019}t load your saved state right now."),
         }
     }
     /// A bulk change is waiting for its snapshot.
@@ -646,7 +762,9 @@ mod interaction_tests {
         detail.update(cx, |d, cx| {
             d.seed_personal_fixture("detail-live-local-series", cx)
         });
-        let before = detail.read_with(cx, |d, cx| d.membership_status(cx));
+        let before = detail.read_with(cx, |d, cx| {
+            d.membership_status(CollectionKey::Watchlist, cx)
+        });
         assert_eq!(
             before,
             ToggleStatus::Known {
@@ -662,13 +780,18 @@ mod interaction_tests {
             title_identifiers: Vec::new(),
             episode_numbers: vec![1],
         };
-        for write in [Write::Membership(false), Write::Season(snapshot, true)] {
+        for write in [
+            Write::Collected(CollectionKey::Watchlist, false),
+            Write::Season(snapshot, true),
+        ] {
             detail.update(cx, |d, cx| d.perform(write.clone(), cx));
             detail.read_with(cx, |d, _| {
                 let (kept, error) = d.write_error.as_ref().expect("rejected");
                 assert!(!error.is_empty());
                 match (kept, &write) {
-                    (Write::Membership(a), Write::Membership(b)) => assert_eq!(a, b),
+                    (Write::Collected(k, a), Write::Collected(l, b)) => {
+                        assert_eq!((k, a), (l, b))
+                    }
                     (Write::Season(a, x), Write::Season(b, y)) => {
                         assert_eq!((a, x), (b, y))
                     }
@@ -677,7 +800,8 @@ mod interaction_tests {
             });
             // Rejection never mutates the shared snapshot.
             assert_eq!(
-                detail.read_with(cx, |d, cx| d.membership_status(cx)),
+                detail.read_with(cx, |d, cx| d
+                    .membership_status(CollectionKey::Watchlist, cx)),
                 before
             );
         }
@@ -690,7 +814,9 @@ mod interaction_tests {
         let coordinator = cx.new(|cx| AppCoordinator::fixture(vec![title.clone()], None, cx));
         let detail = cx.new(|cx| Detail::fixture(coordinator, title, false, None, cx));
         // Unseeded offline read: the fixture has no worker, so the read failed.
-        let status = detail.read_with(cx, |d, cx| d.membership_status(cx));
+        let status = detail.read_with(cx, |d, cx| {
+            d.membership_status(CollectionKey::Watchlist, cx)
+        });
         assert!(
             matches!(status, ToggleStatus::Failed | ToggleStatus::Loading),
             "{status:?}"

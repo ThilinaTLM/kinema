@@ -126,7 +126,7 @@ pub(super) fn seed_personal(
         dismissed: false,
         title_id: id,
         kind: MediaKind::Series,
-        added_at: Some(1),
+        collections: crate::catalog::library::watchlisted(Some(1)),
         movie_watch: None,
         playback_progress: None,
         show_summary: None,

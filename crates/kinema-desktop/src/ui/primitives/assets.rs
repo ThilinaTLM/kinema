@@ -73,6 +73,7 @@ glyphs! {
     "fullscreen-exit",
     "grid",
     "grip",
+    "heart",
     "history",
     "info",
     "key",

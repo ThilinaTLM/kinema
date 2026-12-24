@@ -1,7 +1,7 @@
-//! Library membership toggle built on [`Button`].
+//! Watchlist toggle built on [`Button`].
 //!
-//! Off reads "+ Add to Library"; on reads "In Library" with a filled bookmark
-//! and the accent `on` style, and its tooltip offers "Remove from Library".
+//! Off reads "+ Add to Watchlist"; on reads "In Watchlist" with a filled bookmark
+//! and the accent `on` style, and its tooltip offers "Remove from Watchlist".
 //! Like [`super::state_toggle::StateToggle`] it never infers state: callers pass
 //! the shared [`ToggleStatus`] and receive the *desired* value. Loading is inert,
 //! a write in flight is busy (width kept), and a failed read is a warning
@@ -16,7 +16,7 @@ use std::rc::Rc;
 
 /// What the button shows for a status; pure so it can be tested.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LibraryFace {
+pub struct WatchlistFace {
     pub label: &'static str,
     pub icon: IconName,
     pub on: bool,
@@ -29,30 +29,34 @@ pub struct LibraryFace {
     pub retry: bool,
 }
 
-pub fn face(status: ToggleStatus, subject: &str) -> LibraryFace {
+pub fn face(status: ToggleStatus, subject: &str) -> WatchlistFace {
     match status {
-        ToggleStatus::Loading => LibraryFace {
-            label: "Library",
+        ToggleStatus::Loading => WatchlistFace {
+            label: "Watchlist",
             icon: IconName::MoreHorizontal,
             on: false,
             busy: false,
-            disabled: Some("Loading Library status…".into()),
-            tooltip: "Loading Library status…".into(),
+            disabled: Some("Loading Watchlist status…".into()),
+            tooltip: "Loading Watchlist status…".into(),
             toggled: None,
             retry: false,
         },
-        ToggleStatus::Failed => LibraryFace {
-            label: "Library unavailable",
+        ToggleStatus::Failed => WatchlistFace {
+            label: "Watchlist unavailable",
             icon: IconName::Warning,
             on: false,
             busy: false,
             disabled: None,
-            tooltip: format!("Library status unavailable for {subject}. Retry"),
+            tooltip: format!("Watchlist status unavailable for {subject}. Retry"),
             toggled: None,
             retry: true,
         },
-        ToggleStatus::Known { on, pending } => LibraryFace {
-            label: if on { "In Library" } else { "Add to Library" },
+        ToggleStatus::Known { on, pending } => WatchlistFace {
+            label: if on {
+                "In Watchlist"
+            } else {
+                "Add to Watchlist"
+            },
             icon: if on {
                 IconName::Bookmark
             } else {
@@ -62,9 +66,9 @@ pub fn face(status: ToggleStatus, subject: &str) -> LibraryFace {
             busy: pending,
             disabled: None,
             tooltip: if on {
-                "Remove from Library".into()
+                "Remove from Watchlist".into()
             } else {
-                format!("Add {subject} to Library")
+                format!("Add {subject} to Watchlist")
             },
             toggled: Some(on),
             retry: false,
@@ -81,7 +85,7 @@ type Change = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 type Retry = Rc<dyn Fn(&mut Window, &mut App)>;
 
 #[derive(IntoElement)]
-pub struct LibraryToggle {
+pub struct WatchlistToggle {
     id: ElementId,
     status: ToggleStatus,
     subject: SharedString,
@@ -92,7 +96,7 @@ pub struct LibraryToggle {
     on_retry: Option<Retry>,
 }
 
-impl LibraryToggle {
+impl WatchlistToggle {
     /// `subject` completes tooltips and names, e.g. the title.
     pub fn new(
         id: impl Into<ElementId>,
@@ -136,7 +140,7 @@ impl LibraryToggle {
     }
 }
 
-impl RenderOnce for LibraryToggle {
+impl RenderOnce for WatchlistToggle {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let face = face(self.status, &self.subject);
         let mut button = Button::new(self.id, face.label)
@@ -184,9 +188,9 @@ mod tests {
         );
         assert_eq!(
             (off.label, off.icon, off.on),
-            ("Add to Library", IconName::Plus, false)
+            ("Add to Watchlist", IconName::Plus, false)
         );
-        assert_eq!(off.tooltip, "Add Dune to Library");
+        assert_eq!(off.tooltip, "Add Dune to Watchlist");
         let on = face(
             ToggleStatus::Known {
                 on: true,
@@ -196,9 +200,9 @@ mod tests {
         );
         assert_eq!(
             (on.label, on.icon, on.on),
-            ("In Library", IconName::Bookmark, true)
+            ("In Watchlist", IconName::Bookmark, true)
         );
-        assert_eq!(on.tooltip, "Remove from Library");
+        assert_eq!(on.tooltip, "Remove from Watchlist");
         assert_eq!(on.toggled, Some(true));
         assert!(desired_on_click(false) && !desired_on_click(true));
     }

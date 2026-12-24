@@ -94,7 +94,7 @@ impl Detail {
                     let episodes=if series{local_fixture_episodes()}else{Vec::new()};
                     let detail=crate::catalog::library::LocalDetail{
                         metadata:t.metadata.clone(),
-                        personal:crate::catalog::library::PersonalTitle{title_id:t.title_id,kind:t.metadata.kind,added_at:None,has_resume:false,dismissed:false,playback_progress:None,movie_watch:None,show_summary:None},
+                        personal:crate::catalog::library::PersonalTitle{title_id:t.title_id,kind:t.metadata.kind,collections: crate::catalog::library::watchlisted(None),has_resume:false,dismissed:false,playback_progress:None,movie_watch:None,show_summary:None},
                         seasons:Vec::new(),episodes};
                     let generation=c.local_details.begin(true);c.local_details.fetched(generation,detail,1);
                     // No provider is contacted offline; clear the provisional request error so
@@ -556,7 +556,7 @@ impl Detail {
             dismissed: false,
             title_id: local.title_id,
             kind: local.metadata.kind,
-            added_at: records.added_at,
+            collections: crate::catalog::library::watchlisted(records.added_at),
             has_resume: records.episode_checkpoint.is_some()
                 || (records.movie_checkpoint.is_some() && records.movie_watched != Some(true)),
             playback_progress: (!series).then(|| {

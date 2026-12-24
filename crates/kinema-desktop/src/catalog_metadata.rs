@@ -160,7 +160,7 @@ impl CatalogService {
         self.save_details(kind, id, details, rich)
     }
 
-    fn save_details(
+    pub(super) fn save_details(
         &mut self,
         kind: MediaKind,
         id: &ImdbId,
@@ -811,6 +811,9 @@ impl CatalogService {
             MetadataAction::Discover(request) => {
                 return Ok(!self.discover_jobs(request)?.is_empty());
             }
+            MetadataAction::Shows(request) => {
+                return Ok(!self.show_refresh_jobs(request)?.is_empty());
+            }
             _ => return Ok(false),
         };
         self.connection.query_row(
@@ -1032,6 +1035,25 @@ fn parse_details(
     Ok((details, rich))
 }
 
+pub(super) fn fetch_cinemeta_details(
+    client: &Client,
+    endpoint: &Url,
+    kind: MediaKind,
+    id: &ImdbId,
+    cancel: &AtomicBool,
+) -> Result<(TitleDetails, Vec<normalized_rich::RichRecord>), CatalogError> {
+    let started = std::time::Instant::now();
+    let mut url = endpoint.clone();
+    url.path_segments_mut()
+        .map_err(|_| CatalogError::Network)?
+        .pop_if_empty()
+        .extend(["meta", kind_text(kind)])
+        .push(&format!("{}.json", id.as_str()));
+    let result = fetch_json(client, url, cancel).and_then(|raw| parse_details(raw, kind, id));
+    tracing::debug!(provider="cinemeta", request_kind="details", elapsed_ms=started.elapsed().as_millis() as u64, outcome=?result.as_ref().map(|_| "success").map_err(|e| *e), "metadata request completed");
+    result
+}
+
 fn fetch_json<T: serde::de::DeserializeOwned>(
     client: &Client,
     url: Url,
@@ -1116,6 +1138,7 @@ enum RemoteData {
     Tmdb(crate::tmdb::TmdbData, Vec<normalized_rich::RichRecord>),
     ImdbMappings(Vec<(u64, Option<ImdbId>)>),
     Discover(discover::Answers),
+    Shows(show_refresh::Answers),
 }
 
 impl CatalogService {
@@ -1303,6 +1326,13 @@ impl CatalogService {
                         discover::run(&client, jobs, &cancel).map(RemoteData::Discover)
                     })
                 }
+                A::Shows(request) => {
+                    let jobs = self.show_refresh_jobs(request)?;
+                    let clients = self.show_refresh_clients(&jobs)?;
+                    Box::new(move || {
+                        show_refresh::run(&clients, jobs, &cancel).map(RemoteData::Shows)
+                    })
+                }
                 A::Browse { kind, offset } => {
                     let kind = *kind;
                     let mut url = self.endpoint.clone();
@@ -1321,22 +1351,10 @@ impl CatalogService {
                 A::Details { kind, id } => {
                     check_id(id)?;
                     let (kind, id) = (*kind, id.clone());
-                    let mut url = self.endpoint.clone();
-                    url.path_segments_mut()
-                        .map_err(|_| CatalogError::Network)?
-                        .pop_if_empty()
-                        .extend(["meta", kind_text(kind)])
-                        .push(&format!("{}.json", id.as_str()));
-                    let client = self.client.clone();
+                    let (client, endpoint) = (self.client.clone(), self.endpoint.clone());
                     Box::new(move || {
-                        let started = std::time::Instant::now();
-                        let result = (|| {
-                            let raw = fetch_json(&client, url, &cancel)?;
-                            let (details, rich) = parse_details(raw, kind, &id)?;
-                            Ok(RemoteData::Details(details, rich))
-                        })();
-                        tracing::debug!(provider="cinemeta", request_kind="details", elapsed_ms=started.elapsed().as_millis() as u64, outcome=?result.as_ref().map(|_| "success").map_err(|e| *e), "metadata request completed");
-                        result
+                        fetch_cinemeta_details(&client, &endpoint, kind, &id, &cancel)
+                            .map(|(details, rich)| RemoteData::Details(details, rich))
                     })
                 }
                 A::Sources {
@@ -1459,6 +1477,14 @@ impl CatalogService {
                             _ => Err(CatalogError::InvalidResponse),
                         }
                     }
+                    (Ok(RemoteData::Shows(answers)), Work::Metadata(request)) => {
+                        match &request.action {
+                            A::Shows(request) => service
+                                .save_show_refresh(request, answers)
+                                .map(|remaining| R::metadata(S::Shows { remaining })),
+                            _ => Err(CatalogError::InvalidResponse),
+                        }
+                    }
                     (Ok(RemoteData::Tmdb(data, rich)), Work::Metadata(request)) => {
                         match &request.action {
                             A::Tmdb(query) => service
@@ -1499,7 +1525,11 @@ impl CatalogService {
                 }
                 A::Details { kind, id } => normalized_fetches::details(self, *kind, id, error),
                 A::Tmdb(query) => normalized_fetches::tmdb(self, query, error),
-                A::Sources { .. } | A::Enrich { .. } | A::MapImdb { .. } | A::Discover(_) => (),
+                A::Sources { .. }
+                | A::Enrich { .. }
+                | A::MapImdb { .. }
+                | A::Discover(_)
+                | A::Shows(_) => (),
             },
         }
     }
@@ -1825,7 +1855,7 @@ mod facts_migration_tests {
         normalized_pages::write_cinemeta_details(&tx, &details, 123, true, &Default::default())?;
         tx.commit()?;
         service.connection.execute_batch(
-            "DROP TABLE dismissed_titles; DROP TABLE season_release_memory; DROP TABLE episode_stream_memory; DROP TABLE movie_playback_progress; DROP TABLE episode_playback_progress; DROP TABLE library_entries;
+            "DROP TABLE dismissed_titles; DROP TABLE season_release_memory; DROP TABLE episode_stream_memory; DROP TABLE movie_playback_progress; DROP TABLE episode_playback_progress; DROP TABLE collection_items; DROP TABLE collections; DROP TABLE continue_hidden;
              DROP TABLE movie_watch_state;
              DROP TABLE episode_watch_state;
              ALTER TABLE metadata_fetches DROP COLUMN facts_json;

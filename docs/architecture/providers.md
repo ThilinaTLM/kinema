@@ -71,7 +71,7 @@ and `catalog_discover.rs` reads activity and fetches.
   `/{kind}/{id}/recommendations`, and `/discover/{kind}` for one genre's releases
   of the last six months, by popularity with a vote floor.
 - **Seeds** are up to 10 titles per kind: watched and started titles, newest
-  first, with 3 places kept for titles that were only saved. Watched counts more
+  first, with 3 places kept for titles that are only in a collection. Watched counts more
   than started, and started more than saved. A seed known only by its IMDb ID is
   looked up with TMDB `find` once, and the answer is kept.
 - **Top picks** add up, for each title, `seed weight / (10 + position)` over the
@@ -79,8 +79,8 @@ and `catalog_discover.rs` reads activity and fetches.
   there is no such row, because it would repeat "Because you…".
 - **Daily rotation** picks the "Because you…" seeds and the genres by **UTC
   date** (Kinema has no local-time library), so a page is stable within a day.
-- A title appears once per page. Saved, watched, started and dismissed titles
-  are hidden.
+- A title appears once per page. Titles in a collection, watched, started and
+  dismissed titles are hidden.
 - **MUST: ranking stays rule-based.** TMDB's
   [terms](https://www.themoviedb.org/api-terms-of-use) forbid use in ML or AI
   applications.

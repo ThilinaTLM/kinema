@@ -1,5 +1,5 @@
-//! Portable personal-record export: a versioned JSON document of Library
-//! membership, watched state and progress checkpoints.
+//! Portable personal-record export: a versioned JSON document of collections,
+//! watched state and progress checkpoints.
 //!
 //! Every record is keyed by **external identifiers** (IMDb/TMDB) and, for
 //! episodes, by the series identity plus season and episode numbers. Local row
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 /// Value of the document's `format` field.
 pub const EXPORT_FORMAT: &str = "kinema-library";
 /// The only document version this build writes and reads.
-pub const EXPORT_VERSION: u32 = 2;
+pub const EXPORT_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -21,6 +21,9 @@ pub struct LibraryExport {
     pub format: String,
     pub version: u32,
     pub exported_at: i64,
+    /// The user's own collections, also when they are empty. Built-in ones
+    /// always exist.
+    pub collections: Vec<ExportCollection>,
     pub items: Vec<ExportItem>,
     /// Personal records left out because their title has no valid external ID.
     pub skipped: SkippedCounts,
@@ -81,10 +84,34 @@ impl ExportIds {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExportCollection {
+    pub name: String,
+    pub created_at: i64,
+}
+
+/// A collection by built-in key or by name, which is unique ignoring case.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportCollectionRef {
+    Watchlist,
+    Favorites,
+    Custom(String),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExportMembership {
+    pub collection: ExportCollectionRef,
     pub added_at: i64,
+}
+
+/// Removed from Continue watching until there is newer activity.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExportHidden {
+    pub hidden_at: i64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -125,8 +152,11 @@ pub struct ExportProgress {
 pub struct ExportItem {
     pub kind: ExportKind,
     pub ids: ExportIds,
+    /// Built-in collections first, then by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collections: Vec<ExportMembership>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub library: Option<ExportMembership>,
+    pub continue_hidden: Option<ExportHidden>,
     /// "Not interested" in Discover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dismissed: Option<ExportDismissal>,
@@ -162,7 +192,8 @@ impl ExportEpisode {
 pub struct ExportSource {
     pub kind: MediaKind,
     pub identifiers: Vec<ExternalIdentifier>,
-    pub library_added_at: Option<i64>,
+    pub collections: Vec<ExportMembership>,
+    pub hidden_at: Option<i64>,
     pub dismissed_at: Option<i64>,
     pub watched: Option<WatchState>,
     pub progress: Option<ExportProgress>,
@@ -201,10 +232,15 @@ impl LibraryExport {
     /// Builds a deterministic document. Invalid identifiers are dropped; a
     /// title left with none is counted in `skipped` (with its episodes), never
     /// silently lost. Sources with no personal records are ignored.
-    pub fn build(exported_at: i64, sources: impl IntoIterator<Item = ExportSource>) -> Self {
+    pub fn build(
+        exported_at: i64,
+        mut collections: Vec<ExportCollection>,
+        sources: impl IntoIterator<Item = ExportSource>,
+    ) -> Self {
+        collections.sort_by(|a, b| a.name.cmp(&b.name));
         let mut items = Vec::new();
         let mut skipped = SkippedCounts::default();
-        for source in sources {
+        for mut source in sources {
             let mut episodes = source
                 .episodes
                 .into_iter()
@@ -216,7 +252,8 @@ impl LibraryExport {
             if movie {
                 episodes.clear();
             }
-            if source.library_added_at.is_none()
+            if source.collections.is_empty()
+                && source.hidden_at.is_none()
                 && source.dismissed_at.is_none()
                 && watched.is_none()
                 && progress.is_none()
@@ -232,12 +269,14 @@ impl LibraryExport {
             }
             episodes.sort_by_key(|e| (e.season, e.episode));
             episodes.dedup_by_key(|e| (e.season, e.episode));
+            source
+                .collections
+                .sort_by(|a, b| a.collection.cmp(&b.collection));
             items.push(ExportItem {
                 kind: source.kind.into(),
                 ids,
-                library: source
-                    .library_added_at
-                    .map(|added_at| ExportMembership { added_at }),
+                collections: source.collections,
+                continue_hidden: source.hidden_at.map(|hidden_at| ExportHidden { hidden_at }),
                 dismissed: source
                     .dismissed_at
                     .map(|dismissed_at| ExportDismissal { dismissed_at }),
@@ -251,6 +290,7 @@ impl LibraryExport {
             format: EXPORT_FORMAT.into(),
             version: EXPORT_VERSION,
             exported_at,
+            collections,
             items,
             skipped,
         }

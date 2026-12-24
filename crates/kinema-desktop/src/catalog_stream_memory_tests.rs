@@ -258,12 +258,14 @@ fn records_survive_progress_clear_watch_changes_library_removal_and_cleanup() ->
         episode: crate::catalog::library::EpisodeRef::Canonical(required(EpisodeId::new(100))),
         watched: true,
     })?;
-    service.library_operation(LibraryOperation::SetMembership {
+    service.library_operation(LibraryOperation::SetCollected {
+        collection: kinema_core::library::CollectionKey::Watchlist,
         title: series(),
         saved: true,
         restore_added_at: None,
     })?;
-    service.library_operation(LibraryOperation::SetMembership {
+    service.library_operation(LibraryOperation::SetCollected {
+        collection: kinema_core::library::CollectionKey::Watchlist,
         title: series(),
         saved: false,
         restore_added_at: None,
@@ -398,8 +400,13 @@ fn synthetic(path: &std::path::Path, version: i64) -> TestResult {
     )?;
     if version >= 7 {
         tx.execute_batch(
-            "INSERT INTO episode_watch_state(episode_id,watched,updated_at) VALUES(100,1,13);",
+            "INSERT INTO episode_watch_state(episode_id,watched,updated_at) VALUES(100,1,13);
+             INSERT INTO library_entries(title_id,added_at) VALUES(2,77);",
         )?;
+    }
+    if version >= 10 {
+        schema::migrate_dismissed(&tx)?;
+        tx.execute_batch("INSERT INTO dismissed_titles VALUES(2,88);")?;
     }
     tx.pragma_update(None, "user_version", version)?;
     tx.commit()?;
@@ -419,7 +426,24 @@ fn migrates_in_place_from_every_older_normalized_version() -> TestResult {
         assert_eq!(stored, SCHEMA_VERSION, "from v{version}");
         assert_eq!(count(&service, "season_release_memory")?, 0);
         assert_eq!(count(&service, "episode_stream_memory")?, 0);
-        assert_eq!(count(&service, "dismissed_titles")?, 0);
+        // Library membership is now the Watchlist, with its dates.
+        assert_eq!(
+            count(&service, "dismissed_titles")?,
+            i64::from(version >= 10)
+        );
+        let saved = service
+            .connection
+            .query_row(
+                "SELECT i.added_at FROM collection_items i JOIN collections c ON c.id=i.collection_id WHERE c.builtin='watchlist' AND i.title_id=2",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?;
+        assert_eq!(saved, (version >= 7).then_some(77), "from v{version}");
+        // The catalog as it was stays beside the upgraded one.
+        let backup = Connection::open(path.with_extension(BACKUP_EXTENSION))?;
+        let kept: i64 = backup.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        assert_eq!(kept, version);
         let strict: i64 = service.connection.query_row(
             "SELECT count(*) FROM pragma_table_list WHERE name IN ('season_release_memory','episode_stream_memory') AND strict=1",
             [],
@@ -449,6 +473,39 @@ fn migrates_in_place_from_every_older_normalized_version() -> TestResult {
             "Migrated"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_catalog_that_cannot_be_backed_up_is_not_upgraded() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("catalog.sqlite3");
+    synthetic(&path, 10)?;
+    let blocker = path.with_extension(BACKUP_PARTIAL_EXTENSION);
+    std::fs::create_dir(&blocker)?;
+    assert!(matches!(
+        CatalogService::open(&path),
+        Err(CatalogError::Backup)
+    ));
+    let db = Connection::open(&path)?;
+    let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    assert_eq!(version, 10);
+    drop(db);
+    std::fs::remove_dir(&blocker)?;
+    let service = CatalogService::open(&path)?;
+    assert_eq!(count(&service, "collection_items")?, 1);
+    assert!(dir.path().join("catalog.backup.sqlite3").is_file());
+    assert!(!blocker.exists());
+    Ok(())
+}
+
+#[test]
+fn a_fresh_catalog_needs_no_backup() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("catalog.sqlite3");
+    drop(CatalogService::open(&path)?);
+    drop(CatalogService::open(&path)?);
+    assert!(!path.with_extension(BACKUP_EXTENSION).exists());
     Ok(())
 }
 

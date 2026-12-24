@@ -214,9 +214,9 @@ impl Detail {
             title: title.name().to_owned().into(),
             over_art,
         });
-        // Action row: primary, Watch, Library, Refresh, IMDb, then the
+        // Action row: primary, Watched, Watchlist, Favorites, Collections, Refresh, IMDb, then the
         // watched progress as a caption. The buttons share one
-        // Button face; Watch and Library collapse to icons when narrow.
+        // Button face; Watched and Watchlist collapse to icons when narrow.
         let compact = layout::compact_actions(viewport);
         // Continue and Resume play without the stream list; this is the way back to it.
         if let PrimaryAction::Continue(season, episode) = self.primary_action(cx) {
@@ -248,13 +248,15 @@ impl Detail {
                 .size(ButtonSize::Lg)
                 .over_art(over_art),
         );
-        // Library: "Add to Library" / "In Library"; a bookmark glyph when narrow.
+        // "Add to Watchlist" / "In Watchlist"; a glyph when narrow.
         banner = banner.secondary(
             self.membership_toggle(cx)
                 .compact(compact)
                 .size(ButtonSize::Lg)
                 .over_art(over_art),
         );
+        banner = banner.secondary(self.favorite_button(over_art, cx));
+        banner = banner.secondary(self.collections_button(over_art, cx));
         banner = banner.secondary(
             Button::new("detail-refresh", "Refresh")
                 .size(ButtonSize::Lg)

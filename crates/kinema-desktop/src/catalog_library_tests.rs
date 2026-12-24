@@ -27,19 +27,22 @@ fn durable_membership_watch_and_offline_detail() -> TestResult {
         title: id(1),
         watched: true,
     })?;
-    service.library_operation(LibraryOperation::SetMembership {
+    service.library_operation(LibraryOperation::SetCollected {
+        collection: kinema_core::library::CollectionKey::Watchlist,
         title: id(1),
         saved: true,
         restore_added_at: Some(20),
     })?;
-    service.library_operation(LibraryOperation::SetMembership {
+    service.library_operation(LibraryOperation::SetCollected {
+        collection: kinema_core::library::CollectionKey::Watchlist,
         title: id(1),
         saved: true,
         restore_added_at: Some(99),
     })?;
-    let LibraryResult::Membership {
+    let LibraryResult::Collected {
         previous_added_at, ..
-    } = service.library_operation(LibraryOperation::SetMembership {
+    } = service.library_operation(LibraryOperation::SetCollected {
+        collection: kinema_core::library::CollectionKey::Watchlist,
         title: id(1),
         saved: false,
         restore_added_at: None,
@@ -55,7 +58,12 @@ fn durable_membership_watch_and_offline_detail() -> TestResult {
     else {
         panic!("detail")
     };
-    assert_eq!(detail.personal.added_at, None);
+    assert_eq!(
+        detail
+            .personal
+            .added_to(kinema_core::library::CollectionKey::Watchlist),
+        None
+    );
     assert!(required(detail.personal.movie_watch).watched);
     service.library_operation(LibraryOperation::SetMovieWatched {
         title: id(1),
@@ -84,7 +92,8 @@ fn listing_filters_before_paging_literal_search_and_stable_sort() -> TestResult 
     let mut service = CatalogService::open(&dir.path().join("catalog"))?;
     seed(&service)?;
     for n in [1, 2, 3] {
-        service.library_operation(LibraryOperation::SetMembership {
+        service.library_operation(LibraryOperation::SetCollected {
+            collection: kinema_core::library::CollectionKey::Watchlist,
             title: id(n),
             saved: true,
             restore_added_at: Some(n),
@@ -117,6 +126,7 @@ fn listing_filters_before_paging_literal_search_and_stable_sort() -> TestResult 
     assert_eq!(page.total, 0);
     let LibraryResult::Page(page) =
         service.library_operation(LibraryOperation::List(LibraryQuery {
+            sort: kinema_core::library::LibrarySort::RecentlyAdded,
             limit: 1,
             offset: 1,
             ..Default::default()
@@ -185,7 +195,7 @@ fn merge_preserves_membership_and_conservative_watch_rows() -> TestResult {
     let dir = tempfile::tempdir()?;
     let mut service = CatalogService::open(&dir.path().join("catalog"))?;
     seed(&service)?;
-    service.connection.execute_batch("INSERT INTO library_entries VALUES (1,20),(3,10); INSERT INTO dismissed_titles VALUES (3,30); INSERT INTO movie_watch_state(title_id,watched,updated_at) VALUES (1,1,50),(3,0,50);
+    service.connection.execute_batch("INSERT INTO collection_items(collection_id,title_id,added_at) VALUES (1,1,20),(1,3,10); INSERT INTO dismissed_titles VALUES (3,30); INSERT INTO movie_watch_state(title_id,watched,updated_at) VALUES (1,1,50),(3,0,50);
     INSERT INTO titles(id,kind,locale,updated_at) VALUES (4,'series','en-US',1);
     INSERT INTO seasons(id,series_id,series_kind,season_number,locale,updated_at) VALUES (11,4,'series',1,'en-US',1);
     INSERT INTO episodes(id,season_id,episode_number,locale,updated_at) VALUES (103,11,1,'en-US',1);
@@ -199,7 +209,10 @@ fn merge_preserves_membership_and_conservative_watch_rows() -> TestResult {
     super::super::normalized_merge::reconcile(&tx, 2, 4, 100, &priority)?;
     tx.commit()?;
     let state = personal(&service.connection.transaction()?, 1)?;
-    assert_eq!(state.added_at, Some(10));
+    assert_eq!(
+        state.added_to(kinema_core::library::CollectionKey::Watchlist),
+        Some(10)
+    );
     assert!(state.dismissed);
     assert!(!required(state.movie_watch).watched);
     let movie = required(state.playback_progress);
@@ -243,7 +256,7 @@ fn v6_migration_preserves_catalog_and_restricts_deletion() -> TestResult {
         let tx = service.connection.transaction()?;
         CatalogService::title_record(&tx, 1)?
     };
-    service.connection.execute_batch("DROP TABLE dismissed_titles; DROP TABLE season_release_memory; DROP TABLE episode_stream_memory; DROP TABLE movie_playback_progress; DROP TABLE episode_playback_progress; DROP TABLE library_entries; DROP TABLE movie_watch_state; DROP TABLE episode_watch_state; PRAGMA user_version=6;")?;
+    service.connection.execute_batch("DROP TABLE dismissed_titles; DROP TABLE season_release_memory; DROP TABLE episode_stream_memory; DROP TABLE movie_playback_progress; DROP TABLE episode_playback_progress; DROP TABLE collection_items; DROP TABLE collections; DROP TABLE continue_hidden; DROP TABLE movie_watch_state; DROP TABLE episode_watch_state; PRAGMA user_version=6;")?;
     drop(service);
     let mut service = CatalogService::open(&path)?;
     let after = {
@@ -251,15 +264,16 @@ fn v6_migration_preserves_catalog_and_restricts_deletion() -> TestResult {
         CatalogService::title_record(&tx, 1)?
     };
     assert_eq!(before, after);
-    let indexes:i64 = service.connection.query_row("SELECT count(*) FROM sqlite_schema WHERE type='index' AND name IN ('library_entries_added','movie_watch_state_updated','episode_watch_state_updated')", [], |r|r.get(0))?;
+    let indexes:i64 = service.connection.query_row("SELECT count(*) FROM sqlite_schema WHERE type='index' AND name IN ('collection_items_title','movie_watch_state_updated','episode_watch_state_updated')", [], |r|r.get(0))?;
     assert_eq!(indexes, 3);
     let count: i64 = service
         .connection
         .query_row("SELECT count(*) FROM titles", [], |r| r.get(0))?;
     assert_eq!(count, 3);
-    service
-        .connection
-        .execute("INSERT INTO library_entries VALUES (1,0)", [])?;
+    service.connection.execute(
+        "INSERT INTO collection_items(collection_id,title_id,added_at) VALUES (1,1,0)",
+        [],
+    )?;
     assert!(
         service
             .connection
@@ -456,7 +470,7 @@ fn failed_v7_migration_rolls_back_schema_and_version() -> TestResult {
     let path = dir.path().join("catalog");
     let service = CatalogService::open(&path)?;
     seed(&service)?;
-    service.connection.execute_batch("DROP TABLE dismissed_titles; DROP TABLE season_release_memory; DROP TABLE episode_stream_memory; DROP TABLE movie_playback_progress; DROP TABLE episode_playback_progress; DROP TABLE library_entries; DROP TABLE movie_watch_state; DROP TABLE episode_watch_state; CREATE VIEW movie_watch_state AS SELECT 1 title_id; PRAGMA user_version=6;")?;
+    service.connection.execute_batch("DROP TABLE dismissed_titles; DROP TABLE season_release_memory; DROP TABLE episode_stream_memory; DROP TABLE movie_playback_progress; DROP TABLE episode_playback_progress; DROP TABLE collection_items; DROP TABLE collections; DROP TABLE continue_hidden; DROP TABLE movie_watch_state; DROP TABLE episode_watch_state; CREATE VIEW movie_watch_state AS SELECT 1 title_id; PRAGMA user_version=6;")?;
     drop(service);
     assert!(matches!(
         CatalogService::open(&path),
@@ -480,7 +494,7 @@ fn conflicting_graph_merge_rolls_back_personal_and_catalog_together() -> TestRes
     let dir = tempfile::tempdir()?;
     let mut service = CatalogService::open(&dir.path().join("catalog"))?;
     seed(&service)?;
-    service.connection.execute_batch("INSERT INTO library_entries VALUES(1,10),(3,20);
+    service.connection.execute_batch("INSERT INTO collection_items(collection_id,title_id,added_at) VALUES (1,1,10),(1,3,20);
     INSERT INTO movie_watch_state(title_id,watched,updated_at) VALUES(1,0,30),(3,1,40);
     INSERT INTO metadata_fetches(id,title_id,provider,resource_key,locale) VALUES(1,1,'tmdb','one','en-US'),(2,3,'tmdb','two','en-US');
     INSERT INTO title_identifiers(namespace,media_kind,external_id,title_id,fetch_state_id,observed_at) VALUES('tmdb','movie','1',1,1,0),('tmdb','movie','3',3,2,0);")?;
@@ -494,7 +508,7 @@ fn conflicting_graph_merge_rolls_back_personal_and_catalog_together() -> TestRes
     let count: i64 =
         service
             .connection
-            .query_row("SELECT count(*) FROM library_entries", [], |r| r.get(0))?;
+            .query_row("SELECT count(*) FROM collection_items", [], |r| r.get(0))?;
     assert_eq!(count, 2);
     let state: (bool, i64) = service.connection.query_row(
         "SELECT watched,updated_at FROM movie_watch_state WHERE title_id=3",
@@ -514,7 +528,8 @@ fn unicode_case_insensitive_search_is_literal_and_local_detail_keeps_saved_metad
     service.connection.execute_batch("UPDATE titles SET name='ÉTÉ 100%_Film',overview='Saved without credentials' WHERE id=1;
     INSERT INTO metadata_fetches(id,title_id,provider,resource_key,locale,fetched_at,success_kind,completeness) VALUES(1,1,'tmdb','title','en-US',1,'data','detail');
     INSERT INTO field_provenance(title_id,field_name,supplied_by,quality,fetch_state_id,observed_at) VALUES(1,'name','tmdb','detail',1,1),(1,'overview','tmdb','detail',1,1);")?;
-    service.library_operation(LibraryOperation::SetMembership {
+    service.library_operation(LibraryOperation::SetCollected {
+        collection: kinema_core::library::CollectionKey::Watchlist,
         title: id(1),
         saved: true,
         restore_added_at: Some(1),
@@ -549,7 +564,7 @@ fn merge_absence_does_not_erase_explicit_unwatched_and_newest_wins() -> TestResu
     let dir = tempfile::tempdir()?;
     let mut service = CatalogService::open(&dir.path().join("catalog"))?;
     service.connection.execute_batch("INSERT INTO titles(id,kind,locale,updated_at) VALUES(1,'movie','en-US',0),(2,'movie','en-US',0),(3,'movie','en-US',0),(4,'movie','en-US',0);
-    INSERT INTO library_entries VALUES(2,7);
+    INSERT INTO collection_items(collection_id,title_id,added_at) VALUES (1,2,7);
     INSERT INTO movie_watch_state(title_id,watched,updated_at) VALUES(2,0,0),(3,0,10),(4,1,11);")?;
     let priority = service.provider_priority.clone();
     let tx = service.connection.transaction()?;
@@ -558,7 +573,10 @@ fn merge_absence_does_not_erase_explicit_unwatched_and_newest_wins() -> TestResu
     tx.commit()?;
     let tx = service.connection.transaction()?;
     let first = personal(&tx, 1)?;
-    assert_eq!(first.added_at, Some(7));
+    assert_eq!(
+        first.added_to(kinema_core::library::CollectionKey::Watchlist),
+        Some(7)
+    );
     assert_eq!(
         first.movie_watch,
         Some(WatchState {
@@ -836,7 +854,8 @@ fn real_worker_local_roundtrips_commit_and_survive_reopen_without_remote_work() 
     request(
         &worker,
         1,
-        LibraryOperation::SetMembership {
+        LibraryOperation::SetCollected {
+            collection: kinema_core::library::CollectionKey::Watchlist,
             title: id(1),
             saved: true,
             restore_added_at: Some(10),
@@ -845,7 +864,8 @@ fn real_worker_local_roundtrips_commit_and_survive_reopen_without_remote_work() 
     request(
         &worker,
         2,
-        LibraryOperation::SetMembership {
+        LibraryOperation::SetCollected {
+            collection: kinema_core::library::CollectionKey::Watchlist,
             title: id(2),
             saved: true,
             restore_added_at: Some(20),
@@ -884,13 +904,16 @@ fn real_worker_local_roundtrips_commit_and_survive_reopen_without_remote_work() 
     let LibraryResult::Titles(titles) = event.result? else {
         panic!("title batch")
     };
-    assert!(
-        titles[0]
-            .as_ref()
-            .is_ok_and(|p| p.added_at == Some(10) && p.movie_watch.is_some_and(|w| w.watched))
-    );
+    assert!(titles[0].as_ref().is_ok_and(|p| {
+        p.added_to(kinema_core::library::CollectionKey::Watchlist) == Some(10)
+            && p.movie_watch.is_some_and(|w| w.watched)
+    }));
     assert_eq!(titles[1], Err(CatalogError::MissingIdentityMapping));
-    assert!(titles[2].as_ref().is_ok_and(|p| p.added_at == Some(20)));
+    assert!(
+        titles[2]
+            .as_ref()
+            .is_ok_and(|p| p.added_to(kinema_core::library::CollectionKey::Watchlist) == Some(20))
+    );
     request(
         &worker,
         6,
@@ -951,7 +974,8 @@ fn real_worker_local_roundtrips_commit_and_survive_reopen_without_remote_work() 
     request(
         &worker,
         9,
-        LibraryOperation::SetMembership {
+        LibraryOperation::SetCollected {
+            collection: kinema_core::library::CollectionKey::Watchlist,
             title: id(1),
             saved: false,
             restore_added_at: None,
@@ -960,7 +984,7 @@ fn real_worker_local_roundtrips_commit_and_survive_reopen_without_remote_work() 
     let event = receive(&worker)?;
     assert_eq!(event.request.request_id, 9);
     assert_eq!(event.revision, 5);
-    let LibraryResult::Membership {
+    let LibraryResult::Collected {
         personal,
         previous_added_at,
     } = event.result?
@@ -968,7 +992,10 @@ fn real_worker_local_roundtrips_commit_and_survive_reopen_without_remote_work() 
         panic!("membership removal")
     };
     assert_eq!(previous_added_at, Some(10));
-    assert_eq!(personal.added_at, None);
+    assert_eq!(
+        personal.added_to(kinema_core::library::CollectionKey::Watchlist),
+        None
+    );
     assert!(personal.movie_watch.is_some_and(|w| w.watched));
     // Wait for the real SQLite owner to exit before reopening/cleaning up its temp file.
     worker.stop_for_test();
@@ -986,12 +1013,16 @@ fn real_worker_local_roundtrips_commit_and_survive_reopen_without_remote_work() 
     else {
         panic!("durable titles")
     };
+    assert!(titles[0].as_ref().is_ok_and(|p| {
+        p.added_to(kinema_core::library::CollectionKey::Watchlist)
+            .is_none()
+            && p.movie_watch.is_some_and(|w| w.watched)
+    }));
     assert!(
-        titles[0]
+        titles[1]
             .as_ref()
-            .is_ok_and(|p| p.added_at.is_none() && p.movie_watch.is_some_and(|w| w.watched))
+            .is_ok_and(|p| p.added_to(kinema_core::library::CollectionKey::Watchlist) == Some(20))
     );
-    assert!(titles[1].as_ref().is_ok_and(|p| p.added_at == Some(20)));
     let LibraryResult::Episodes(episodes) = reopened.library_operation(
         LibraryOperation::ReadEpisodes(vec![EpisodeRef::Canonical(required(EpisodeId::new(100)))]),
     )?
@@ -1005,6 +1036,7 @@ fn real_worker_local_roundtrips_commit_and_survive_reopen_without_remote_work() 
     );
     let LibraryResult::Page(page) =
         reopened.library_operation(LibraryOperation::List(LibraryQuery {
+            source: LibrarySource::Collection(CollectionKey::Watchlist),
             limit: 10,
             ..Default::default()
         }))?
@@ -1250,7 +1282,8 @@ fn in_progress_counts_checkpoints_before_pagination_and_excludes_watched_replays
     let mut service = CatalogService::open(&dir.path().join("aggregates"))?;
     seed(&service)?;
     for title in [1, 2, 3] {
-        service.library_operation(LibraryOperation::SetMembership {
+        service.library_operation(LibraryOperation::SetCollected {
+            collection: kinema_core::library::CollectionKey::Watchlist,
             title: id(title),
             saved: true,
             restore_added_at: Some(title),
@@ -1345,7 +1378,8 @@ fn in_progress_counts_checkpoints_before_pagination_and_excludes_watched_replays
     service.connection.execute_batch(
         "DELETE FROM catalog_page_items; UPDATE catalog_pages SET membership_available=0;",
     )?;
-    service.library_operation(LibraryOperation::SetMembership {
+    service.library_operation(LibraryOperation::SetCollected {
+        collection: kinema_core::library::CollectionKey::Watchlist,
         title: id(1),
         saved: false,
         restore_added_at: None,
@@ -1444,7 +1478,7 @@ fn export_keys_personal_records_by_external_ids_only() -> TestResult {
         "INSERT INTO titles(id,kind,locale,updated_at) VALUES (4,'movie','en-US',1);
          INSERT INTO metadata_fetches(id,title_id,provider,resource_key,locale,fetched_at,success_kind,completeness) VALUES(10001,1,'tmdb','title','en-US',1,'data','detail'),(10002,4,'tmdb','title','en-US',1,'data','detail');
          INSERT INTO title_identifiers(namespace,media_kind,external_id,title_id,fetch_state_id,observed_at) VALUES('tmdb','movie','603',1,10001,1),('imdb','movie','tt0000004',4,10002,1);
-         INSERT INTO library_entries(title_id,added_at) VALUES (1,5),(3,6);
+         INSERT INTO collection_items(collection_id,title_id,added_at) VALUES (1,1,5),(1,3,6);
          INSERT INTO movie_watch_state(title_id,watched,updated_at) VALUES (1,0,9);
          INSERT INTO movie_playback_progress(title_id,position_ms,duration_ms,updated_at,revision) VALUES(1,500,1000,20,3),(3,100,NULL,30,7);
          INSERT INTO episode_watch_state(episode_id,watched,updated_at) VALUES (101,1,60);
@@ -1462,7 +1496,8 @@ fn export_keys_personal_records_by_external_ids_only() -> TestResult {
     let movie = &document.items[0];
     assert_eq!(movie.kind, ExportKind::Movie);
     assert_eq!(movie.ids.tmdb.as_deref(), Some("603"));
-    assert_eq!(movie.library.map(|l| l.added_at), Some(5));
+    assert_eq!(movie.collections.len(), 1);
+    assert_eq!(movie.collections[0].added_at, 5);
     assert_eq!(
         movie.watched,
         Some(ExportWatched {
@@ -1481,7 +1516,7 @@ fn export_keys_personal_records_by_external_ids_only() -> TestResult {
     let show = &document.items[1];
     assert_eq!(show.kind, ExportKind::Series);
     assert_eq!(show.ids.imdb.as_deref(), Some("tt1234567"));
-    assert!(show.library.is_none());
+    assert!(show.collections.is_empty());
     let episodes = show
         .episodes
         .iter()
@@ -1541,7 +1576,7 @@ fn export_identifiers_are_one_per_namespace_and_ordered() -> TestResult {
         "INSERT INTO titles(id,kind,locale,updated_at) VALUES (5,'movie','en-US',1);
          INSERT INTO metadata_fetches(id,title_id,provider,resource_key,locale,fetched_at,success_kind,completeness) VALUES(10003,2,'tmdb','title','en-US',1,'data','detail'),(10004,5,'tmdb','title','en-US',1,'data','detail');
          INSERT INTO title_identifiers(namespace,media_kind,external_id,title_id,fetch_state_id,observed_at) VALUES('tmdb','movie','550',5,10004,1),('tmdb','series','1396',2,10003,1),('imdb','movie','tt0137523',5,10004,1);
-         INSERT INTO library_entries(title_id,added_at) VALUES (2,1),(5,2);",
+         INSERT INTO collection_items(collection_id,title_id,added_at) VALUES (1,2,1),(1,5,2);",
     )?;
     // Storage holds at most one ID per title and namespace.
     assert!(service.connection.execute(

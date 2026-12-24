@@ -451,7 +451,7 @@ mod tests {
                     MetadataAction::Enrich { .. } | MetadataAction::MapImdb { .. } => {
                         &["media_kind"]
                     }
-                    MetadataAction::Discover(_) => &[],
+                    MetadataAction::Discover(_) | MetadataAction::Shows(_) => &[],
                     MetadataAction::Tmdb(TmdbQuery::Feed(_)) => &["media_kind"],
                     MetadataAction::Browse { .. } => &["media_kind", "offset"],
                     MetadataAction::Details { .. } => &["media_kind", "imdb_id"],

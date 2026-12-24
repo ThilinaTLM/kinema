@@ -258,7 +258,7 @@ impl Render for DataCleanupWindow {
         let records = self.plan.loses_personal_records().then(|| {
             Alert::new(
                 AlertTone::Warning,
-                "Your Library, watch history and resume progress will be deleted",
+                "Your collections, watch history and resume progress will be deleted",
             )
             .id("cleanup-records-warning")
             .body("They're in the library database listed above. This can't be undone.")

@@ -1,16 +1,19 @@
 //! Poster-only production card. Hosts supply metadata, artwork and truthful commands.
 //! Subscribe to `CardOpened` for the mouse-up / Enter open handler.
-use crate::ui::theme::layout::poster::{POSTER_ASPECT, POSTER_CHIP_INSET, POSTER_SHEEN_REACH};
+use crate::ui::theme::layout::poster::{
+    POSTER_ASPECT, POSTER_CHIP_INSET, POSTER_PLAY, POSTER_PROGRESS, POSTER_SHEEN_REACH,
+};
 use crate::ui::theme::opacity;
 use crate::{
     ui::blocks::state_toggle::{StateToggle, ToggleKind, ToggleStatus},
     ui::motion::{
         self, AnimateExt, CardHover, card_hover as hv,
-        interaction::{self, focus_visible},
+        interaction::{self, StateFill, focus_visible},
         transition::CROSSFADE,
     },
     ui::primitives::badge::Badge,
     ui::primitives::menu::{ContextMenuExt, MenuItem},
+    ui::primitives::{Icon, IconName, Pressable},
     ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{self, Palette, lighting, radius, space as s},
 };
@@ -40,12 +43,24 @@ pub struct PosterCard {
     pub menu: Vec<MenuItem>,
     /// Shared personal-state snapshot; `Loading` until the host has a successful read.
     pub membership: ToggleStatus,
+    /// Where the user stands with the title, e.g. "S2 E4"; empty shows nothing.
+    pub caption: SharedString,
+    /// Watched share of what plays next, drawn as a line at the bottom.
+    pub progress: Option<f32>,
+    /// Offer Play, and removal from Continue watching.
+    pub continues: bool,
 }
 pub struct CardOpened;
 impl EventEmitter<CardOpened> for PosterCard {}
 /// Desired membership from the top-right toggle; never emitted with `CardOpened`.
 pub struct MembershipRequested(pub bool);
 impl EventEmitter<MembershipRequested> for PosterCard {}
+/// The card's play button: open the title and play what is next.
+pub struct PlayRequested;
+impl EventEmitter<PlayRequested> for PosterCard {}
+/// Remove the title from Continue watching (× or Delete).
+pub struct RemoveRequested;
+impl EventEmitter<RemoveRequested> for PosterCard {}
 /// The personal-state read failed and the user asked to retry it.
 pub struct MembershipRetry;
 impl EventEmitter<MembershipRetry> for PosterCard {}
@@ -84,6 +99,9 @@ impl PosterCard {
             series: false,
             menu: Vec::new(),
             membership: ToggleStatus::Loading,
+            caption: "".into(),
+            progress: None,
+            continues: false,
         }
     }
     pub fn set_title(&mut self, title: impl Into<SharedString>) {
@@ -135,7 +153,7 @@ impl Render for PosterCard {
         let p = *theme::palette(cx);
         let dark = Palette::dark();
         let focus = self.focus.clone();
-        // Focus on the card or on its Library toggle lights the card.
+        // Focus on the card or on its Watchlist toggle lights the card.
         let target = self.hovered || focus.contains_focused(window, cx);
         let now = self.origin.elapsed().as_secs_f32() * 1000.;
         let reduced = cx.reduce_motion() || motion::reduced(cx);
@@ -203,6 +221,11 @@ impl Render for PosterCard {
         } else {
             self.facts.clone()
         };
+        let meta: SharedString = match (self.caption.is_empty(), meta.is_empty()) {
+            (true, _) => meta,
+            (false, true) => self.caption.clone(),
+            (false, false) => format!("{} · {meta}", self.caption).into(),
+        };
         let row = |el: Div, value: f32| {
             el.relative()
                 .top(hv::ROW_RISE * (1. - value))
@@ -260,16 +283,20 @@ impl Render for PosterCard {
                     r_genres,
                 ))
             })
-            .when(w >= 172. && !self.synopsis.is_empty(), |el| {
-                el.child(row(
-                    div()
-                        .text(TextRole::Body)
-                        .clamp_lines(2)
-                        .overflow_hidden()
-                        .child(self.synopsis.clone()),
-                    r_synopsis,
-                ))
-            });
+            // The play button needs the room above the facts.
+            .when(
+                w >= 172. && !self.continues && !self.synopsis.is_empty(),
+                |el| {
+                    el.child(row(
+                        div()
+                            .text(TextRole::Body)
+                            .clamp_lines(2)
+                            .overflow_hidden()
+                            .child(self.synopsis.clone()),
+                        r_synopsis,
+                    ))
+                },
+            );
         let panel_visible = hover.scrim > 0. || hover.rows.iter().any(|v| *v > 0.);
         let this = cx.entity();
         // Posters never move on hover: the light rises instead. At rest the
@@ -281,7 +308,7 @@ impl Render for PosterCard {
             shadow.extend(lighting::halo(&p));
         }
         let edge = interaction::mix(p.poster_edge, p.poster_edge_hover, hover.light);
-        // The Library toggle shows at rest only when it says something
+        // The Watchlist toggle shows at rest only when it says something
         // (saved, writing, unreadable); otherwise it comes with the hover.
         // A status that could not be read stays visible but faint, so it is
         // honest without outshining the artwork.
@@ -295,6 +322,112 @@ impl Render for PosterCard {
             status if StateToggle::persistent(status) => 1.,
             _ => hover.light,
         };
+        // At rest the caption and progress sit on the artwork; on hover the
+        // facts panel repeats the caption, so the chip leaves with the light.
+        let at_rest = 1. - hover.light;
+        let standing = (!self.caption.is_empty() || self.progress.is_some()).then(|| {
+            div()
+                .absolute()
+                .left(POSTER_CHIP_INSET)
+                .right(POSTER_CHIP_INSET)
+                .bottom(POSTER_CHIP_INSET)
+                .flex()
+                .flex_col()
+                .gap(s::S6)
+                .opacity(at_rest)
+                .when(!self.caption.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .flex()
+                            .child(Badge::new(self.caption.clone()).over_art(true)),
+                    )
+                })
+                .when_some(self.progress, |el, value| {
+                    el.child(
+                        div()
+                            .w_full()
+                            .h(POSTER_PROGRESS)
+                            .rounded(radius::PILL)
+                            .bg(dark.art_chip)
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(relative(value))
+                                    .rounded(radius::PILL)
+                                    .bg(dark.accent),
+                            ),
+                    )
+                })
+        });
+        let action = |id: &'static str, label: String, icon, size: Pixels, glyph: Pixels| {
+            Pressable::new((id, self.index), Role::Button)
+                .name(label.clone())
+                .tooltip(label)
+                // The keyboard has Enter, Delete and the menu.
+                .tab_stop(false)
+                .fill(StateFill::new(dark.art_chip, dark.scrim, dark.scrim))
+                .hover_ink(dark.ink_1, dark.accent_hi)
+                .size(size)
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(radius::PILL)
+                .child(Icon::new(icon).size(glyph).inherit())
+        };
+        let m = theme::metrics(cx);
+        let actions = (self.continues && hover.light > 0.).then(|| {
+            let (play, remove) = (this.clone(), this.clone());
+            // Consume pointer events, so an action never opens the card.
+            let own = |el: Div| {
+                el.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            };
+            div()
+                .absolute()
+                .inset_0()
+                .opacity(hover.light)
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            own(div()).child(
+                                action(
+                                    "poster-play",
+                                    format!("Play {}", self.title),
+                                    IconName::Play,
+                                    POSTER_PLAY,
+                                    m.icon,
+                                )
+                                .on_click(move |_, _, cx| {
+                                    play.update(cx, |_, cx| cx.emit(PlayRequested))
+                                }),
+                            ),
+                        ),
+                )
+                .child(
+                    own(div())
+                        .absolute()
+                        .right(POSTER_CHIP_INSET)
+                        // Below the Watchlist toggle.
+                        .top(POSTER_CHIP_INSET + m.icon_target + s::S4)
+                        .child(
+                            action(
+                                "poster-remove",
+                                format!("Remove {} from Continue watching", self.title),
+                                IconName::Close,
+                                m.icon_target,
+                                m.icon_sm,
+                            )
+                            .on_click(move |_, _, cx| {
+                                remove.update(cx, |_, cx| cx.emit(RemoveRequested))
+                            }),
+                        ),
+                )
+        });
         let lift = div()
             .size_full()
             .relative()
@@ -315,7 +448,9 @@ impl Render for PosterCard {
                         linear_color_stop(theme::transparent(dark.ink_1), POSTER_SHEEN_REACH),
                     )),
             )
+            .children(standing)
             .when(panel_visible, |el| el.child(panel))
+            .children(actions)
             .child(
                 // Independent anchors: the optional rating never moves the top-right toggle.
                 div()
@@ -339,7 +474,7 @@ impl Render for PosterCard {
                             .opacity(toggle_reveal)
                             .child(
                                 StateToggle::new(
-                                    ("poster-library", self.index),
+                                    ("poster-watchlist", self.index),
                                     ToggleKind::Membership,
                                     self.membership,
                                     self.title.clone(),
@@ -374,8 +509,13 @@ impl Render for PosterCard {
             .tab_stop(true)
             .role(Role::Button)
             .aria_label(format!(
-                "{}, {}, {}, {}",
+                "{}{}, {}, {}, {}",
                 self.title,
+                if self.caption.is_empty() {
+                    String::new()
+                } else {
+                    format!(", {}", self.caption)
+                },
                 self.year,
                 if self.series { "Series" } else { "Movie" },
                 self.score
@@ -396,10 +536,15 @@ impl Render for PosterCard {
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 // Enter on a child toggle bubbles here; only the card itself opens.
-                if event.keystroke.key == "enter" && this.focus.is_focused(window) {
-                    cx.emit(CardOpened);
-                    cx.stop_propagation();
+                if !this.focus.is_focused(window) {
+                    return;
                 }
+                match event.keystroke.key.as_str() {
+                    "enter" => cx.emit(CardOpened),
+                    "delete" if this.continues => cx.emit(RemoveRequested),
+                    _ => return,
+                }
+                cx.stop_propagation();
             }))
             .child(lift);
         let items = self.menu.clone();

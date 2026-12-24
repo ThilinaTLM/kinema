@@ -1,7 +1,8 @@
 //! When a saved catalog feed is old enough to refresh by itself.
 //!
-//! Only feeds (Browse pages and Discover rows) have a deadline. Details,
-//! seasons and stream sources refresh only when the user asks.
+//! Feeds (Browse pages and Discover rows) and the unfinished shows of My Kinema
+//! have a deadline. Other details, seasons and stream sources refresh only when
+//! the user asks.
 
 const HOUR: u64 = 60 * 60;
 
@@ -18,13 +19,15 @@ pub enum FeedKind {
     NewInGenre,
     /// Titles recommended for one title.
     Recommendations,
+    /// Details and current season of a show the user is watching.
+    FollowedShow,
 }
 
 impl FeedKind {
     pub const fn max_age_secs(self) -> u64 {
         match self {
             Self::Trending => 12 * HOUR,
-            Self::Catalog | Self::NewInGenre => 24 * HOUR,
+            Self::Catalog | Self::NewInGenre | Self::FollowedShow => 24 * HOUR,
             Self::Recommendations => 7 * 24 * HOUR,
         }
     }
@@ -69,6 +72,7 @@ mod tests {
             (FeedKind::Catalog, 24),
             (FeedKind::NewInGenre, 24),
             (FeedKind::Recommendations, 168),
+            (FeedKind::FollowedShow, 24),
         ] {
             assert!(!is_due(kind, history(Some(hours * HOUR - 1), None), NOW));
             assert!(is_due(kind, history(Some(hours * HOUR), None), NOW));

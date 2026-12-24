@@ -1,17 +1,23 @@
-//! The Home screen: Discover rows, the provider grid (Browse) and the Library.
+//! The Home screen: Discover rows, the provider grid (Browse) and My Kinema.
 //! Virtualized poster grids with stable loaded cards and static loading rows,
 //! over a fixed brand wash.
 mod discover;
 pub(crate) mod filters;
 mod layout;
 pub(crate) mod library;
-use crate::controllers::coordinator::{AppCoordinator, BrowseTitle, PersonalLoad, PersonalView};
+mod my_kinema;
+use crate::controllers::coordinator::{
+    AppCoordinator, BrowseTitle, CollectionNaming, PersonalLoad, PersonalView,
+};
 pub(crate) use crate::ui::primitives::menu_item;
 use crate::{
     artwork::{self, ArtworkState},
     ui::blocks::StateView,
     ui::blocks::ViewState,
-    ui::blocks::poster_card::{CardOpened, MembershipRequested, MembershipRetry, PosterCard},
+    ui::blocks::poster_card::{
+        CardOpened, MembershipRequested, MembershipRetry, PlayRequested, PosterCard,
+        RemoveRequested,
+    },
     ui::blocks::skeleton_card::SkeletonCard,
     ui::motion::{Axis, SmoothWheel},
     ui::primitives::Section,
@@ -29,12 +35,13 @@ use kinema_core::{
     MediaKind,
     browse_filters::BrowseFilters,
     discover::RowKey,
+    library::CollectionKey,
     search_groups::{GROUP_ORDER, GroupFooter, GroupView, SearchView, group_index, search_view},
 };
 use layout::{GroupRow, LoadingLayout, card_rows, discover_rows, navigate_rows, search_rows};
-pub(crate) use library::{LibraryFilters, Scope};
-use library::{ScopeContext, membership_status, movie_watched, refocus};
-use std::{cmp::Ordering, collections::HashSet, ops::Range};
+use library::{CardFace, ScopeContext, card_face, membership_status, movie_watched, refocus};
+pub(crate) use library::{LibraryFilters, Scope, Tab};
+use std::{cmp::Ordering, collections::HashSet, ops::Range, rc::Rc};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Sort {
@@ -134,28 +141,46 @@ fn navigate(
     })
 }
 #[derive(Clone)]
-pub(crate) struct OpenTitle(pub BrowseTitle);
+pub(crate) struct OpenTitle {
+    pub title: BrowseTitle,
+    /// Play what is next as soon as the title is ready: the episode, or the movie.
+    pub play: Option<Option<(u32, u32)>>,
+}
+impl OpenTitle {
+    fn details(title: BrowseTitle) -> Self {
+        Self { title, play: None }
+    }
+}
 impl EventEmitter<OpenTitle> for Browse {}
 /// Empty-state actions the window handles because it owns the toolbar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BrowseRequest {
     ShowBrowse,
     ClearLibraryFilters,
+    /// My Kinema shows another tab: its search text and filters changed.
+    TabChanged,
 }
 impl EventEmitter<BrowseRequest> for Browse {}
 
 /// The last write a card initiated, kept so a failure can offer Retry.
 #[derive(Clone)]
 pub(crate) enum CardWrite {
-    Membership(BrowseTitle, bool),
+    Collected(BrowseTitle, CollectionKey, bool),
+    ContinueHidden(BrowseTitle),
     Watched(BrowseTitle, bool),
     Dismissed(BrowseTitle, bool),
 }
 
 /// Everything the card context menu depends on; a change rebuilds the menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct MenuSig {
-    saved: Option<bool>,
+    /// The collections it is in; `None` while unknown.
+    member: Option<Vec<CollectionKey>>,
+    collections: CustomCollections,
+    /// It is in Continue watching.
+    continues: bool,
+    /// What is next was stopped partway.
+    resumes: bool,
     watched: Option<bool>,
     pending: bool,
     failed: bool,
@@ -163,13 +188,23 @@ struct MenuSig {
     /// The card is on the Discover page.
     discover: bool,
 }
+/// The user's own collections and their names.
+type CustomCollections = Rc<[(CollectionKey, SharedString)]>;
 impl MenuSig {
-    fn of(view: &PersonalView, scope: Scope) -> Self {
+    fn of(
+        view: &PersonalView,
+        scope: Scope,
+        face: &CardFace,
+        collections: CustomCollections,
+    ) -> Self {
         Self {
+            collections,
+            continues: face.continues,
+            resumes: face.progress.is_some(),
             discover: scope == Scope::Discover,
             dismissed: matches!(&view.state, PersonalLoad::Ready(t) if t.dismissed),
-            saved: match &view.state {
-                PersonalLoad::Ready(t) => Some(t.added_at.is_some()),
+            member: match &view.state {
+                PersonalLoad::Ready(t) => Some(t.collections.iter().map(|c| c.key).collect()),
                 _ => None,
             },
             watched: movie_watched(view),
@@ -185,7 +220,7 @@ type Subject = (
     Scope,
     MediaKind,
     String,
-    Option<LibraryFilters>,
+    Option<(Tab, LibraryFilters)>,
     Option<BrowseFilters>,
 );
 
@@ -227,9 +262,13 @@ pub(crate) struct Browse {
     last_visible: crate::controllers::enrichment::VisibleCards,
     subject: Subject,
     scope: Scope,
-    /// Remembered view per scope (indexed by `Scope::index`); Library's search lives here.
+    /// Remembered view per scope (indexed by `Scope::index`); My Kinema's search lives here.
     contexts: [ScopeContext; 3],
     library: LibraryFilters,
+    /// The open tab of My Kinema.
+    tab: Tab,
+    overview_scroll: ScrollHandle,
+    overview_wheel: SmoothWheel,
     /// Row to scroll to once the restored scope has cards again.
     pending_scroll: Option<usize>,
     artwork_generation: u64,
@@ -265,13 +304,16 @@ impl Browse {
         }
         (-self.scroll.0.borrow().base_handle.offset().y).max(Pixels::ZERO)
     }
-    /// Headed groups instead of the flat grid: Discover and search results.
+    /// Headed groups instead of the flat grid: Discover, Overview and search
+    /// results.
     fn grouped(&self) -> bool {
-        self.search_mode || self.scope == Scope::Discover
+        self.search_mode || self.overview() || self.scope == Scope::Discover
     }
     fn group_scroll(&self) -> &ScrollHandle {
         if self.scope == Scope::Discover {
             &self.discover_scroll
+        } else if self.overview() {
+            &self.overview_scroll
         } else {
             &self.search_scroll
         }
@@ -279,6 +321,7 @@ impl Browse {
     pub fn new(coordinator: Entity<AppCoordinator>, cx: &mut Context<Self>) -> Self {
         let observation = cx.observe(&coordinator, |this: &mut Self, _, cx| {
             this.revision += 1;
+            this.follow_collections(cx);
             cx.notify();
         });
         Self {
@@ -298,6 +341,9 @@ impl Browse {
             scope: Scope::Browse,
             contexts: Default::default(),
             library: LibraryFilters::default(),
+            tab: Tab::default(),
+            overview_scroll: ScrollHandle::new(),
+            overview_wheel: SmoothWheel::new(),
             pending_scroll: None,
             artwork_generation: artwork::begin_generation("v3-browse", cx),
             search_mode: false,
@@ -316,7 +362,7 @@ impl Browse {
             _observation: observation,
         }
     }
-    /// Fixed brand wash over the canvas: identical for Browse and Library and
+    /// Fixed brand wash over the canvas: identical for every scope and
     /// never derived from artwork. GPUI has no radial gradient, so each glow is a
     /// diagonal linear fade anchored in its corner.
     fn brand_wash(&self, cx: &App) -> impl IntoElement {
@@ -357,7 +403,7 @@ impl Browse {
         self.library
     }
     pub(crate) fn library_search(&self) -> &str {
-        &self.contexts[Scope::Library.index()].search
+        &self.contexts[Scope::MyKinema.index()].search
     }
     fn first_visible_row(&self) -> usize {
         self.scroll.0.borrow().base_handle.logical_scroll_top().0
@@ -381,7 +427,7 @@ impl Browse {
     pub(crate) fn set_scope(&mut self, scope: Scope, window: &Window, cx: &mut Context<Self>) {
         self.enter_scope(scope, true, window, cx);
     }
-    /// Native fixture seam: show Library for `filters`/`search` without a local read
+    /// Native fixture seam: show the All grid for `filters`/`search` without a local read
     /// that would replace the seeded results.
     #[cfg(feature = "ui-probe")]
     pub(crate) fn show_library_fixture(
@@ -392,8 +438,9 @@ impl Browse {
         cx: &mut Context<Self>,
     ) {
         self.library = filters;
-        self.contexts[Scope::Library.index()].search = search.to_owned();
-        self.enter_scope(Scope::Library, false, window, cx);
+        self.tab = Tab::Grid(Default::default());
+        self.contexts[Scope::MyKinema.index()].search = search.to_owned();
+        self.enter_scope(Scope::MyKinema, false, window, cx);
         self.subject = self.current_subject(cx);
     }
     fn enter_scope(&mut self, scope: Scope, reload: bool, window: &Window, cx: &mut Context<Self>) {
@@ -415,13 +462,21 @@ impl Browse {
         if scope != Scope::Discover {
             self.coordinator.update(cx, |c, _| c.close_discover());
         }
+        if scope != Scope::MyKinema {
+            self.coordinator.update(cx, |c, _| c.close_my_kinema());
+        }
         if reload {
             match scope {
                 Scope::Discover => self.coordinator.update(cx, |c, cx| {
                     c.note_discover_touched(false);
                     c.open_discover(cx);
                 }),
-                Scope::Library => self.reload_library(cx),
+                Scope::MyKinema => {
+                    self.coordinator.update(cx, |c, cx| c.open_my_kinema(cx));
+                    if self.tab != Tab::Overview {
+                        self.reload_library(cx);
+                    }
+                }
                 Scope::Browse => self.revisit(cx),
             }
         }
@@ -448,7 +503,7 @@ impl Browse {
         match self.scope {
             Scope::Discover => self.coordinator.update(cx, |c, cx| c.open_discover(cx)),
             Scope::Browse => self.revisit(cx),
-            Scope::Library => {}
+            Scope::MyKinema => self.coordinator.update(cx, |c, cx| c.revisit_my_kinema(cx)),
         }
     }
     fn current_subject(&self, cx: &App) -> Subject {
@@ -469,21 +524,24 @@ impl Browse {
                     .browse_filters_apply()
                     .then(|| state.browse_filters().clone()),
             ),
-            Scope::Library => (
-                Scope::Library,
+            Scope::MyKinema => (
+                Scope::MyKinema,
                 MediaKind::Movie,
                 self.library_search().to_owned(),
-                Some(self.library),
+                Some((self.tab, self.library)),
                 None,
             ),
         }
     }
     pub(crate) fn reload_library(&mut self, cx: &mut Context<Self>) {
-        let query = self.library.query(self.library_search());
+        let Some(source) = self.tab.source() else {
+            return;
+        };
+        let query = self.library.query(source, self.library_search());
         self.coordinator
             .update(cx, |c, cx| c.load_library(query, cx));
     }
-    /// Apply new Library filters and search; results come from a fresh local query.
+    /// Apply new grid filters and search; results come from a fresh local query.
     pub(crate) fn set_library(
         &mut self,
         mut filters: LibraryFilters,
@@ -492,8 +550,10 @@ impl Browse {
     ) {
         filters.set_kind(filters.kind);
         self.library = filters;
-        self.contexts[Scope::Library.index()].search = search.to_owned();
-        if self.scope == Scope::Library {
+        self.contexts[Scope::MyKinema.index()].search = search.to_owned();
+        self.coordinator
+            .update(cx, |c, cx| c.set_my_kinema_kind(filters.kind, cx));
+        if self.scope == Scope::MyKinema {
             self.reload_library(cx);
         }
         cx.notify();
@@ -501,7 +561,7 @@ impl Browse {
     pub(crate) fn clear_library_filters(&mut self, cx: &mut Context<Self>) {
         self.library.kind = Default::default();
         self.library.status = Default::default();
-        self.contexts[Scope::Library.index()].search.clear();
+        self.contexts[Scope::MyKinema.index()].search.clear();
         self.reload_library(cx);
         cx.notify();
     }
@@ -510,7 +570,8 @@ impl Browse {
         // A rejected write is recorded by the coordinator as the latest failure
         // (with its exact Retry), which the window's single toast presents.
         let _ = self.coordinator.update(cx, |c, cx| match &write {
-            CardWrite::Membership(t, saved) => c.set_membership(t, *saved, cx),
+            CardWrite::Collected(t, key, saved) => c.set_collected(t, *key, *saved, cx),
+            CardWrite::ContinueHidden(t) => c.set_continue_hidden(t, true, cx),
             CardWrite::Watched(t, watched) => c.set_movie_watched(t, *watched, cx),
             CardWrite::Dismissed(t, dismissed) => c.set_dismissed(t, *dismissed, cx),
         });
@@ -530,10 +591,13 @@ impl Browse {
         let subject = self.current_subject(cx);
         // Plain flags for the next page result; nothing needs a redraw.
         let touched = self.touched(window, cx);
+        // While another window is in front, such as a player, nothing here is
+        // under the user's hand.
+        let in_front = window.is_window_active();
         self.coordinator.update(cx, |c, _| match self.scope {
             Scope::Discover => c.note_discover_touched(touched),
             Scope::Browse => c.note_browse_touched(touched),
-            Scope::Library => {}
+            Scope::MyKinema => c.note_my_kinema_touched(touched && in_front),
         });
         let key = SyncKey {
             revision: self.revision,
@@ -555,6 +619,10 @@ impl Browse {
             let rows = self.discover_titles(cx);
             self.discover_sizes = rows.iter().map(Vec::len).collect();
         }
+        if self.overview() {
+            let rows = self.overview_titles(cx);
+            self.discover_sizes = rows.iter().map(Vec::len).collect();
+        }
         let state = self.coordinator.read(cx);
         let search_mode = self.scope == Scope::Browse && state.searching();
         let search_groups =
@@ -563,11 +631,13 @@ impl Browse {
         let mut titles = match self.scope {
             Scope::Discover => self.discover_titles(cx).concat(),
             Scope::Browse => state.titles.clone(),
-            Scope::Library => state.library_titles.clone(),
+            Scope::MyKinema if self.tab == Tab::Overview => self.overview_titles(cx).concat(),
+            Scope::MyKinema => state.library_titles.clone(),
         };
-        // A same-query Library reload (or a failed one) with no rows yet keeps the
+        // A same-query grid reload (or a failed one) with no rows yet keeps the
         // loaded cards, their focus and scroll instead of flashing an empty grid.
-        let keep = self.scope == Scope::Library
+        let keep = self.scope == Scope::MyKinema
+            && !self.overview()
             && titles.is_empty()
             && (state.library.busy() || state.library.error().is_some())
             && self.subject == subject
@@ -687,16 +757,31 @@ impl Browse {
                 let opened = title.clone();
                 subscriptions.push(cx.subscribe(&card, move |this, _, _: &CardOpened, cx| {
                     this.selected = Some(opened.key());
-                    cx.emit(OpenTitle(opened.clone()));
+                    cx.emit(OpenTitle::details(opened.clone()));
                 }));
                 let clicked = title.clone();
                 subscriptions.push(cx.subscribe(
                     &card,
                     move |this, _, event: &MembershipRequested, cx| {
                         this.selected = Some(clicked.key());
-                        this.write(CardWrite::Membership(clicked.clone(), event.0), cx);
+                        let write = CardWrite::Collected(
+                            clicked.clone(),
+                            CollectionKey::Watchlist,
+                            event.0,
+                        );
+                        this.write(write, cx);
                     },
                 ));
+                let played = title.clone();
+                subscriptions.push(cx.subscribe(&card, move |this, _, _: &PlayRequested, cx| {
+                    this.play_next(&played, cx);
+                }));
+                let removed = title.clone();
+                subscriptions.push(
+                    cx.subscribe(&card, move |this, _, _: &RemoveRequested, cx| {
+                        this.write(CardWrite::ContinueHidden(removed.clone()), cx);
+                    }),
+                );
                 let retried = title.clone();
                 subscriptions.push(
                     cx.subscribe(&card, move |this, _, _: &MembershipRetry, cx| {
@@ -755,18 +840,58 @@ impl Browse {
         };
         let weak = cx.entity().downgrade();
         let scope = self.scope;
-        for (cell, view) in self.cells.iter_mut().zip(views) {
+        let now = crate::controllers::coordinator::unix_millis();
+        // Where the user stands with a title is My Kinema's subject only.
+        let faces: Vec<CardFace> = {
+            let state = &self.coordinator.read(cx).my_kinema;
+            self.cells
+                .iter()
+                .map(|cell| {
+                    state
+                        .placement(&cell.title)
+                        .filter(|_| scope == Scope::MyKinema)
+                        .map(|placement| card_face(placement, now))
+                        .unwrap_or_default()
+                })
+                .collect()
+        };
+        let collections: CustomCollections = {
+            let state = &self.coordinator.read(cx).my_kinema;
+            state
+                .collections
+                .iter()
+                .filter(|collection| collection.key.custom().is_some())
+                .map(|collection| {
+                    (
+                        collection.key,
+                        state.collection_label(collection.key).into(),
+                    )
+                })
+                .collect()
+        };
+        for ((cell, view), face) in self.cells.iter_mut().zip(views).zip(faces) {
             let status = membership_status(&view);
+            let sig = MenuSig::of(&view, scope, &face, collections.clone());
             cell.card.update(cx, |card, cx| {
                 if card.membership != status {
                     card.membership = status;
                     cx.notify();
                 }
+                let shown = CardFace {
+                    caption: card.caption.clone(),
+                    progress: card.progress,
+                    continues: card.continues,
+                };
+                if shown != face {
+                    card.caption = face.caption;
+                    card.progress = face.progress;
+                    card.continues = face.continues;
+                    cx.notify();
+                }
             });
-            let sig = MenuSig::of(&view, scope);
-            if cell.sig != Some(sig) {
+            if cell.sig.as_ref() != Some(&sig) {
+                let items = card_menu(weak.clone(), self.coordinator.clone(), &cell.title, &sig);
                 cell.sig = Some(sig);
-                let items = card_menu(weak.clone(), self.coordinator.clone(), &cell.title, sig);
                 cell.card.update(cx, |card, cx| {
                     card.menu = items;
                     cx.notify();
@@ -783,6 +908,20 @@ impl Browse {
             );
         }
     }
+    /// Opens a title and plays what Continue watching offers for it.
+    fn play_next(&mut self, title: &BrowseTitle, cx: &mut Context<Self>) {
+        self.selected = Some(title.key());
+        let next = self
+            .coordinator
+            .read(cx)
+            .my_kinema
+            .placement(title)
+            .and_then(|placement| placement.next);
+        cx.emit(OpenTitle {
+            title: title.clone(),
+            play: next.map(|next| next.episode),
+        });
+    }
 }
 
 fn action_item(
@@ -794,19 +933,19 @@ fn action_item(
         .disabled_because(disabled_reason.map(|r| r.to_owned().into()))
 }
 
-/// Context menu for one card; Library and watched commands act on the clicked title.
+/// Context menu for one card; collection and watched commands act on the clicked title.
 fn card_menu(
     browse: WeakEntity<Browse>,
     coordinator: Entity<AppCoordinator>,
     title: &BrowseTitle,
-    sig: MenuSig,
+    sig: &MenuSig,
 ) -> Vec<MenuItem> {
     let weak = browse.clone();
     let open = title.clone();
     let mut items = vec![menu_item("Open details", move |_, cx| {
         let _ = weak.update(cx, |this, cx| {
             this.selected = Some(open.key());
-            cx.emit(OpenTitle(open.clone()));
+            cx.emit(OpenTitle::details(open.clone()));
         });
     })];
     if title.kind() == MediaKind::Movie && title.imdb().is_some() {
@@ -826,36 +965,80 @@ fn card_menu(
                         }
                     });
                 }
-                cx.emit(OpenTitle(movie.clone()));
+                cx.emit(OpenTitle::details(movie.clone()));
             });
         }));
     }
     let blocked = if sig.pending {
         Some("Saving…")
     } else if sig.failed {
-        Some("Library status unavailable")
-    } else if sig.saved.is_none() {
-        Some("Checking Library status…")
+        Some("Saved state unavailable")
+    } else if sig.member.is_none() {
+        Some("Checking saved state…")
     } else {
         None
     };
-    let saved = sig.saved.unwrap_or(false);
-    let weak = browse.clone();
-    let target = title.clone();
-    items.push(action_item(
-        if saved {
-            "Remove from Library"
+    if sig.continues {
+        let weak = browse.clone();
+        let target = title.clone();
+        items.insert(
+            0,
+            menu_item(
+                if sig.resumes { "Resume" } else { "Play next" },
+                move |_, cx| {
+                    let _ = weak.update(cx, |this, cx| this.play_next(&target, cx));
+                },
+            ),
+        );
+        let weak = browse.clone();
+        let target = title.clone();
+        items.push(
+            action_item("Remove from Continue watching", blocked, move |_, cx| {
+                let write = CardWrite::ContinueHidden(target.clone());
+                let _ = weak.update(cx, |this, cx| this.write(write, cx));
+            })
+            .shortcut("Del"),
+        );
+    }
+    let collect = |label: String, key: CollectionKey, saved: bool| {
+        let weak = browse.clone();
+        let target = title.clone();
+        action_item(&label, blocked, move |_, cx| {
+            let write = CardWrite::Collected(target.clone(), key, !saved);
+            let _ = weak.update(cx, |this, cx| this.write(write, cx));
+        })
+    };
+    let member = |key| sig.member.as_ref().is_some_and(|keys| keys.contains(&key));
+    for (key, name) in [
+        (CollectionKey::Watchlist, "Watchlist"),
+        (CollectionKey::Favorites, "Favorites"),
+    ] {
+        let saved = member(key);
+        let label = if saved {
+            format!("Remove from {name}")
         } else {
-            "Add to Library"
-        },
-        blocked,
-        move |_, cx| {
-            let target = target.clone();
-            let _ = weak.update(cx, |this, cx| {
-                this.write(CardWrite::Membership(target, !saved), cx)
-            });
-        },
-    ));
+            format!("Add to {name}")
+        };
+        items.push(collect(label, key, saved));
+    }
+    let mut own: Vec<MenuItem> = sig
+        .collections
+        .iter()
+        .map(|(key, name)| collect(name.to_string(), *key, member(*key)).checked(member(*key)))
+        .collect();
+    if !own.is_empty() {
+        own.push(MenuItem::Separator);
+    }
+    let namer = coordinator.clone();
+    let first = title.clone();
+    own.push(action_item("New collection", blocked, move |_, cx| {
+        let naming = CollectionNaming::New(Some(Box::new(first.clone())));
+        namer.update(cx, |c, cx| c.name_collection(naming, cx));
+    }));
+    items.push(MenuItem::Submenu {
+        label: "Collections".into(),
+        items: own,
+    });
     if title.kind() == MediaKind::Movie {
         let watched = sig.watched.unwrap_or(false);
         let weak = browse.clone();
@@ -893,7 +1076,7 @@ fn card_menu(
     if sig.failed {
         let retry = title.clone();
         let coordinator = coordinator.clone();
-        items.push(action_item("Retry Library status", None, move |_, cx| {
+        items.push(action_item("Retry saved state", None, move |_, cx| {
             let retry = retry.clone();
             coordinator.update(cx, |c, cx| c.load_personal(&[retry], cx));
         }));
@@ -925,7 +1108,10 @@ impl Browse {
         if self.scope == Scope::Discover {
             return self.discover_toast(cx);
         }
-        let library = self.scope == Scope::Library;
+        if self.overview() {
+            return self.overview_toast(cx);
+        }
+        let library = self.scope == Scope::MyKinema;
         let error = {
             let state = self.coordinator.read(cx);
             if library {
@@ -974,7 +1160,7 @@ fn skeleton_row(cols: usize, width: f32) -> AnyElement {
         .into_any_element()
 }
 
-/// Headed groups, shared by search results and Discover.
+/// Headed groups, shared by search results, Discover and Overview.
 impl Browse {
     /// Requests artwork and enrichment for the rows on screen and returns the
     /// cards that may show their artwork.
@@ -1093,6 +1279,8 @@ impl Browse {
         let scroll = self.group_scroll().clone();
         let wheel = if self.scope == Scope::Discover {
             &mut self.discover_wheel
+        } else if self.scope == Scope::MyKinema {
+            &mut self.overview_wheel
         } else {
             &mut self.search_wheel
         };
@@ -1315,13 +1503,15 @@ impl Render for Browse {
         let row_height = width * 1.5 + f32::from(theme::layout::GRID_GAP);
         let groups = if self.scope == Scope::Discover {
             Some(self.discover_content(cols, width, row_height, window, cx))
+        } else if self.overview() {
+            Some(self.overview_content(cols, width, row_height, window, cx))
         } else {
             self.search_mode
                 .then(|| self.search_content(cols, width, row_height, window, cx))
         };
         let state = self.coordinator.read(cx);
         let scope = self.scope;
-        let library = scope == Scope::Library;
+        let library = scope == Scope::MyKinema;
         let has_more = library && state.library_has_more;
         let count = self.cells.len();
         let (busy, append_in_flight, generation, error, query) = if library {
@@ -1367,18 +1557,14 @@ impl Render for Browse {
                 let weak = cx.entity().downgrade();
                 let (title, hint, label, request) = if filtered {
                     (
-                        "No saved titles match".to_owned(),
+                        "No titles match",
                         "Try different words or relax the filters.",
                         "Clear search and filters",
                         BrowseRequest::ClearLibraryFilters,
                     )
                 } else {
-                    (
-                        "Your Library is empty".to_owned(),
-                        "Save movies and series with the bookmark on their posters.",
-                        "Open Browse",
-                        BrowseRequest::ShowBrowse,
-                    )
+                    let (title, hint) = self.empty_grid();
+                    (title, hint, "Open Browse", BrowseRequest::ShowBrowse)
                 };
                 div()
                     .size_full()
@@ -1442,7 +1628,7 @@ impl Render for Browse {
                 append_in_flight,
             );
             let rows = layout.rows();
-            // Library pages stop at the end of the local result set.
+            // My Kinema pages stop at the end of the local result set.
             let failed = error.is_some() || (library && !has_more);
             let wheel =
                 self.wheel
@@ -1620,6 +1806,7 @@ impl Render for Browse {
             .child(self.wheel.probe(&self.scroll.0.borrow().base_handle))
             .child(self.search_wheel.probe(&self.search_scroll))
             .child(self.discover_wheel.probe(&self.discover_scroll))
+            .child(self.overview_wheel.probe(&self.overview_scroll))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 let current = this
                     .cells
@@ -1643,7 +1830,7 @@ impl Render for Browse {
                 };
                 if key == "enter" {
                     if let Some(i) = current {
-                        cx.emit(OpenTitle(this.cells[i].title.clone()));
+                        cx.emit(OpenTitle::details(this.cells[i].title.clone()));
                         cx.stop_propagation();
                     }
                     return;
@@ -1676,6 +1863,7 @@ impl Render for Browse {
                     cx.notify();
                 }
             }))
+            .children(library.then(|| self.my_kinema_tabs(cx)))
             .child(div().flex_1().min_h_0().child(content))
     }
 }

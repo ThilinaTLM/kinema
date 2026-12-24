@@ -79,7 +79,8 @@ fn seed(
     let id = TitleId::new(metadata.id).ok_or(CatalogError::InvalidCache)?;
     let title = TitleRef::Canonical(id);
     if let Some(added_at) = records.added_at {
-        service.library_operation(LibraryOperation::SetMembership {
+        service.library_operation(LibraryOperation::SetCollected {
+            collection: kinema_core::library::CollectionKey::Watchlist,
             title: title.clone(),
             saved: true,
             restore_added_at: Some(added_at),

@@ -5,13 +5,17 @@ use super::*;
 use kinema_core::{
     catalog_normalized::ExternalIdentifier,
     library::WatchState,
-    library_export::{ExportEpisode, ExportProgress, ExportSource, ExportWatched, LibraryExport},
+    library_export::{
+        ExportCollection, ExportCollectionRef, ExportEpisode, ExportMembership, ExportProgress,
+        ExportSource, ExportWatched, LibraryExport,
+    },
 };
 use std::collections::BTreeMap;
 
-/// Titles with any personal record: membership, movie state, or episode state.
+/// Titles with any personal record: a collection, movie state, or episode state.
 const PERSONAL_TITLES: &str = "WITH personal(id) AS (
- SELECT title_id FROM library_entries
+ SELECT title_id FROM collection_items
+ UNION SELECT title_id FROM continue_hidden
  UNION SELECT title_id FROM dismissed_titles
  UNION SELECT title_id FROM movie_watch_state
  UNION SELECT title_id FROM movie_playback_progress
@@ -39,7 +43,8 @@ pub(super) fn export(
             ExportSource {
                 kind,
                 identifiers: Vec::new(),
-                library_added_at: None,
+                collections: Vec::new(),
+                hidden_at: None,
                 dismissed_at: None,
                 watched: None,
                 progress: None,
@@ -62,10 +67,47 @@ pub(super) fn export(
         let (id, identifier) = row?;
         source(&mut sources, id)?.identifiers.push(identifier);
     }
-    let mut stmt = tx.prepare("SELECT title_id,added_at FROM library_entries")?;
+    let mut names = BTreeMap::new();
+    let mut custom = Vec::new();
+    for collection in collections::all(tx)? {
+        let reference = match collection.key {
+            CollectionKey::Watchlist => ExportCollectionRef::Watchlist,
+            CollectionKey::Favorites => ExportCollectionRef::Favorites,
+            CollectionKey::Custom(_) => {
+                let name = collection.name.ok_or(CatalogError::InvalidCache)?;
+                custom.push(ExportCollection {
+                    name: name.clone(),
+                    created_at: collection.created_at,
+                });
+                ExportCollectionRef::Custom(name)
+            }
+        };
+        names.insert(collection.id, reference);
+    }
+    let mut stmt = tx.prepare("SELECT title_id,collection_id,added_at FROM collection_items")?;
+    for row in stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, i64>(2)?,
+        ))
+    })? {
+        let (id, collection, added_at) = row?;
+        let collection = names
+            .get(&collection)
+            .ok_or(CatalogError::InvalidCache)?
+            .clone();
+        source(&mut sources, id)?
+            .collections
+            .push(ExportMembership {
+                collection,
+                added_at,
+            });
+    }
+    let mut stmt = tx.prepare("SELECT title_id,hidden_at FROM continue_hidden")?;
     for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
-        let (id, added_at) = row?;
-        source(&mut sources, id)?.library_added_at = Some(added_at);
+        let (id, hidden_at) = row?;
+        source(&mut sources, id)?.hidden_at = Some(hidden_at);
     }
     let mut stmt = tx.prepare("SELECT title_id,dismissed_at FROM dismissed_titles")?;
     for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
@@ -124,7 +166,11 @@ pub(super) fn export(
         let (id, episode) = row?;
         source(&mut sources, id)?.episodes.push(episode);
     }
-    Ok(LibraryExport::build(exported_at, sources.into_values()))
+    Ok(LibraryExport::build(
+        exported_at,
+        custom,
+        sources.into_values(),
+    ))
 }
 
 fn progress(r: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<ExportProgress> {
