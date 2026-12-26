@@ -71,6 +71,14 @@ pub enum LibraryKind {
     Series,
 }
 impl LibraryKind {
+    /// The media kinds this choice covers, Movies first.
+    pub const fn kinds(self) -> &'static [MediaKind] {
+        match self {
+            Self::All => &[MediaKind::Movie, MediaKind::Series],
+            Self::Movies => &[MediaKind::Movie],
+            Self::Series => &[MediaKind::Series],
+        }
+    }
     pub fn accepts(self, kind: MediaKind) -> bool {
         matches!(
             (self, kind),

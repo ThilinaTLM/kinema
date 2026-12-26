@@ -5,8 +5,9 @@
 //! answer for one kind never touches the other.
 //!
 //! `AppCoordinator::titles` stays the flat projection (Movies, then Series) so
-//! personal state and card enrichment work unchanged. The Browse kind control
-//! does not scope a search; switching it never re-runs one.
+//! personal state and card enrichment work unchanged. Both kinds are always
+//! searched; the Browse kind control only chooses which groups are shown, so
+//! switching it is instant and never re-runs a search.
 use super::{AppCoordinator, BrowseTitle, merge_page};
 use crate::{
     app_state::{Resource, Stage},
@@ -17,6 +18,7 @@ use crate::{
 use kinema_core::{
     MediaKind,
     catalog::SearchQuery,
+    library::LibraryKind,
     provider::ProviderId,
     search_groups::{GROUP_ORDER, GroupStatus, group_index},
 };
@@ -141,9 +143,13 @@ impl SearchGroups {
     pub(crate) fn statuses(&self) -> [GroupStatus; 2] {
         [self.groups[0].status(), self.groups[1].status()]
     }
-    /// First failure message, for the collapsed "unavailable" state.
-    pub(crate) fn error(&self) -> Option<&str> {
-        self.groups.iter().find_map(|g| g.resource.error())
+    /// First failure message among the groups `kind` shows, for the collapsed
+    /// "unavailable" state.
+    pub(crate) fn error(&self, kind: LibraryKind) -> Option<&str> {
+        self.groups
+            .iter()
+            .filter(|g| kind.accepts(g.kind))
+            .find_map(|g| g.resource.error())
     }
     fn matches(&self, query: &str, provider: ProviderId) -> bool {
         self.subject
@@ -438,6 +444,7 @@ mod tests {
     use kinema_core::{
         MediaKind,
         catalog::{CatalogTitle, ImdbId},
+        library::LibraryKind,
         search_groups::{GroupFooter, GroupView, SearchView, search_view},
     };
 
@@ -535,12 +542,12 @@ mod tests {
         let generation = failed.begin(1);
         failed.apply(generation, Stage::Failed("offline".into()), true);
         assert_eq!(
-            search_view([status, failed.status()]),
+            search_view([status, failed.status()], LibraryKind::All),
             SearchView::Groups([
-                GroupView::Results {
+                Some(GroupView::Results {
                     footer: GroupFooter::Failed
-                },
-                GroupView::Failed
+                }),
+                Some(GroupView::Failed)
             ])
         );
     }
@@ -592,6 +599,7 @@ mod coordinator_tests {
     use kinema_core::{
         MediaKind,
         catalog::{CatalogTitle, ImdbId, SearchQuery},
+        library::LibraryKind,
     };
 
     fn title(n: u32, kind: MediaKind, name: &str) -> BrowseTitle {
@@ -619,7 +627,7 @@ mod coordinator_tests {
         ];
         let c = cx.new(|cx| AppCoordinator::fixture(source, None, cx));
         c.update(&mut cx, |c, cx| {
-            c.load(MediaKind::Series, "dune".into(), false, cx);
+            c.load(LibraryKind::Series, "dune".into(), false, cx);
             assert_eq!(keys(c, MediaKind::Movie), ["Movie:tt0000001"]);
             assert_eq!(keys(c, MediaKind::Series), ["Series:tt0000002"]);
             // The flat projection is Movies then Series, whatever the kind.
@@ -653,7 +661,7 @@ mod coordinator_tests {
             assert_eq!(keys(c, MediaKind::Movie), ["Movie:tt0000001"]);
 
             // Leaving search forgets both groups; their late results are stale.
-            c.load(MediaKind::Movie, String::new(), false, cx);
+            c.load(LibraryKind::Movies, String::new(), false, cx);
             assert!(!c.searching());
             assert!(c.search.group(MediaKind::Movie).titles.is_empty());
             assert!(c.search.statuses().iter().all(|s| !s.loading));
@@ -670,12 +678,13 @@ mod coordinator_tests {
         ];
         let c = cx.new(|cx| AppCoordinator::fixture(source, None, cx));
         c.update(&mut cx, |c, cx| {
-            c.load(MediaKind::Movie, "dune".into(), false, cx);
+            c.load(LibraryKind::Movies, "dune".into(), false, cx);
             c.fixture_search_failed(MediaKind::Series, "offline");
             let [movies, series] = c.search.statuses();
             assert!(movies.count == 1 && !movies.failed);
             assert!(series.failed && series.count == 0);
-            assert_eq!(c.search.error(), Some("offline"));
+            assert_eq!(c.search.error(LibraryKind::All), Some("offline"));
+            assert_eq!(c.search.error(LibraryKind::Movies), None);
             let flat: Vec<_> = c.titles.iter().map(BrowseTitle::key).collect();
             assert_eq!(flat, ["Movie:tt0000001"]);
         });

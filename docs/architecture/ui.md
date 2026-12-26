@@ -60,7 +60,7 @@ scrolled, the bottom edge firms up toward `rim_strong`
 
 | Slot | Home | Detail / Streams |
 | --- | --- | --- |
-| Leading | Logo mark, **Discover / Browse / My Kinema** text tabs (lamp underline), kind segmented control (Movies/Series in Browse, All/Movies/Series elsewhere) | Back (a quiet icon button) |
+| Leading | Logo mark, **Discover / Browse / My Kinema** text tabs (lamp underline), kind segmented control (All/Movies/Series; each page keeps its own choice) | Back (a quiet icon button) |
 | Center | Search, 180–440 px (112 px minimum when the header also holds window controls) | — |
 | Trailing | **Filters** chip with an active-count badge (not on Discover or Overview), then the global capsule, a vertical rule, then the [window controls](#window-frame) | Global capsule, rule, window controls |
 
@@ -145,6 +145,11 @@ The `ui::blocks::window_frame` block owns all of it; views only place
 - Poster width is S/M/L = 140/172/212. The gap is `GRID_GAP`, the inset is
   the horizontal `Metrics::page_inset` and the aspect is 2:3. Columns are
   `max(2, floor((W+g)/(P+g)))`.
+- **All, Movies or Series** filters the grid; All is the default. All asks the
+  provider for one page per kind and shows them alternating (movie, series, …),
+  each in the provider's order, once both have answered. If one kind fails, the
+  other's titles show with a toast and Retry. Only genres that both kinds have
+  can be chosen under All.
 - The grid is **virtualized by row** with 2 rows of overscan. Stable media keys
   own focus and selection, so a resize keeps the anchor title.
 - **Infinite scroll** asks for the next page within 2 rows of the end. While it
@@ -152,7 +157,7 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   the same column geometry, so the scroll position and focus never jump.
   Skeletons are never selectable and never count toward artwork or paging
   thresholds. A failed page keeps the cards that already loaded and shows the
-  Stale toast with Retry.
+  **Couldn’t load all titles** toast with Retry.
 - **Keyboard:** arrows move by cell or row, Home/End go to row edges, Ctrl/Cmd
   with Home/End go to the loaded edges, PageUp/PageDown move by viewport, Enter
   opens, and Menu opens the context menu. Typing printable characters focuses
@@ -168,14 +173,14 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   search slots. Each kind is a **group** with its own generation, so a late
   answer for an old query, or for the other kind, is never applied.
 - Results are shown grouped, **Movies then Series**, each under a header with
-  its count. The kind control does not scope search: switching it never
-  re-runs the search, it scrolls to that kind's group and is used again once
-  the search is cleared.
+  its count. The kind control **filters the groups**: Movies or Series shows
+  only that group, All shows both. Both kinds are always searched, so switching
+  is instant and never re-runs the search.
 - **Each group has its own state** (`kinema_core::search_groups`): skeleton
   row while loading, an inline error with Retry on a service failure, a quiet
   "No series match" line on an empty answer, and its titles otherwise. A
   failure is never shown as empty, and one group's failure never hides the
-  other's results. Only when both groups agree does the page collapse to one
+  other's results. Only when all shown groups agree does the page collapse to one
   state: one empty state with **Clear search**, or one error with Retry.
 - **Paging is per group and explicit.** The first page of each kind loads;
   **Show more** fetches the next one when the provider has more (TMDB). Cinemeta
