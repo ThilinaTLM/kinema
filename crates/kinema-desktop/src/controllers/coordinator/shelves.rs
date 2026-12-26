@@ -407,7 +407,10 @@ impl AppCoordinator {
         if page == LandingPage::Browse {
             self.load(self.kind, self.query.clone(), false, cx);
         } else {
-            // Browse loads when it is opened; nothing is loading now.
+            // Browse loads when it is opened; nothing is loading now. The flag is
+            // set here too, because a load may have cleared it while landing.
+            self.cancel_collection();
+            self.browse_deferred = true;
             self.generation += 1;
             self.collection = Resource::with_base(self.generation * 1_000_000);
         }

@@ -77,9 +77,10 @@ pub(super) enum GroupRow {
 }
 
 /// Builds the grouped search rows from the per-group policy. `sizes` are the
-/// card counts per group; cards are numbered Movies first, then Series.
+/// card counts per group; cards are numbered Movies first, then Series. A hidden
+/// group (`None`) has no rows and no cards.
 pub(super) fn search_rows(
-    views: [GroupView; 2],
+    views: [Option<GroupView>; 2],
     sizes: [usize; 2],
     columns: usize,
 ) -> Vec<GroupRow> {
@@ -87,6 +88,7 @@ pub(super) fn search_rows(
     let mut rows = Vec::new();
     let mut start = 0;
     for (group, (view, size)) in views.into_iter().zip(sizes).enumerate() {
+        let Some(view) = view else { continue };
         rows.push(GroupRow::Header(group));
         match view {
             GroupView::Loading => rows.push(GroupRow::Skeleton(group)),
@@ -242,7 +244,11 @@ mod tests {
     #[test]
     fn grouped_rows_follow_each_groups_state() {
         let results = |footer| GroupView::Results { footer };
-        let rows = search_rows([results(GroupFooter::More), GroupView::Failed], [7, 0], 3);
+        let rows = search_rows(
+            [Some(results(GroupFooter::More)), Some(GroupView::Failed)],
+            [7, 0],
+            3,
+        );
         assert_eq!(
             rows,
             [
@@ -256,7 +262,10 @@ mod tests {
             ]
         );
         let rows = search_rows(
-            [GroupView::Loading, results(GroupFooter::Loading)],
+            [
+                Some(GroupView::Loading),
+                Some(results(GroupFooter::Loading)),
+            ],
             [0, 2],
             3,
         );
@@ -272,6 +281,11 @@ mod tests {
         );
         let cards = card_rows(&rows);
         assert_eq!((cards.len(), cards.first()), (1, Some(&(0..2))));
+        // A hidden group leaves no header behind.
+        assert_eq!(
+            search_rows([None, Some(results(GroupFooter::None))], [0, 2], 3),
+            [GroupRow::Header(1), GroupRow::Cards(0..2)]
+        );
     }
 
     #[test]

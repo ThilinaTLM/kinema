@@ -196,3 +196,26 @@ fn the_landing_answer_is_used_once_and_never_moves_a_user_who_left() {
         });
     });
 }
+
+#[cfg(feature = "ui-probe-test")]
+#[test]
+fn focus_or_a_load_while_landing_never_leaves_browse_without_titles() {
+    let mut cx = gpui::TestAppContext::single();
+    let c = cx.new(|cx| AppCoordinator::fixture(vec![], None, cx));
+    c.update(&mut cx, |c, cx| {
+        c.my_kinema.landing = Landing::Asking;
+        c.browse_deferred = true;
+        // The window gets focus before the first page is chosen.
+        assert!(!c.revisit_browse(cx));
+        assert!(c.browse_deferred);
+        // Something else loaded Browse meanwhile; landing drops that request.
+        c.browse_deferred = false;
+        c.collection.begin(true);
+        c.my_kinema.landing = Landing::Asking;
+        c.tmdb_credential = Some(CredentialState::Present);
+        c.land(true, cx);
+        assert!(!c.collection.busy() && c.my_kinema_shown());
+        c.close_my_kinema();
+        assert!(c.revisit_browse(cx), "opening Browse loads it");
+    });
+}

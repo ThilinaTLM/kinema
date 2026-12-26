@@ -545,7 +545,12 @@ pub fn run_native() {
                                 coordinator.fixture_pending_append(cx);
                             }
                             if search {
-                                coordinator.load(MediaKind::Movie, "i".into(), false, cx);
+                                coordinator.load(
+                                    kinema_core::library::LibraryKind::All,
+                                    "i".into(),
+                                    false,
+                                    cx,
+                                );
                             }
                             if scene == "browse-live-search-partial" {
                                 coordinator.fixture_search_failed(
