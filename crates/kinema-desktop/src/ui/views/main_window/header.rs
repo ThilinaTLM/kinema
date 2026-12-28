@@ -27,8 +27,40 @@ impl MainWindow {
             .into_any_element()
     }
 
-    /// All/Movies/Series, always visible; glyphs only in a compact header. Every
-    /// page keeps its own choice.
+    /// The kind the page `scope` shows; every page keeps its own choice.
+    pub(super) fn shown_kind(&self, scope: Scope, cx: &App) -> LibraryKind {
+        match scope {
+            Scope::Discover => match self.coordinator.read(cx).discover.kind {
+                None => LibraryKind::All,
+                Some(MediaKind::Movie) => LibraryKind::Movies,
+                Some(MediaKind::Series) => LibraryKind::Series,
+            },
+            Scope::Browse => self.coordinator.read(cx).kind,
+            Scope::MyKinema => self.browse.read(cx).library_filters().kind,
+        }
+    }
+
+    pub(super) fn show_kind(&mut self, scope: Scope, kind: LibraryKind, cx: &mut Context<Self>) {
+        match scope {
+            Scope::Discover => {
+                let kind = match kind {
+                    LibraryKind::All => None,
+                    LibraryKind::Movies => Some(MediaKind::Movie),
+                    LibraryKind::Series => Some(MediaKind::Series),
+                };
+                self.coordinator
+                    .update(cx, |c, cx| c.set_discover_kind(kind, cx));
+            }
+            Scope::Browse => {
+                let query = self.search.read(cx).text(cx).to_owned();
+                self.coordinator
+                    .update(cx, |c, cx| c.load(kind, query, false, cx));
+            }
+            Scope::MyKinema => self.update_filters(cx, |f| f.set_kind(kind)),
+        }
+    }
+
+    /// All/Movies/Series, always visible; glyphs only in a compact header.
     pub(super) fn kind_control(
         &self,
         scope: Scope,
@@ -36,47 +68,119 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let weak = cx.entity().downgrade();
-        let (id, kind) = match scope {
-            Scope::Discover => (
-                "discover-kind",
-                match self.coordinator.read(cx).discover.kind {
-                    None => LibraryKind::All,
-                    Some(MediaKind::Movie) => LibraryKind::Movies,
-                    Some(MediaKind::Series) => LibraryKind::Series,
-                },
-            ),
-            Scope::Browse => ("kind", self.coordinator.read(cx).kind),
-            Scope::MyKinema => ("library-kind", self.browse.read(cx).library_filters().kind),
+        let id = match scope {
+            Scope::Discover => "discover-kind",
+            Scope::Browse => "kind",
+            Scope::MyKinema => "library-kind",
         };
-        Segmented::new(id, LibraryFilters::kind_options(), kind)
-            .icons(if compact {
-                vec![IconName::Layers, IconName::Film, IconName::Tv]
-            } else {
-                Vec::new()
-            })
-            .icon_only(compact)
-            .label("Kind")
-            .size(crate::ui::theme::ControlSize::Md)
-            .on_change(move |kind: &LibraryKind, _, cx| {
-                let kind = *kind;
-                let _ = weak.update(cx, |this, cx| match scope {
-                    Scope::Discover => {
-                        let kind = match kind {
-                            LibraryKind::All => None,
-                            LibraryKind::Movies => Some(MediaKind::Movie),
-                            LibraryKind::Series => Some(MediaKind::Series),
-                        };
-                        this.coordinator
-                            .update(cx, |c, cx| c.set_discover_kind(kind, cx));
-                    }
-                    Scope::Browse => {
-                        let query = this.search.read(cx).text(cx).to_owned();
-                        this.coordinator
-                            .update(cx, |c, cx| c.load(kind, query, false, cx));
-                    }
-                    Scope::MyKinema => this.update_filters(cx, |f| f.set_kind(kind)),
-                });
-            })
+        Segmented::new(
+            id,
+            LibraryFilters::kind_options(),
+            self.shown_kind(scope, cx),
+        )
+        .icons(if compact {
+            LibraryFilters::kind_options()
+                .iter()
+                .map(|(kind, _)| kind_icon(*kind))
+                .collect()
+        } else {
+            Vec::new()
+        })
+        .icon_only(compact)
+        .label("Kind")
+        .size(crate::ui::theme::ControlSize::Md)
+        .on_change(move |kind: &LibraryKind, _, cx| {
+            let kind = *kind;
+            let _ = weak.update(cx, |this, cx| this.show_kind(scope, kind, cx));
+        })
+        .into_any_element()
+    }
+
+    /// Phone header: the page as a menu chip.
+    pub(super) fn scope_chip(&self, scope: Scope, cx: &mut Context<Self>) -> AnyElement {
+        let (icon, label) = scope_face(scope);
+        self.menu_chip(
+            HeaderMenu::Scope,
+            "scope-chip",
+            format!("Page: {label}"),
+            ToolbarChip::new(icon, label).text_only().chevron(true),
+            cx,
+        )
+    }
+
+    /// Phone header: All/Movies/Series as a glyph that opens a menu.
+    pub(super) fn kind_chip(&self, scope: Scope, cx: &mut Context<Self>) -> AnyElement {
+        let kind = self.shown_kind(scope, cx);
+        let label = LibraryFilters::kind_options()
+            .into_iter()
+            .find(|(option, _)| *option == kind)
+            .map(|(_, label)| label)
+            .unwrap_or_default();
+        self.menu_chip(
+            HeaderMenu::Kind,
+            "kind-chip",
+            format!("Kind: {label}"),
+            ToolbarChip::new(kind_icon(kind), label).compact(true),
+            cx,
+        )
+    }
+
+    fn menu_chip(
+        &self,
+        which: HeaderMenu,
+        id: &'static str,
+        name: String,
+        face: ToolbarChip,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let open = self.menu.as_ref().is_some_and(|(menu, _)| *menu == which);
+        div()
+            .relative()
+            .debug_selector(move || id.into())
+            .child(
+                Pressable::new(id, Role::Button)
+                    .name(name)
+                    .expanded(open)
+                    .rounded(crate::ui::theme::radius::CONTROL)
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        this.toggle_menu(which, !event.is_keyboard(), window, cx)
+                    }))
+                    .child(face.open(open)),
+            )
+            .children(self.menu_overlay(which, Placement::BOTTOM_START, cx))
+            .into_any_element()
+    }
+
+    /// The open header menu, when it is `which`; anchored to its parent.
+    fn menu_overlay(&self, which: HeaderMenu, placement: Placement, cx: &App) -> Option<Anchored> {
+        let (open, menu) = self.menu.as_ref()?;
+        (*open == which).then(|| {
+            Anchored::parent("header-menu")
+                .placement(placement)
+                .presentation(menu.read(cx).presentation())
+                .child(menu.clone())
+        })
+    }
+
+    /// The row of a header without room for the search field, while search is
+    /// closed: a button that opens it over the row.
+    pub(super) fn search_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .debug_selector(|| "open-search".into())
+            .child(
+                Button::icon_button("open-search", IconName::Search, "Search")
+                    .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx))),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn close_search_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .debug_selector(|| "close-search".into())
+            .child(
+                Button::icon_button("close-search", IconName::Close, "Close search")
+                    .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx))),
+            )
             .into_any_element()
     }
 
@@ -86,14 +190,12 @@ impl MainWindow {
         scope: Scope,
         compact: bool,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Option<AnyElement> {
         let weak = cx.entity().downgrade();
         let (selector, active) = match scope {
             // The rows of Discover and Overview are fixed; nothing to filter.
-            Scope::Discover => return div().into_any_element(),
-            Scope::MyKinema if self.browse.read(cx).overview() => {
-                return div().into_any_element();
-            }
+            Scope::Discover => return None,
+            Scope::MyKinema if self.browse.read(cx).overview() => return None,
             Scope::MyKinema => (
                 "library-filters",
                 filters::library_active(&self.browse.read(cx).library_filters()),
@@ -113,7 +215,7 @@ impl MainWindow {
         let browse = self.browse.clone();
         let coordinator = self.coordinator.clone();
         let mode = self.filter_mode(cx);
-        div()
+        let chip = div()
             .debug_selector(move || selector.into())
             .child(
                 Popover::new(selector)
@@ -160,7 +262,8 @@ impl MainWindow {
                         }
                     }),
             )
-            .into_any_element()
+            .into_any_element();
+        Some(chip)
     }
 
     pub(super) fn filter_mode(&self, cx: &App) -> FilterMode {
@@ -177,13 +280,11 @@ impl MainWindow {
     /// Transfers, notifications, Settings and the app menu: quiet ghost
     /// icons, same place in every view. Open local file and Refresh live in
     /// the app menu (and on Ctrl+O / F5).
-    pub(super) fn global_group(&self, window: &Window, cx: &mut Context<Self>) -> ToolbarGroup {
+    pub(super) fn global_group(&self, compact: bool, cx: &mut Context<Self>) -> ToolbarGroup {
         let m = theme::metrics(cx);
         let coordinator = self.coordinator.read(cx);
         let summary = coordinator.transfer_summary();
         let speed = coordinator.transfer_bytes_per_second();
-        let compact = crate::ui::blocks::window_frame::content_size(window, cx).width
-            < theme::layout::thresholds::HEADER_COMPACT_BELOW;
         let transfer_trigger = div().child(TransferStatus::new(summary, speed, compact));
         let transfer_trigger = if self.launch_pulse > 0 {
             transfer_trigger.animate_with(
@@ -232,22 +333,76 @@ impl MainWindow {
                 // Transfers and notification panels beside it.
                 div()
                     .relative()
-                    .child(
-                        Button::icon_button("overflow", IconName::MoreHorizontal, "More").on_click(
-                            cx.listener(|this, event: &ClickEvent, window, cx| {
-                                this.overflow(!event.is_keyboard(), window, cx)
-                            }),
-                        ),
-                    )
-                    .when_some(self.menu.clone(), |el, menu| {
-                        el.child(
-                            Anchored::parent("overflow-menu")
-                                .placement(Placement::BOTTOM_END)
-                                .presentation(menu.read(cx).presentation())
-                                .child(menu),
-                        )
-                    }),
+                    .child(self.more_button("More", cx))
+                    .children(self.menu_overlay(HeaderMenu::More, Placement::BOTTOM_END, cx)),
             )
+    }
+
+    fn more_button(&self, label: impl Into<SharedString>, cx: &mut Context<Self>) -> Button {
+        Button::icon_button("overflow", IconName::MoreHorizontal, label)
+            .focus_handle(self.more_focus.clone())
+            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                this.toggle_menu(HeaderMenu::More, !event.is_keyboard(), window, cx)
+            }))
+    }
+
+    /// The global tools of a header without room for them: only ⋯, whose menu
+    /// starts with Transfers, Notifications and Settings. Its dot and name
+    /// keep unread notifications and running transfers visible; both panels
+    /// open from ⋯.
+    pub(super) fn folded_group(&self, cx: &mut Context<Self>) -> ToolbarGroup {
+        let p = *theme::palette(cx);
+        let summary = self.coordinator.read(cx).transfer_summary();
+        let speed = self.coordinator.read(cx).transfer_bytes_per_second();
+        let unread = self.toasts.read(cx).unread_count();
+        let running = summary != kinema_core::transfer_rate::TransferSummary::Idle;
+        let mut label = "More".to_owned();
+        if unread > 0 {
+            label = format!("{label} · {}", NotificationBell::description(unread));
+        }
+        if running {
+            let transfers = TransferStatus::new(summary, speed, true).description();
+            label = format!("{label} · {transfers}");
+        }
+        let transfers = {
+            let handle = self.transfers_popover.clone();
+            Popover::new("transfers-folded")
+                .untriggered(self.more_focus.clone())
+                .align(PopoverAlign::End)
+                .label("Transfers")
+                .on_handle(move |popover| *handle.borrow_mut() = Some(popover))
+                .content(self.transfers.clone())
+        };
+        let notifications = {
+            let handle = self.notifications_popover.clone();
+            let host = self.toasts.clone();
+            let opened = self.toasts.clone();
+            Popover::new("notifications-folded")
+                .untriggered(self.more_focus.clone())
+                .align(PopoverAlign::End)
+                .label("Notifications")
+                .on_handle(move |popover| *handle.borrow_mut() = Some(popover))
+                .on_open(move |_, cx| opened.update(cx, |h, cx| h.open_log(cx)))
+                .content_with(move |_, _, cx| super::super::notifications::panel(host, cx))
+        };
+        let layer = || div().absolute().inset_0();
+        ToolbarGroup::new().debug_selector("toolbar-global").child(
+            div()
+                .relative()
+                .child(self.more_button(label, cx))
+                .when(unread > 0 || running, |el| el.child(activity_dot(&p)))
+                .child(layer().child(transfers))
+                .child(layer().child(notifications))
+                .children(self.menu_overlay(HeaderMenu::More, Placement::BOTTOM_END, cx)),
+        )
+    }
+}
+
+pub(super) fn kind_icon(kind: LibraryKind) -> IconName {
+    match kind {
+        LibraryKind::All => IconName::Layers,
+        LibraryKind::Movies => IconName::Film,
+        LibraryKind::Series => IconName::Tv,
     }
 }
 

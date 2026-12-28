@@ -162,7 +162,9 @@ pub(crate) fn button_slot(height: Pixels, button: impl IntoElement) -> Div {
 }
 
 impl Render for PlaySession {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A phone has no room for the steps beside Cancel.
+        let inline = self.inline && !crate::ui::theme::layout::window_class(window).is_compact();
         let player = player_label(self.coordinator.read(cx).settings.as_ref());
         let slot = theme::metrics(cx).control(ControlSize::Md);
         let mut body = div()
@@ -204,7 +206,7 @@ impl Render for PlaySession {
                 let cancel = Button::new("play-cancel", "Cancel")
                     .size(ButtonSize::Md)
                     .on_click(cx.listener(|this, _, _, cx| this.dismiss(cx)));
-                body = if self.inline {
+                body = if inline {
                     body.child(
                         div()
                             .w_full()
@@ -242,7 +244,7 @@ impl Render for PlaySession {
                     );
                 }
                 body = body.child(notice).child(action_row(
-                    self.inline,
+                    inline,
                     slot,
                     vec![
                         Button::new("play-retry", "Try again")
@@ -265,7 +267,7 @@ impl Render for PlaySession {
                             .body(message),
                     )
                     .child(action_row(
-                        self.inline,
+                        inline,
                         slot,
                         vec![
                             Button::new("play-settings", "Open Settings")

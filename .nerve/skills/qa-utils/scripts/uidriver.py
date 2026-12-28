@@ -152,6 +152,10 @@ class Node:
 
     @property
     def interactive(self) -> bool:
+        # A list item is often a plain row of text or the frame around a
+        # control. It is operable only if it takes focus or has a click action.
+        if self.role == "list item" and not self.states & {"focusable", "clickable"}:
+            return False
         return self.role in INTERACTIVE_ROLES
 
     def ancestors(self):
@@ -725,6 +729,12 @@ class Session:
                 pass
             st = acc.get_state_set()
             item["states"] = [k for k, v in states.items() if st.contains(v)]
+            try:
+                action = acc.get_action_iface()
+                if action is not None and action.get_n_actions() > 0:
+                    item["states"].append("clickable")
+            except Exception:  # No action interface.
+                pass
             if depth < 64:
                 children = (read(acc.get_child_at_index(i), depth + 1) for i in range(acc.get_child_count()))
                 item["children"] = [c for c in children if c is not None]

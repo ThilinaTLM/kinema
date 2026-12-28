@@ -131,7 +131,13 @@ impl SettingsWindow {
         cx: &Context<Self>,
     ) -> Div {
         let weak = cx.entity().downgrade();
-        let body = div().flex().flex_col().gap(s::S12);
+        let m = theme::metrics(cx);
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(s::S12)
+            // The sheet sets the base step; TV reads one up.
+            .when(m.type_step > 0, |el| el.text_at(TextRole::Body, &m));
         let row = |service: Service| {
             self.service_row(service, &self.service_state(service, cx), compact, cx)
         };
@@ -185,6 +191,7 @@ impl SettingsWindow {
     }
 
     pub(super) fn welcome_sheet(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
+        let m = theme::metrics(cx);
         let Some(welcome) = &self.welcome else {
             return div().into_any_element();
         };
@@ -200,7 +207,7 @@ impl SettingsWindow {
                 let message = self.errors.get(field)?;
                 Some(
                     div()
-                        .text(TextRole::BodySm)
+                        .text_at(TextRole::BodySm, &m)
                         .text_color(p.err)
                         .child(format!("{field}: {message}"))
                         .into_any_element(),
@@ -228,7 +235,7 @@ impl SettingsWindow {
             })
             .body(
                 div()
-                    .text(TextRole::Overline)
+                    .text_at(TextRole::Overline, &m)
                     .text_color(p.accent_text)
                     .child(typography::caps(step.progress())),
             )

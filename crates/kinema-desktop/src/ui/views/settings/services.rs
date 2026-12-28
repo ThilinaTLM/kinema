@@ -1047,7 +1047,8 @@ impl SettingsWindow {
                     .into_any_element(),
             ),
         };
-        rows::banner("services-banner", banner.tone(), text, action, p).into_any_element()
+        let m = theme::metrics(cx);
+        rows::banner("services-banner", banner.tone(), text, action, p, &m).into_any_element()
     }
 
     fn search_with_row(&self, tmdb_connected: bool, cx: &Context<Self>) -> AnyElement {
@@ -1246,6 +1247,7 @@ impl SettingsWindow {
         p: &theme::Palette,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let m = theme::metrics(cx);
         let service = panel.service;
         let key = service.key();
         let busy = panel.pending.is_some();
@@ -1264,7 +1266,7 @@ impl SettingsWindow {
         .gap(s::S4)
         .px(s::S4)
         .min_h(theme::metrics(cx).min_target)
-        .text(TextRole::Body)
+        .text_at(TextRole::Body, &m)
         .weight(Weight::Semibold)
         .child(service.get_label())
         .child(
@@ -1285,7 +1287,7 @@ impl SettingsWindow {
                 .role(Role::Alert)
                 .aria_label(error.clone())
                 .mt(s::S8)
-                .text(TextRole::Body)
+                .text_at(TextRole::Body, &m)
                 .text_color(p.err)
                 .child(error)
         });

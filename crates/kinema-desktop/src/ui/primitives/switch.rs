@@ -112,6 +112,11 @@ impl RenderOnce for Checkbox {
             .items_center()
             .gap(space::S8)
             .h(m.control(ControlSize::Sm) + inset * 2.)
+            // An indicator on its own is narrower than a touch or TV target:
+            // the hit area grows around it, the drawn control does not.
+            .when(self.label_hidden, |el| {
+                el.min_w(m.min_target).justify_center()
+            })
             .p(inset)
             .m(-inset)
             .rounded(radius::CONTROL + inset)
@@ -278,7 +283,10 @@ impl RenderOnce for Radio {
 )]
 mod interaction_tests {
     use super::{Radio, Switch};
-    use gpui::{AppContext, Context, InputEvent, IntoElement, Render, TestAppContext, Window};
+    use gpui::{
+        AppContext, Context, InputEvent, IntoElement, ParentElement, Render, Styled,
+        TestAppContext, Window,
+    };
     use std::{cell::Cell, rc::Rc};
 
     struct Fixture {
@@ -397,6 +405,68 @@ mod interaction_tests {
                 expected,
                 "radio={radio}, checked={checked}, disabled={disabled}"
             );
+        }
+    }
+
+    /// A bare indicator is 38 px wide on pointer and reaches the 48 px
+    /// target on touch and TV.
+    #[test]
+    fn a_hidden_label_keeps_a_full_touch_target() {
+        use crate::ui::theme::Density;
+        for (density, hit) in [
+            (Density::Pointer, false),
+            (Density::Touch, true),
+            (Density::Tv, true),
+        ] {
+            let mut cx = TestAppContext::single();
+            cx.update(crate::ui::theme::init);
+            cx.update(|cx| crate::ui::theme::set_density(density, cx));
+            let changed = Rc::new(Cell::new(None));
+            let window = cx.add_window({
+                let changed = changed.clone();
+                move |_, _| Bare { changed }
+            });
+            cx.update_window(window.into(), |_, window, cx| {
+                window.draw(cx).clear(cx);
+                let position = gpui::point(gpui::px(44.0), gpui::px(12.0));
+                window.dispatch_event(
+                    gpui::MouseDownEvent {
+                        position,
+                        button: gpui::MouseButton::Left,
+                        click_count: 1,
+                        ..Default::default()
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                window.dispatch_event(
+                    gpui::MouseUpEvent {
+                        position,
+                        button: gpui::MouseButton::Left,
+                        click_count: 1,
+                        ..Default::default()
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+            })
+            .unwrap();
+            assert_eq!(changed.get().is_some(), hit, "{density:?}");
+        }
+    }
+
+    struct Bare {
+        changed: Rc<Cell<Option<bool>>>,
+    }
+    impl Render for Bare {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let changed = self.changed.clone();
+            // A column of `items_start` so the row keeps its own width.
+            gpui::div().flex().items_start().child(
+                Switch::new("bare", "Example", false)
+                    .label_hidden(true)
+                    .on_change(move |value, _, _| changed.set(Some(value))),
+            )
         }
     }
 }

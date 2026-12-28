@@ -32,6 +32,7 @@ use gpui::{prelude::*, *};
 use std::rc::Rc;
 
 use super::{IconName, Pressable, StateFill, TextRole, TypeExt, Weight, s, theme};
+use crate::ui::theme::Metrics;
 
 /// What a status dot (and an attention dot or banner) says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,7 +82,13 @@ impl Status {
 
 /// The status column: dot and text; on phones only the dot. `muted` draws
 /// the text in disabled ink (an unavailable option).
-pub(crate) fn status_line(status: &Status, compact: bool, muted: bool, p: &theme::Palette) -> Div {
+pub(crate) fn status_line(
+    status: &Status,
+    compact: bool,
+    muted: bool,
+    p: &theme::Palette,
+    m: &Metrics,
+) -> Div {
     div()
         .flex()
         .items_center()
@@ -106,7 +113,7 @@ pub(crate) fn status_line(status: &Status, compact: bool, muted: bool, p: &theme
                 div()
                     .min_w_0()
                     .truncate()
-                    .text(TextRole::Body)
+                    .text_at(TextRole::Body, m)
                     .weight(Weight::Medium)
                     .text_color(if muted { p.ink_4 } else { status.tone.ink(p) })
                     .child(status.text.clone()),
@@ -116,13 +123,25 @@ pub(crate) fn status_line(status: &Status, compact: bool, muted: bool, p: &theme
 
 /// The uppercase label above a list; `first` drops the space above it (the
 /// first group directly under the headline).
-pub(crate) fn group_label(text: &str, first: bool, p: &theme::Palette) -> Div {
-    div()
+pub(crate) fn group_label(text: &str, first: bool, p: &theme::Palette) -> Stepped {
+    let label = div()
         .when(!first, |el| el.mt(grid::GROUP_TOP))
         .mb(grid::GROUP_BOTTOM)
-        .text(TextRole::Overline)
         .text_color(p.ink_3)
-        .child(caps(text))
+        .child(caps(text));
+    Stepped(TextRole::Overline, label)
+}
+
+/// A line whose text role follows the density's type step, for builders that
+/// have no `App` to read the metrics from. The role is applied last, so the
+/// wrapped element must not set its own weight.
+#[derive(IntoElement)]
+pub(crate) struct Stepped(pub(crate) TextRole, pub(crate) Div);
+
+impl RenderOnce for Stepped {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.1.text_at(self.0, &theme::metrics(cx))
+    }
 }
 
 /// A raised list of rows with hairlines between them.
@@ -282,6 +301,7 @@ impl SettingRow {
 impl RenderOnce for SettingRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *theme::palette(cx);
+        let m = theme::metrics(cx);
         let compact = theme::layout::window_class(window).is_compact();
         let id = self.id;
         let gridded = self.leading.is_some() && self.control.is_none();
@@ -315,7 +335,7 @@ impl RenderOnce for SettingRow {
         let name_text = div()
             .id((id.clone(), "name"))
             .flex_none()
-            .text(TextRole::Body)
+            .text_at(TextRole::Body, &m)
             .weight(Weight::Semibold)
             .text_color(p.ink_1)
             .whitespace_nowrap()
@@ -337,7 +357,7 @@ impl RenderOnce for SettingRow {
                     .px(s::S6)
                     .rounded(radius::CHIP)
                     .bg(p.accent_wash)
-                    .text(TextRole::Overline)
+                    .text_at(TextRole::Overline, &m)
                     .text_color(p.accent_text)
                     .child(caps(tag))
             }))
@@ -379,7 +399,7 @@ impl RenderOnce for SettingRow {
                 div().flex_1().min_w_0().flex().children(
                     self.status
                         .as_ref()
-                        .map(|s| status_line(s, compact, false, &p)),
+                        .map(|s| status_line(s, compact, false, &p, &m)),
                 ),
             );
         }
@@ -457,6 +477,7 @@ impl OptionCard {
 impl RenderOnce for OptionCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *theme::palette(cx);
+        let m = theme::metrics(cx);
         let compact = theme::layout::window_class(window).is_compact();
         let selected = self.selected;
         let name: SharedString = match &self.status {
@@ -520,7 +541,7 @@ impl RenderOnce for OptionCard {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text(TextRole::Body)
+                            .text_at(TextRole::Body, &m)
                             .weight(Weight::Semibold)
                             .text_color(if self.disabled { p.ink_4 } else { p.ink_1 })
                             .child(self.title),
@@ -533,8 +554,8 @@ impl RenderOnce for OptionCard {
                 } else {
                     status
                 };
-                status_line(&status, false, self.disabled, &p)
-                    .when(compact, |el| el.text(TextRole::BodySm))
+                status_line(&status, false, self.disabled, &p, &m)
+                    .when(compact, |el| el.text_at(TextRole::BodySm, &m))
             }))
     }
 }
@@ -547,6 +568,7 @@ pub(crate) fn banner(
     text: impl Into<SharedString>,
     action: impl IntoElement,
     p: &theme::Palette,
+    m: &Metrics,
 ) -> Stateful<Div> {
     let text = text.into();
     let wash = match tone {
@@ -569,7 +591,7 @@ pub(crate) fn banner(
             div()
                 .flex_1()
                 .min_w_0()
-                .text(TextRole::Body)
+                .text_at(TextRole::Body, m)
                 .weight(Weight::Semibold)
                 .text_color(p.ink_1)
                 .child(text),

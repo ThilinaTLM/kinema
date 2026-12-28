@@ -13,7 +13,8 @@
 //!
 //! The card is presentation only. [`StreamCard::build`] returns the styled
 //! [`Pressable`] so the screen attaches focus, click, keys and the context
-//! menu; the play disc calls [`StreamCard::on_play`].
+//! menu; the play disc calls [`StreamCard::on_play`]. The disc exists only
+//! where it meets the density's minimum target (pointer).
 use std::rc::Rc;
 
 use crate::ui::theme::layout::streams::{
@@ -28,7 +29,7 @@ use crate::{
     ui::motion::interaction::StateFill,
     ui::primitives::{Badge, BadgeTone, Icon, IconName, Pressable, Spinner},
     ui::theme::typography::{TextRole, TypeExt, Weight},
-    ui::theme::{lighting, palette, radius, space},
+    ui::theme::{lighting, metrics, palette, radius, space},
 };
 
 type PlayHandler = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -451,6 +452,9 @@ impl StreamCard {
         if self.compact {
             return card;
         }
+        // Touch and TV targets are larger than the disc: there the dock or
+        // the inspector plays.
+        let disc = metrics(cx).min_target <= PLAY_DISC;
         let account = match self.account {
             CardAccount::In(service) => Badge::new(service)
                 .tone(BadgeTone::Success)
@@ -472,7 +476,7 @@ impl StreamCard {
                 .into_any_element(),
             CardAccount::None => div().into_any_element(),
         };
-        let play = (raised && self.on_play.is_some()).then(|| {
+        let play = (disc && raised && self.on_play.is_some()).then(|| {
             let handler = self.on_play.clone();
             Pressable::new("card-play", Role::Button)
                 .name("Play")
@@ -510,7 +514,9 @@ impl StreamCard {
                 Some((health.label().into(), health_ink(health, cx))),
                 HEALTH_WIDTH,
             ))
-            .child(div().w(PLAY_DISC).h(PLAY_DISC).flex_none().children(play));
+            .when(disc, |el| {
+                el.child(div().w(PLAY_DISC).h(PLAY_DISC).flex_none().children(play))
+            });
         card
     }
 }

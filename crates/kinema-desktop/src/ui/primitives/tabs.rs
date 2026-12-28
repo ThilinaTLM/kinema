@@ -8,7 +8,7 @@
 //! (selection follows focus). Keyboard focus shows the focus halo on the
 //! selected tab. The selected tab has full ink **and** the underline, never
 //! colour alone.
-use std::rc::Rc;
+use std::{cell::Cell, ops::Range, rc::Rc};
 
 use gpui::{prelude::*, *};
 
@@ -30,6 +30,26 @@ pub struct Tabs<T: Clone + PartialEq + 'static> {
     on_change: Option<ChangeHandler<T>>,
     size: ControlSize,
     label: Option<SharedString>,
+    scrollable: bool,
+}
+
+/// A scrolling strip and the tab it last brought into view.
+#[derive(Clone, Default)]
+struct Strip {
+    scroll: ScrollHandle,
+    shown: Rc<Cell<Option<usize>>>,
+}
+
+/// The scroll offset nearest to `offset` that shows `tab` (its span along the
+/// strip, measured from the strip's start edge) within `room`.
+fn reveal(offset: Pixels, tab: Range<Pixels>, room: Pixels) -> Pixels {
+    if tab.start < Pixels::ZERO {
+        offset - tab.start
+    } else if tab.end > room {
+        offset - (tab.end - room).min(tab.start)
+    } else {
+        offset
+    }
 }
 
 impl<T: Clone + PartialEq + 'static> Tabs<T> {
@@ -45,6 +65,7 @@ impl<T: Clone + PartialEq + 'static> Tabs<T> {
             on_change: None,
             size: ControlSize::Md,
             label: None,
+            scrollable: false,
         }
     }
     /// Tab height (default `Md`).
@@ -55,6 +76,12 @@ impl<T: Clone + PartialEq + 'static> Tabs<T> {
     /// Accessible name of the group.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+    /// Narrow rows: the tabs shrink to the room there is and scroll sideways,
+    /// with the selected tab brought into view whenever it changes.
+    pub fn scrollable(mut self) -> Self {
+        self.scrollable = true;
         self
     }
     pub fn on_change(mut self, handler: impl Fn(&T, &mut Window, &mut App) + 'static) -> Self {
@@ -73,7 +100,12 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Tabs<T> {
             })
             .read(cx)
             .clone();
-        let ring = focus_visible(&focus, window);
+        let ring = focus_visible(&focus, window, cx);
+        let strip = window
+            .use_keyed_state((self.id.clone(), "strip"), cx, |_, _| Strip::default())
+            .read(cx)
+            .clone();
+        let scrollable = self.scrollable;
         let selected = self
             .options
             .iter()
@@ -89,15 +121,42 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Tabs<T> {
             .map(|(index, (value, label))| {
                 let active = Some(index) == selected;
                 let handler = self.on_change.clone();
+                let follow = (scrollable && active).then(|| {
+                    let strip = strip.clone();
+                    canvas(
+                        move |tab, window, _| {
+                            if strip.shown.replace(Some(index)) == Some(index) {
+                                return;
+                            }
+                            let view = strip.scroll.bounds();
+                            let offset = strip.scroll.offset();
+                            let x = reveal(
+                                offset.x,
+                                tab.left() - view.left()..tab.right() - view.left(),
+                                view.size.width,
+                            );
+                            if x != offset.x {
+                                strip.scroll.set_offset(point(x, offset.y));
+                                window.request_animation_frame();
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0()
+                });
                 Pressable::new(("tab", index), Role::Tab)
                     .name(label.clone())
                     .selected(active)
-                    .tab_stop(false)
+                    // The group holds focus, so arrows and the ring follow the selection.
+                    .focusable(false)
                     .show_ring(ring && active)
                     .hover_ink(if active { p.ink_1 } else { p.ink_3 }, p.ink_1)
                     .h(m.control(self.size))
                     .min_w(m.control(self.size))
                     .px(TAB_PAD_X)
+                    .flex_none()
+                    .whitespace_nowrap()
                     .flex()
                     .items_center()
                     .justify_center()
@@ -107,6 +166,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Tabs<T> {
                     .aria_position_in_set(index + 1)
                     .aria_size_of_set(count)
                     .child(label)
+                    .children(follow)
                     .on_click(move |_, window, cx| {
                         if let Some(handler) = &handler {
                             handler(&value, window, cx);
@@ -117,7 +177,16 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Tabs<T> {
             .collect();
         div()
             .id(self.id.clone())
-            .flex_none()
+            .map(|el| {
+                if scrollable {
+                    el.flex()
+                        .min_w_0()
+                        .overflow_x_scroll()
+                        .track_scroll(&strip.scroll)
+                } else {
+                    el.flex_none()
+                }
+            })
             .track_focus(&focus)
             .tab_stop(true)
             .role(Role::TabList)
@@ -132,7 +201,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Tabs<T> {
             })
             .child(gliding_row(
                 (self.id, "underline"),
-                div().relative().flex().gap(space::S2),
+                div().relative().flex_none().flex().gap(space::S2),
                 tabs,
                 selected,
                 Indicator::Underline {
@@ -145,6 +214,24 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Tabs<T> {
                 window,
                 cx,
             ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reveal;
+    use ::core::prelude::v1::test;
+    use gpui::px;
+
+    #[test]
+    fn a_strip_scrolls_just_enough_to_show_the_selected_tab() {
+        let room = px(200.);
+        // In view: unchanged. Past the end or the start: flush with that edge.
+        assert_eq!(reveal(px(-30.), px(10.)..px(90.), room), px(-30.));
+        assert_eq!(reveal(px(-30.), px(180.)..px(260.), room), px(-90.));
+        assert_eq!(reveal(px(-90.), px(-40.)..px(40.), room), px(-50.));
+        // Longer than the strip: its start shows.
+        assert_eq!(reveal(px(0.), px(50.)..px(400.), room), px(-50.));
     }
 }
 

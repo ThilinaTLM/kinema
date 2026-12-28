@@ -702,9 +702,15 @@ impl PlayerWindow {
         let model = &sheet.model;
         let busy = model.adding.is_some();
         let row_tall = metrics(cx).row_tall;
-        let list_max = (crate::ui::blocks::window_frame::content_size(window, cx).height
-            - player::SEARCH_SHEET_RESERVE)
-            .max(row_tall * 2.)
+        let height = crate::ui::blocks::window_frame::content_size(window, cx).height;
+        // Short windows keep one row; the sheet body scrolls around it.
+        let rows = if height < crate::ui::theme::layout::breakpoints::COMPACT_HEIGHT {
+            1.
+        } else {
+            2.
+        };
+        let list_max = (height - player::SEARCH_SHEET_RESERVE)
+            .max(row_tall * rows)
             .min(player::SEARCH_LIST_MAX);
         let mut out = Sheet::new("subtitle-search", "Search subtitles").on_dismiss({
             let weak = weak.clone();
@@ -755,6 +761,7 @@ impl PlayerWindow {
             out = out.body(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
                     .gap(s::S12)

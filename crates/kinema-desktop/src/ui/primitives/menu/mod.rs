@@ -361,7 +361,7 @@ impl Menu {
         &self.items
     }
     /// Open and accepting input (not playing its exit).
-    fn is_open(&self, cx: &App) -> bool {
+    pub fn is_open(&self, cx: &App) -> bool {
         self.presence.read(cx).is_open()
     }
     pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -400,6 +400,11 @@ impl Menu {
             _ => {}
         }
     }
+    /// Back to the parent list, on the entry that opened the submenu.
+    fn leave_submenu(&mut self) {
+        self.submenu = None;
+        self.nav.selected = self.parent_selection;
+    }
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_open(cx) {
             return;
@@ -420,10 +425,7 @@ impl Menu {
                     self.activate(window, cx);
                 }
             }
-            "left" if self.submenu.is_some() => {
-                self.submenu = None;
-                self.nav.selected = self.parent_selection;
-            }
+            "left" if self.submenu.is_some() => self.leave_submenu(),
             "escape" => self.dismiss(window, cx),
             _ => {
                 if !event.keystroke.modifiers.control
@@ -495,6 +497,38 @@ impl Menu {
             .text(TextRole::Body)
             .weight(Weight::Medium)
             .text_color(p.ink_1);
+        // A submenu replaces its parent in a sheet, so it needs a way back that
+        // is not a key.
+        if child
+            && self.presentation == Presentation::BottomSheet
+            && let Some(MenuItem::Submenu { label, .. }) =
+                self.submenu.and_then(|index| self.items.get(index))
+        {
+            panel = panel.child(
+                div()
+                    .id("menu-back")
+                    .role(Role::MenuItem)
+                    .aria_label(SharedString::from(format!("Back from {label}")))
+                    .h(m.menu_row)
+                    .flex()
+                    .items_center()
+                    .gap(controls::MENU_ROW_GAP)
+                    .px(controls::MENU_ROW_PAD_X)
+                    .rounded(radius::MENU_ROW)
+                    .text_color(p.ink_2)
+                    .child(
+                        Icon::new(IconName::ArrowLeft)
+                            .size(controls::MENU_GLYPH)
+                            .color(p.ink_2),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.leave_submenu();
+                        cx.stop_propagation();
+                        cx.notify();
+                    })),
+            );
+        }
         for (i, item) in items.iter().enumerate() {
             match item {
                 MenuItem::Separator => {

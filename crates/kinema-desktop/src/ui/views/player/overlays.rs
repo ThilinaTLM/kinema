@@ -19,10 +19,10 @@ impl PlayerWindow {
         if same {
             return;
         }
-        if kind == MenuKind::Subtitles {
+        if matches!(kind, MenuKind::Subtitles | MenuKind::More) {
             self.refresh_online_key(cx);
         }
-        let items = self.menu_items(kind, cx);
+        let items = self.menu_items(kind, window, cx);
         if items.is_empty() {
             return;
         }
@@ -38,7 +38,12 @@ impl PlayerWindow {
         });
         self.activity(cx);
     }
-    pub(super) fn menu_items(&self, kind: MenuKind, cx: &mut Context<Self>) -> Vec<MenuItem> {
+    pub(super) fn menu_items(
+        &self,
+        kind: MenuKind,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<MenuItem> {
         let view = cx.weak_entity();
         let action = |label: String, shortcut: Option<String>, checked: bool, run: MenuRun| {
             let view = view.clone();
@@ -54,6 +59,7 @@ impl PlayerWindow {
         };
         let position = self.state.position;
         match kind {
+            MenuKind::More => self.more_items(window, cx),
             MenuKind::Chapters => {
                 let current = chapter_index(&self.state.chapters, position);
                 self.state
@@ -151,5 +157,103 @@ impl PlayerWindow {
                 })
                 .collect(),
         }
+    }
+
+    /// Everything the dock row had no room for, so each action stays reachable.
+    fn more_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<MenuItem> {
+        let (fit, volume) = self.dock_layout(window, cx);
+        let availability = self.availability();
+        let view = cx.weak_entity();
+        let entry = |label: String, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+            let view = view.clone();
+            MenuItem::action(label, move |window, cx| {
+                let _ = view.update(cx, |view, cx| run(view, window, cx));
+            })
+        };
+        let gate = |item: MenuItem, index: usize| {
+            item.disabled_because(disabled_reason(index, availability).map(Into::into))
+        };
+        let mut items = Vec::new();
+        if !fit.previous && neighbour_visible(availability.previous_episode) {
+            let item = entry("Previous episode".into(), |view, _, cx| {
+                view.request_neighbour(NeighbourDirection::Previous, cx);
+            });
+            items.push(gate(item, PREVIOUS_EPISODE));
+        }
+        if !fit.next && neighbour_visible(availability.next_episode) {
+            let item = entry("Next episode".into(), |view, _, cx| {
+                view.request_neighbour(NeighbourDirection::Next, cx);
+            });
+            items.push(gate(item, NEXT_EPISODE));
+        }
+        for (shown, index, kind, label) in [
+            (fit.subtitles, SUBTITLES, MenuKind::Subtitles, "Subtitles"),
+            (fit.audio, AUDIO, MenuKind::Audio, "Audio track"),
+            (fit.speed, SPEED, MenuKind::Speed, "Playback speed"),
+            (fit.chapters, CHAPTERS, MenuKind::Chapters, "Chapters"),
+        ] {
+            if shown {
+                continue;
+            }
+            items.push(if control_enabled(index, availability) {
+                MenuItem::Submenu {
+                    label: label.into(),
+                    items: self.menu_items(kind, window, cx),
+                }
+            } else {
+                gate(entry(label.into(), |_, _, _| {}), index)
+            });
+        }
+        if volume.is_none() {
+            items.push(if availability.backend {
+                MenuItem::Submenu {
+                    label: "Volume".into(),
+                    items: self.volume_items(cx),
+                }
+            } else {
+                gate(entry("Volume".into(), |_, _, _| {}), VOLUME)
+            });
+        }
+        if !fit.fullscreen {
+            let label = if window.is_fullscreen() {
+                "Exit full screen"
+            } else {
+                "Full screen"
+            };
+            items.push(entry(label.into(), |_, window, _| {
+                window.toggle_fullscreen()
+            }));
+        }
+        if !fit.help {
+            items.push(entry(
+                "Keyboard & mouse shortcuts".into(),
+                |view, window, cx| view.open_help(window, cx),
+            ));
+        }
+        items
+    }
+
+    /// Mute and fixed levels, where the slider does not fit.
+    fn volume_items(&self, cx: &mut Context<Self>) -> Vec<MenuItem> {
+        let view = cx.weak_entity();
+        let current = displayed_volume(self.volume_requested, self.state.volume, Instant::now());
+        let mute = view.clone();
+        let mut items = vec![
+            MenuItem::action("Mute", move |_, cx| {
+                let _ = mute.update(cx, |view, cx| view.command(Player::toggle_mute, cx));
+            })
+            .checked(self.state.muted),
+            MenuItem::Separator,
+        ];
+        for level in VOLUME_LEVELS {
+            let view = view.clone();
+            items.push(
+                MenuItem::action(format!("{level:.0}%"), move |_, cx| {
+                    let _ = view.update(cx, |view, cx| view.request_volume(level, cx));
+                })
+                .checked((current - level).abs() < 0.5),
+            );
+        }
+        items
     }
 }

@@ -4,6 +4,7 @@ use super::layout;
 use super::*;
 use crate::ui::blocks::{MediaHero, MetaItem, uses_over_art};
 use crate::ui::primitives::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::theme::layout::SizeClass;
 use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 
 /// Wraps a page section in the shared frame: the same side gutters and
@@ -180,19 +181,32 @@ impl Detail {
         viewport: Size<Pixels>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let class = SizeClass::for_size(viewport);
         let viewport = viewport.width;
+        let ten_foot = theme::metrics(cx).type_step > 0;
+        let arrangement = layout::hero_arrangement(class, ten_foot);
         let p = self.tinted_palette(cx);
         let (poster_url, backdrop) = self.hero_art(title, cx);
         let over_art = uses_over_art(backdrop.is_some(), theme::theme(cx).mode);
         let poster = self.poster_face(title, poster_url.as_deref(), cx);
 
-        let hero_layout = layout::hero_layout(viewport);
+        let mut hero_layout = layout::hero_layout(viewport);
+        if arrangement.short_poster {
+            hero_layout.poster = geometry::HERO_POSTER_SHORT;
+        }
+        // TV text is already a step up; capitals on top would fill the screen.
+        let title_role = match layout::hero_title_role(title.name(), viewport) {
+            TextRole::Hero if ten_foot => TextRole::Display,
+            role => role,
+        };
         let view = self.facts_view(title, cx);
         let mut banner = MediaHero::new("detail-hero", title.name().to_owned())
             .backdrop(backdrop)
             .poster(poster)
             .fade_into(p.canvas)
-            .title_role(layout::hero_title_role(title.name(), viewport))
+            .title_role(title_role)
+            .stacked(arrangement.stacked)
+            .actions_first(arrangement.actions_first)
             .eyebrow(self.overline(cx))
             .frame(gutter(cx), geometry::PAGE_MAX_WIDTH)
             .sizing(hero_layout.poster, hero_layout.overview_max)
@@ -210,10 +224,22 @@ impl Detail {
         if let Some(text) = title.overview().filter(|o| !o.trim().is_empty()) {
             banner = banner.overview(text.to_owned());
         }
-        banner = banner.title_action(CopyTitleButton {
+        if let Some(lines) = arrangement.overview_lines {
+            banner = banner.overview_lines(lines);
+        }
+        // Beside the title; on a phone it joins the actions, so the title
+        // keeps the width.
+        let copy = CopyTitleButton {
             title: title.name().to_owned().into(),
             over_art,
-        });
+            in_actions: arrangement.stacked,
+        };
+        let copy = if arrangement.stacked {
+            Some(copy)
+        } else {
+            banner = banner.title_action(copy);
+            None
+        };
         // Action row: primary, Watched, Watchlist, Favorites, Collections, Refresh, IMDb, then the
         // watched progress as a caption. The buttons share one
         // Button face; Watched and Watchlist collapse to icons when narrow.
@@ -276,6 +302,10 @@ impl Detail {
                     .over_art(over_art)
                     .on_click(move |_, _, cx| cx.open_url(&url)),
             );
+        }
+
+        if let Some(copy) = copy {
+            banner = banner.secondary(copy);
         }
 
         // Progress is text, not a control: it ends the row.
@@ -363,6 +393,8 @@ impl Detail {
 struct CopyTitleButton {
     title: SharedString,
     over_art: bool,
+    /// In the action row it takes the row's button height.
+    in_actions: bool,
 }
 
 impl RenderOnce for CopyTitleButton {
@@ -375,7 +407,13 @@ impl RenderOnce for CopyTitleButton {
             (IconName::Copy, "Copy title")
         };
         let title = self.title;
-        Button::icon_button("detail-copy-title", icon, label)
+        let button = Button::icon_button("detail-copy-title", icon, label);
+        let button = if self.in_actions {
+            button.size(ButtonSize::Lg).square(true)
+        } else {
+            button
+        };
+        button
             .over_art(self.over_art)
             .on_click(move |_, window, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(title.to_string()));

@@ -506,3 +506,57 @@ fn an_observed_online_add_labels_its_track_and_closes_the_sheet()
     })??;
     Ok(())
 }
+
+#[test]
+fn a_phone_window_folds_controls_into_more_and_skips_them_in_the_tab_order()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut cx = TestAppContext::single();
+    cx.update(crate::ui::theme::init);
+    cx.update(bind_keys);
+    let window = cx.add_window(|window, cx| {
+        let mut view = PlayerWindow::new_mode(
+            kinema_core::media::playback_title("Fixture", None),
+            None,
+            PlayerChoice::Embedded,
+            window,
+            cx,
+        );
+        view.startup_cancel
+            .store(true, std::sync::atomic::Ordering::Release);
+        view._updates = Task::ready(());
+        view.state.loading = false;
+        view
+    });
+    cx.simulate_window_resize(window.into(), gpui::size(px(360.), px(780.)));
+    cx.update_window(window.into(), |view, window, cx| {
+        let view = view
+            .downcast::<PlayerWindow>()
+            .map_err(|_| "expected player fixture")?;
+        window.draw(cx).clear(cx);
+        let (fit, volume) = view.read(cx).dock_layout(window, cx);
+        assert!(fit.more && !fit.help && volume.is_none());
+        let labels: Vec<String> = view.update(cx, |view, cx| {
+            view.menu_items(MenuKind::More, window, cx)
+                .iter()
+                .filter_map(|item| match item {
+                    MenuItem::Action { label, .. } | MenuItem::Submenu { label, .. } => {
+                        Some(label.to_string())
+                    }
+                    _ => None,
+                })
+                .collect()
+        });
+        for expected in ["Volume", "Chapters", "Keyboard & mouse shortcuts"] {
+            assert!(labels.iter().any(|l| l == expected), "{labels:?}");
+        }
+        for _ in 0..CONTROL_COUNT {
+            view.update(cx, |view, cx| view.focus_control(false, window, cx));
+            let view = view.read(cx);
+            for folded in [HELP, CHAPTERS, MUTE, VOLUME] {
+                assert!(!view.controls[folded].is_focused(window), "{folded}");
+            }
+        }
+        Ok::<_, &str>(())
+    })??;
+    Ok(())
+}

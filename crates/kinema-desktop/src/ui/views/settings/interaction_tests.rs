@@ -13,7 +13,12 @@ fn failed_save_reconciles_preview_without_a_settings_view(cx: &mut TestAppContex
     cx.update(|cx| {
         install(&coordinator, cx);
         cx.global_mut::<SettingsWindows>().pending_save = Some(17);
-        theme::apply_preferences(ThemeChoice::Light, MotionChoice::Always, cx);
+        theme::apply_preferences(
+            ThemeChoice::Light,
+            MotionChoice::Always,
+            Default::default(),
+            cx,
+        );
     });
     coordinator.update(cx, |_, cx| {
         cx.emit(CoordinatorEvent::App(crate::app::AppEvent {
@@ -626,5 +631,40 @@ fn welcome_rows_are_the_services_rows(cx: &mut TestAppContext) {
         );
     });
     cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+}
+
+/// A remote has arrows only: right enters a page of static rows, the arrows
+/// scroll it, left returns to the sections.
+#[gpui::test]
+fn tv_remote_scrolls_a_static_page_and_returns(cx: &mut TestAppContext) {
+    let handle = fixture_window(Section::Shortcuts, cx);
+    cx.update(|cx| theme::set_density(theme::Density::Tv, cx));
+    let mut visual = VisualTestContext::from_window(handle.into(), cx);
+    visual.simulate_resize(gpui::size(gpui::px(960.), gpui::px(540.)));
+    handle
+        .update(&mut visual, |view, window, cx| {
+            view.sidebar.focus(window, cx)
+        })
+        .unwrap();
+    visual.run_until_parked();
+    visual.simulate_keystrokes("right");
+    handle
+        .update(&mut visual, |view, window, _| {
+            assert!(view.page_focus.is_focused(window));
+        })
+        .unwrap();
+    visual.simulate_keystrokes("down down");
+    handle
+        .update(&mut visual, |view, _, _| {
+            assert!(view.scroll.offset().y < gpui::Pixels::ZERO);
+            assert_eq!(view.section, Section::Shortcuts);
+        })
+        .unwrap();
+    visual.simulate_keystrokes("left");
+    handle
+        .update(&mut visual, |view, window, _| {
+            assert!(view.sidebar.is_focused(window));
+        })
         .unwrap();
 }

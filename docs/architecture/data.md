@@ -346,6 +346,9 @@ keys. `welcome` (`pending`, `completed` or `skipped`, always written) records th
 without the key loads as `completed` without being rewritten, and any other
 value is `Invalid`. `personal_picks` turns the personal Discover rows on; a missing
 key means on.
+`input` (`mouse`, `touch` or `tv`) picks the UI
+[density](design-system.md#metrics-and-density-thememetrics); a missing key means
+`mouse`.
 `[streams]` holds the remembered Streams choices ([ui](ui.md#streams)):
 `quality` (`all`, `uhd`, `hd`, `sd`, `other`), `sort` (`suggested`, `seeders`,
 `size` = largest first, `smallest`, `quality`), `account_only`, and the Filters

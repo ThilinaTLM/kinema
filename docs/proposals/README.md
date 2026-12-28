@@ -166,8 +166,8 @@ design. Remove an item once it ships and its rules are in `architecture/`.
 - [ ] Windows installer, macOS distribution and a Linux AppImage in the
   tag-triggered release workflow: [desktop releases](desktop-releases.md)
 - [ ] Android and Android TV through our own GPUI platform backend, in three
-  phases: responsive layout, touch and D-pad input, then the Android backend
-  and app. No support claim until it is validated on real devices:
+  phases: responsive layout (done), touch and D-pad input, then the Android
+  backend and app. No support claim until it is validated on real devices:
   [responsive and Android support](responsive-and-android-support/README.md)
 
 ## Not planned

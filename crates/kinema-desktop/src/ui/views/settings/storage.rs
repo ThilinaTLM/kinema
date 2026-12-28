@@ -103,6 +103,7 @@ impl SettingsWindow {
     }
 
     fn usage_card(&self, p: &theme::Palette, cx: &Context<Self>) -> AnyElement {
+        let m = theme::metrics(cx);
         let usage = self
             .coordinator
             .read(cx)
@@ -144,6 +145,7 @@ impl SettingsWindow {
                             false,
                             false,
                             p,
+                            &theme::metrics(cx),
                         )))
                         .child(clean),
                 )
@@ -186,14 +188,14 @@ impl SettingsWindow {
                             .gap(s::S6)
                             .child(
                                 div()
-                                    .text(TextRole::Headline)
+                                    .text_at(TextRole::Headline, &m)
                                     .weight(Weight::Bold)
                                     .tabular()
                                     .child(gb_number(usage.used)),
                             )
                             .child(
                                 div()
-                                    .text(TextRole::Body)
+                                    .text_at(TextRole::Body, &m)
                                     .weight(Weight::Medium)
                                     .text_color(p.ink_3)
                                     .child(format!("of {}", limit_label(usage.limit))),
@@ -217,7 +219,7 @@ impl SettingsWindow {
                     .flex()
                     .flex_wrap()
                     .gap(s::S16)
-                    .text(TextRole::Body)
+                    .text_at(TextRole::Body, &m)
                     .text_color(p.ink_3)
                     .child(legend(
                         p.accent,
@@ -352,10 +354,9 @@ impl SettingsWindow {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text(TextRole::Mono)
                             .text_color(p.ink_3)
                             .tooltip(tooltip(path.clone()))
-                            .child(path),
+                            .child(rows::Stepped(TextRole::Mono, div().truncate().child(path))),
                     )
                     .child(open),
             )

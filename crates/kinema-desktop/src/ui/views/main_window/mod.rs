@@ -12,7 +12,7 @@ use crate::ui::theme::{motion::timing, opacity};
 use crate::{
     ui::blocks::toolbar::{
         LogoMark, NotificationBell, ScrollProbe, Toolbar, ToolbarChip, ToolbarGroup,
-        TransferStatus, icon_cell,
+        TransferStatus, activity_dot, icon_cell,
     },
     ui::blocks::window_frame::{self, WindowControls, WindowFrame},
     ui::motion::{AnimateExt, transition::DISCLOSE},
@@ -20,10 +20,11 @@ use crate::{
     ui::primitives::alert::AlertTone,
     ui::primitives::button::Button,
     ui::primitives::icon::IconName,
-    ui::primitives::menu::Menu,
+    ui::primitives::menu::{Menu, MenuItem},
     ui::primitives::menu_item_icon,
     ui::primitives::overlay::{Anchored, Placement},
     ui::primitives::popover::{Popover, PopoverAlign, PopoverHandle},
+    ui::primitives::pressable::Pressable,
     ui::primitives::search_field::{SearchField, SearchFieldEvent},
     ui::primitives::segmented::Segmented,
     ui::primitives::text_input::TextInputEvent,
@@ -33,7 +34,9 @@ use crate::{
 };
 mod collections;
 mod header;
+mod header_fit;
 use header::scope_face;
+use header_fit::{Chrome, HeaderFit, header_fit};
 mod routes;
 #[cfg(all(test, feature = "ui-probe-test"))]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
@@ -90,6 +93,13 @@ pub(crate) enum Route {
     Browse,
     Detail(Entity<super::detail::Detail>),
 }
+/// Which header control an open menu belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HeaderMenu {
+    Scope,
+    Kind,
+    More,
+}
 pub struct MainWindow {
     pub(crate) coordinator: Entity<AppCoordinator>,
     browse: Entity<Browse>,
@@ -100,7 +110,12 @@ pub struct MainWindow {
     pub(crate) route: Route,
     detail_subscription: Option<Subscription>,
     launch_pulse: u64,
-    menu: Option<Entity<Menu>>,
+    notifications_popover: Rc<RefCell<Option<PopoverHandle>>>,
+    /// The open header menu.
+    menu: Option<(HeaderMenu, Entity<Menu>)>,
+    more_focus: FocusHandle,
+    /// The search field was opened in a header that shows it as a button.
+    search_open: bool,
     menu_subscription: Option<Subscription>,
     chooser: Option<Task<()>>,
     cancel_focus: FocusHandle,
@@ -184,6 +199,13 @@ impl MainWindow {
                 &editor,
                 window,
                 |this, _, event: &TextInputEvent, window, cx| {
+                    // An empty field gives its place back; text keeps it open.
+                    if matches!(event, TextInputEvent::Cancelled | TextInputEvent::Blurred)
+                        && this.search.read(cx).text(cx).is_empty()
+                        && std::mem::take(&mut this.search_open)
+                    {
+                        cx.notify();
+                    }
                     if matches!(event, TextInputEvent::Cancelled) {
                         let browse = this.browse.clone();
                         window.defer(cx, move |window, cx| {
@@ -287,7 +309,10 @@ impl MainWindow {
             route: Route::Browse,
             detail_subscription: None,
             launch_pulse: 0,
+            notifications_popover: Rc::new(RefCell::new(None)),
             menu: None,
+            more_focus: cx.focus_handle().tab_stop(true),
+            search_open: false,
             menu_subscription: None,
             chooser: None,
             cancel_focus: cx.focus_handle().tab_stop(true),
@@ -312,6 +337,27 @@ impl MainWindow {
         self.switch_scope(scope, window, cx);
     }
 
+    fn header_fit(&self, window: &Window, cx: &App) -> HeaderFit {
+        let m = theme::metrics(cx);
+        let width = window_frame::content_size(window, cx).width;
+        header_fit(width, &m, header_chrome(window, cx))
+    }
+
+    /// Focuses search, opening the field first where it is a button.
+    fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search_open = true;
+        self.search.update(cx, |s, cx| s.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Clears search and returns the row to its other controls.
+    fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search_open = false;
+        self.search.update(cx, |s, cx| s.set_text("", cx));
+        self.browse.update(cx, |b, cx| b.restore_focus(window, cx));
+        cx.notify();
+    }
+
     /// Close goes through the main-window close route (quit confirmation
     /// while sessions are active), like the window manager's close.
     fn window_controls(&self) -> WindowControls {
@@ -323,6 +369,29 @@ impl MainWindow {
                 cx.quit();
             }
         })
+    }
+}
+
+/// What the window frame takes from the header row (see `header_fit`).
+fn header_chrome(window: &Window, cx: &App) -> Chrome {
+    let m = theme::metrics(cx);
+    let frame = window_frame::frame_kind(window, cx);
+    let lights = (frame.leading_inset(window) - m.page_inset.x).max(Pixels::ZERO);
+    let controls = frame.draws_controls() && !window.is_fullscreen();
+    let drawn = if controls {
+        use theme::layout::header::{CONTROLS_RULE_MARGIN, TRAILING_GAP};
+        // Three buttons, the rule, and the slot gaps before and after it.
+        m.icon_target * 3.
+            + TRAILING_GAP * 2.
+            + theme::size::HAIRLINE
+            + CONTROLS_RULE_MARGIN * 2.
+            + s::S8 * 2.
+    } else {
+        Pixels::ZERO
+    };
+    Chrome {
+        width: lights + drawn,
+        controls,
     }
 }
 
@@ -341,8 +410,24 @@ impl Render for MainWindow {
         } else {
             m.page_inset.x
         };
-        let compact = crate::ui::blocks::window_frame::content_size(window, cx).width
-            < theme::layout::thresholds::HEADER_COMPACT_BELOW;
+        let fit = self.header_fit(window, cx);
+        // Phone buttons pad their glyphs, so the row reaches further out.
+        let header_inset = if fit.phone {
+            theme::layout::header::COMPACT_INSET
+        } else {
+            inset
+        };
+        let compact = !fit.labels;
+        // Detail's header holds only Back beside the tools, so they fold at
+        // phone width alone.
+        let tools = if fit.phone || (fit.folded && !in_detail) {
+            self.folded_group(cx)
+        } else {
+            self.global_group(compact, cx)
+        };
+        let controls = self.window_controls().close_only(fit.phone);
+        let search_shown =
+            fit.search_button && (self.search_open || !self.search.read(cx).text(cx).is_empty());
         let toolbar = if in_detail {
             let on_streams =
                 matches!(&self.route, Route::Detail(d) if d.read(cx).on_streams_page());
@@ -352,7 +437,7 @@ impl Render for MainWindow {
                 ("Back to browse", format!("Back to {}", scope_face(scope).1))
             };
             Toolbar::new()
-                .inset(inset)
+                .inset(header_inset)
                 .leading(
                     // A quiet title-bar icon like the global tools; the
                     // tooltip names the destination, the accessible name
@@ -366,19 +451,45 @@ impl Render for MainWindow {
                                 .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
                         ),
                 )
-                .trailing(self.global_group(window, cx))
-                .window_controls(self.window_controls())
+                .trailing(tools)
+                .window_controls(controls)
+        } else if search_shown {
+            Toolbar::new()
+                .inset(header_inset)
+                .center_fills()
+                .center(self.search.clone())
+                .when_some(self.filters_control(scope, true, cx), Toolbar::trailing)
+                .trailing(self.close_search_button(cx))
+                .window_controls(controls)
+        } else if fit.search_button {
+            Toolbar::new()
+                .inset(header_inset)
+                .map(|toolbar| {
+                    if fit.phone {
+                        toolbar
+                            .leading(self.scope_chip(scope, cx))
+                            .leading(self.kind_chip(scope, cx))
+                    } else {
+                        toolbar
+                            .leading(self.scope_control(scope, cx))
+                            .leading(self.kind_control(scope, true, cx))
+                    }
+                })
+                .trailing(self.search_button(cx))
+                .when_some(self.filters_control(scope, true, cx), Toolbar::trailing)
+                .trailing(tools)
+                .window_controls(controls)
         } else {
             Toolbar::new()
-                .inset(inset)
+                .inset(header_inset)
                 .center_width(SEARCH_WIDTH, SEARCH_MIN_WIDTH)
                 .when(!compact, |toolbar| toolbar.leading(LogoMark))
                 .leading(self.scope_control(scope, cx))
                 .leading(self.kind_control(scope, compact, cx))
                 .center(self.search.clone())
-                .trailing(self.filters_control(scope, compact, cx))
-                .trailing(self.global_group(window, cx))
-                .window_controls(self.window_controls())
+                .when_some(self.filters_control(scope, compact, cx), Toolbar::trailing)
+                .trailing(tools)
+                .window_controls(controls)
         };
         let scrolled: ScrollProbe = match &self.route {
             Route::Browse => {
@@ -409,7 +520,7 @@ impl Render for MainWindow {
                 if !matches!(this.route, Route::Browse) {
                     this.leave_detail(window, cx);
                 }
-                this.search.update(cx, |s, cx| s.focus(window, cx));
+                this.open_search(window, cx);
             }))
             .on_action(cx.listener(|this, _: &V3Refresh, _, cx| {
                 this.refresh(cx);
@@ -462,6 +573,7 @@ impl Render for MainWindow {
                         .filter(|text| !text.chars().any(char::is_control))
                 {
                     let query = format!("{}{text}", this.search.read(cx).text(cx));
+                    this.search_open = true;
                     this.search.update(cx, |s, cx| {
                         s.set_text(query, cx);
                         s.focus(window, cx);
@@ -486,11 +598,13 @@ impl Render for MainWindow {
             .child({
                 // One toast region per window: top-right, just below the header
                 // (never over it), aligned with the header's right edge.
-                let right = inset;
                 div()
                     .absolute()
                     .top(m.toolbar_height() + s::S8)
-                    .right(right)
+                    .left(inset)
+                    .right(inset)
+                    .flex()
+                    .justify_end()
                     .child(self.toasts.clone())
             })
             .when_some(self.naming.clone(), |el, naming| el.child(naming))

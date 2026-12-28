@@ -105,7 +105,13 @@ impl PlayerWindow {
             .flex()
             .items_center()
             .justify_center()
-            .p(s::S24)
+            .p(
+                if crate::ui::theme::layout::SizeClass::for_width(width).is_compact() {
+                    s::S8
+                } else {
+                    s::S24
+                },
+            )
             .track_focus(self.help_focus.as_ref().unwrap_or(&self.surface_focus))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())

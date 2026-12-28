@@ -285,8 +285,9 @@ glyph.
 `Density` (`Pointer`, `Touch`, `Tv`) is how the user points. It is chosen at
 runtime, never by compile target, and selects one `Metrics` value. Read it with
 `theme::metrics(cx)` (a `Copy`; never cache it across renders) and change it
-with `theme::set_density(density, cx)`, which refreshes every window. The
-shipped app always uses `Pointer`; the design lab takes `--density`.
+with `theme::set_density(density, cx)`, which refreshes every window. Settings
+› Appearance › Input picks it (`theme::density_for`, applied by
+`theme::apply_preferences`); the design lab forces one with `--density`.
 
 **Sizes of controls, rows, chips, icons, targets, the focus ring and the page
 and header insets come from `Metrics` only.** Pure helpers take the value as a
@@ -544,8 +545,8 @@ lists it too).
 | Component | Variants |
 | --- | --- |
 | `Button` | `Primary` (the lamp: `accent` with a white top highlight, glows on hover), `Secondary` (`surface_3` + rim), `Ghost` (ink only until hovered), `Quiet` (`surface_2`), `Destructive` (secondary with `err` ink), `Disc` (a round white disc with dark ink: the player's play/pause); sizes `Sm` 28, `Md` 32, `Lg` 40 (`ControlSize`), `Icon` (`Md` square); `.square(true)` gives the icon form; `.selected(bool)` gives the toggled state (`accent_wash`), and a toggled-on icon is drawn filled; `.in_panel(true)` steps a secondary one tone above a raised panel (toasts, menus). Disabled is `surface_2` with `ink_4` (a dimmed lamp for the primary). Busy keeps its width, hides the label under a `Spinner` and blocks repeats. A labelled button is never narrower than it is tall, so a short label still meets the touch and TV target |
-| `Segmented` / `Tabs` | Segmented: a `well` track with a gliding `surface_4` thumb (`rim_strong`); `.icons`, `.counts`, `.size(ControlSize)`, `.icon_only(bool)` (glyphs only, names kept; segments stay at least `min_target`), `.label(..)` (the group's accessible name, required). Tabs: text tabs with a gliding lamp underline that glows. Both are one tab stop with arrow keys (`segmented::navigate`) |
-| `Switch` / `Checkbox` / `Radio` | Switch: a 34×20 sunken `surface_5` track that blends to the lamp, a white knob springing across (`TOGGLE`, with overshoot). Checkbox: an 18 px `surface_4` box with a rim that fills with the lamp while the check scales in from 0.6. Disabled dims the indicator to `DISABLED_LAMP` and the label to `ink_4` |
+| `Segmented` / `Tabs` | Segmented: a `well` track with a gliding `surface_4` thumb (`rim_strong`); `.icons`, `.counts`, `.size(ControlSize)`, `.icon_only(bool)` (glyphs only, names kept; segments stay at least `min_target`), `.label(..)` (the group's accessible name, required). Tabs: text tabs with a gliding lamp underline that glows. `Tabs::scrollable()` lets a strip shrink and scroll sideways, keeping the selected tab in view. Both are one tab stop with arrow keys (`segmented::navigate`) |
+| `Switch` / `Checkbox` / `Radio` | Switch: a 34×20 sunken `surface_5` track that blends to the lamp, a white knob springing across (`TOGGLE`, with overshoot). With a hidden label its hit area is still at least `min_target`. Checkbox: an 18 px `surface_4` box with a rim that fills with the lamp while the check scales in from 0.6. Disabled dims the indicator to `DISABLED_LAMP` and the label to `ink_4` |
 | Fields (`TextInput`, `SearchField`, `field::Field`) | A sunken `well` with `lighting::field`; hover lifts it, focus brightens it to `surface_2` with a 1.5 px `accent_text` inset ring and a glow (`field_focus`), invalid draws the ring in `err`. `Field` stacks a label, the control and a hint or error. `Kbd` is the keycap hint (fields, menu rows, tooltips) |
 | `Badge` | `Neutral`, `Primary`, `Success`, `Warning`, `Destructive`, `OnArt`; never outlined. Labels are capitals in the wide display face (`Overline`); `Badge::status(label, tone)` adds the tone's wash and filled glyph; the rating chip is the UI face with a star per source (`Badge::rating(score, source)` / `Badge::score(Option<CardScore>)`): IMDb is the filled gold `rating` star, TMDB is the filled star in `rating_tmdb` (blue); the accessible label names the source; `.strong(true)` raises a neutral badge |
 | `Menu` | `surface_3`, radius 12, 5 px padding, `rim_strong` + `lift_3`; 30 px rows (`Metrics::menu_row`) with a 15 px `ink_2` glyph and a `surface_5` highlight; separators are inset 6 % ink lines; `MenuItem::Header` is an overline; `.shortcut(..)` draws a `Kbd`; `.danger(true)` uses `err` |
@@ -553,8 +554,8 @@ lists it too).
 | Loading | `Spinner`: an SVG arc over a faint track, rotated as a sprite (no relayout). `Progress`: a 3 px bar with a `lamp_head` bead and glow; indeterminate is a comet. `Skeleton`: the content's tint (`.tint(..)`) with a top light and a diagonal sheen sweep, synced across the window and throttled |
 | `Alert` | `Info`, `Success`, `Warning`, `Error`, `Empty`; a `surface_2` tone (status tones add their wash) with a rim and a distinct icon; at most one action. Inline only, for content that belongs on the page (confirmations, workflow phases) |
 | `Toast` | `AlertTone` tones on a `surface_3` card (radius `POPOVER`, `rim_strong` and `lift_3`, like the header panels): the tone glyph on a 28 px tile of its status wash, a semibold label, a muted description clamped to three lines, at most one action under the text (one tone above the card), a quiet close button, and for timed toasts a 2 px lamp timer line along the bottom (hidden under reduced motion). The notification panel reuses the same tone mark. `ToastHost` (one per window) takes derived `ToastSpec`s, enters with `POPUP_IN`, leaves with `POPUP_OUT`, and keeps the session's activity log (`log`, `unread_count`, `open_log`). The header `NotificationBell` block shows the unread badge. Product rules are in [UI › Toasts](ui.md#toasts) |
-| `Popover` | `on_open` runs each time the panel opens (click, key or handle); `.align(Start/End)`; `.presentation(..)` forces a [presentation](#overlays-uiprimitivesoverlay) |
-| `StreamCard` (block) | One release on the Streams list: a `QualityTile` plate (resolution over the dynamic range, em dash when unknown), a source · codec headline with `CardChip`s (audio, languages, cam, pack, combined episodes), the mono release name, a `CardAccount` badge ("In <service>" or "Checking", never "cached"), size with bitrate, and a `HealthMeter` (bars plus a word, never colour alone). Radius `POSTER`; selected is `surface_3` with the 3 px lamp marker; a hover/selected play disc. Domain-free inputs; the view supplies every word |
+| `Popover` | `on_open` runs each time the panel opens (click, key or handle); `.align(Start/End)`; `.presentation(..)` forces a [presentation](#overlays-uiprimitivesoverlay); `.untriggered(focus)` has no trigger of its own: a menu entry opens it through its handle, and closing returns focus to `focus` |
+| `StreamCard` (block) | One release on the Streams list: a `QualityTile` plate (resolution over the dynamic range, em dash when unknown), a source · codec headline with `CardChip`s (audio, languages, cam, pack, combined episodes), the mono release name, a `CardAccount` badge ("In <service>" or "Checking", never "cached"), size with bitrate, and a `HealthMeter` (bars plus a word, never colour alone). Radius `POSTER`; selected is `surface_3` with the 3 px lamp marker; a hover/selected play disc at pointer density (touch and TV play from the dock or inspector). Domain-free inputs; the view supplies every word |
 | `window_frame` (block) | `WindowFrame` (inset, resize edges, `radius::PANEL` rim and `lighting::window_lift`; full-bleed when tiled), `DragRegion`, `WindowControls` (quiet icon buttons, Close hovers `err`). Rules in [UI › Window frame](ui.md#window-frame) |
 | Artwork edge | `lighting::inner_edge(poster_edge)`: a 1 px line inside posters, stills and photos that follows the radius; never a border |
 | `adaptive` | Not a variant set: content built for its container's `SizeClass` (see [Layout](#layout-themelayout)) |
@@ -674,7 +675,9 @@ unless forced (`Popover::presentation`, `Menu::presented`); hosts pass
 `menu.presentation()` to `Anchored`. A bottom sheet fills the window width at
 its bottom edge over the `backdrop` (`CROSSFADE`), never comes closer
 than `SHEET_TOP_CLEARANCE` to the top, rises with `SHEET`, and traps Tab.
-In a sheet a menu's open submenu replaces its parent list. A width set on the
+In a sheet a menu's open submenu replaces its parent list and starts with a
+Back row. A modal `Sheet` keeps a margin to the window; its body scrolls
+while the title and actions stay in view. A width set on the
 content should add `.max_w_full()` so it fits a phone-wide sheet.
 
 **No per-window `OverlayHost`.** Each overlay already restores focus to the
@@ -700,7 +703,8 @@ module doc, and test behavior where GPUI test support allows.
 - **Keyboard:** the control is reachable by Tab, and Enter/Space activate it.
   Segmented, Menu and Select support arrows and Home/End. Menu and Select support
   type-ahead.
-- **Focus ring** is visible on `focus_visible` and never removed. It follows the
+- **Focus ring** is visible on `focus_visible` (at TV density, whenever the
+  control has focus) and never removed. It follows the
   host radius and never shifts layout.
 - **Overlays:** Esc closes the overlay and returns focus to the trigger. An
   outside click dismisses non-modal panels. A Sheet traps focus.
@@ -710,7 +714,7 @@ module doc, and test behavior where GPUI test support allows.
 Known GPUI limits are documented, not worked around:
 
 - There is no `disabled` attribute and no `aria-modal`. Disabled controls drop
-  their tab stop and click action instead.
+  their click action and, except at TV density, their tab stop.
 - Tests cannot read the accessibility tree.
 - The OS reduced-motion signal is qualified only on Linux (portal); see Motion.
 

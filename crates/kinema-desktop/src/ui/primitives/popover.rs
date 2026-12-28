@@ -110,6 +110,7 @@ pub struct Popover {
     align: PopoverAlign,
     label: Option<SharedString>,
     presentation: Option<Presentation>,
+    opener: Option<FocusHandle>,
     on_handle: Option<Box<dyn FnOnce(PopoverHandle)>>,
     on_open: Option<OnOpen>,
 }
@@ -122,6 +123,7 @@ impl Popover {
             align: PopoverAlign::Start,
             label: None,
             presentation: None,
+            opener: None,
             on_handle: None,
             on_open: None,
         }
@@ -172,6 +174,13 @@ impl Popover {
         self.presentation = Some(presentation);
         self
     }
+    /// A panel without a trigger of its own, opened through its handle from
+    /// something else (a menu entry). It fills and hangs off its parent;
+    /// closing returns focus to `opener`.
+    pub fn untriggered(mut self, opener: FocusHandle) -> Self {
+        self.opener = Some(opener);
+        self
+    }
     /// Accessible name of the trigger when its content is icon-only.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
@@ -195,7 +204,12 @@ impl RenderOnce for Popover {
             .presentation
             .unwrap_or_else(|| overlay::presentation(window, cx));
         let on_open = self.on_open.take();
+        let opener = self.opener.take();
+        let triggered = opener.is_none();
         state.update(cx, |state, cx| {
+            if let Some(opener) = opener {
+                state.trigger = opener;
+            }
             state.on_open = on_open;
             if state.presentation != presentation {
                 state.presentation = presentation;
@@ -219,7 +233,7 @@ impl RenderOnce for Popover {
         let open = presence.read(cx).is_open();
         let trigger = self.trigger.map(|build| build(open));
         let panel_label = self.label.clone();
-        let mut root = div().id(self.id).relative().flex().flex_col().child(
+        let button = triggered.then(|| {
             Pressable::new("popover-trigger", Role::Button)
                 .focus_handle(state.read(cx).trigger.clone())
                 .expanded(open)
@@ -242,8 +256,15 @@ impl RenderOnce for Popover {
                         cx.stop_propagation();
                     }
                 })
-                .children(trigger),
-        );
+                .children(trigger)
+        });
+        let mut root = div()
+            .id(self.id)
+            .relative()
+            .flex()
+            .flex_col()
+            .when(!triggered, |el| el.size_full())
+            .children(button);
         if presence.read(cx).is_visible() {
             let outside_state = state.clone();
             let key_state = state.clone();

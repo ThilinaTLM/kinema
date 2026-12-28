@@ -304,7 +304,7 @@ impl Render for PosterCard {
         // edge and fades a top sheen in. Keyboard focus adds the halo.
         let mut shadow =
             interaction::lerp_shadows(&lighting::lift_1(&p), &lighting::lift_2(&p), hover.light);
-        if focus_visible(&self.focus, window) {
+        if focus_visible(&self.focus, window, cx) {
             shadow.extend(lighting::halo(&p));
         }
         let edge = interaction::mix(p.poster_edge, p.poster_edge_hover, hover.light);

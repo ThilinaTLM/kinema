@@ -28,21 +28,21 @@ impl PlayerWindow {
         let shown = displayed_volume(self.volume_requested, self.state.volume, Instant::now());
         self.request_volume(step_volume(shown, delta), cx);
     }
-    pub(super) fn volume_panel(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn volume_panel(
+        &self,
+        panel_top: Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let p = Palette::cinema();
         let m = metrics(cx);
         let viewport = crate::ui::blocks::window_frame::content_size(window, cx).height;
-        let rail = px(volume_rail_height(f32::from(viewport)));
-        let dock = if self.dock_height > Pixels::default() {
-            self.dock_height
+        let rail = super::responsive::px_height(viewport);
+        let end = if m.density == crate::ui::theme::Density::Tv {
+            super::responsive::insets(window.viewport_size().width, m.density).side
         } else {
-            DOCK_ESTIMATE
+            s::S24
         };
-        let panel_top = px(controls::centered_top(
-            f32::from(TOP_BAR_HEIGHT + s::S8),
-            f32::from(viewport - dock - s::S8),
-            f32::from(rail + VOLUME_PANEL_EXTRA),
-        ));
         let entity = cx.entity();
         let enabled = self.backend_available();
         let volume = displayed_volume(self.volume_requested, self.state.volume, Instant::now());
@@ -66,7 +66,7 @@ impl PlayerWindow {
             .track_focus(&self.controls[VOLUME])
             .tab_stop(enabled)
             .relative()
-            .w(s::S32)
+            .w(s::S32.max(m.min_target))
             .h(rail)
             .flex()
             .justify_center()
@@ -76,7 +76,7 @@ impl PlayerWindow {
             } else {
                 CursorStyle::Arrow
             })
-            .when(interaction::focus_visible(&self.controls[VOLUME], window), |el| {
+            .when(interaction::focus_visible(&self.controls[VOLUME], window, cx), |el| {
                 el.child(interaction::focus_ring(&p, &m, radius::CONTROL))
             })
             .child(
@@ -147,7 +147,7 @@ impl PlayerWindow {
             .id("player-volume-panel")
             .occlude()
             .absolute()
-            .right(s::S24)
+            .right(end)
             // Centred in the band between the title row and the measured dock.
             .top(panel_top)
             .flex()

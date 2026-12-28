@@ -1,6 +1,9 @@
 //! Transfer controls use session snapshots, never infer external player state.
 use crate::controllers::coordinator::{AppCoordinator, CoordinatorEvent};
-use crate::ui::theme::layout::transfers::{LIST_MAX_HEIGHT, PANEL_WIDTH};
+use crate::ui::primitives::overlay::{self, Presentation};
+use crate::ui::theme::layout::transfers::{
+    LIST_MAX_HEIGHT, PANEL_RESERVE, PANEL_WIDTH, STOP_CONFIRM_RESERVE, list_height,
+};
 use crate::{
     app::{AppAction, AppOutcome},
     ui::blocks::StateView,
@@ -109,13 +112,26 @@ impl Transfers {
     }
 }
 impl Render for Transfers {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let sheet = overlay::presentation(window, cx) == Presentation::BottomSheet;
+        let reserve = if self.stop.is_some() {
+            PANEL_RESERVE + STOP_CONFIRM_RESERVE
+        } else {
+            PANEL_RESERVE
+        };
+        let list_max = list_height(window.viewport_size().height, reserve, LIST_MAX_HEIGHT);
         let p = *theme::palette(cx);
         let c = self.coordinator.read(cx);
         let sessions = c.sessions.clone();
         let usage = c.usage.clone();
         let mut content = div()
-            .w(PANEL_WIDTH)
+            .map(|el| {
+                if sheet {
+                    el.w_full()
+                } else {
+                    el.w(PANEL_WIDTH).max_w_full()
+                }
+            })
             .flex_none()
             .text(TextRole::Body)
             .p(s::S16)
@@ -149,7 +165,9 @@ impl Render for Transfers {
         } else {
             let mut rows = div()
                 .id("transfer-sessions")
-                .max_h(LIST_MAX_HEIGHT)
+                .role(Role::ScrollView)
+                .aria_label(SharedString::from("Sessions"))
+                .max_h(list_max)
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()

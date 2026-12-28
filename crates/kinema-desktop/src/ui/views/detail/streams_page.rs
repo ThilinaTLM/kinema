@@ -14,8 +14,10 @@ use crate::ui::blocks::toolbar::ToolbarChip;
 use crate::ui::primitives::choice_card::ChoiceChip;
 use crate::ui::primitives::popover::{Popover, PopoverAlign};
 use crate::ui::primitives::switch::Switch;
-use crate::ui::theme::layout::streams::{CARD_COMPACT_BELOW, CARD_GAP, CARDS_PAGE, PLATE_HEIGHT};
-use crate::ui::theme::layout::{detail as layout_detail, thresholds};
+use crate::ui::theme::layout::streams::{
+    CARD_COMPACT_BELOW, CARD_GAP, CARDS_PAGE, PLATE_HEIGHT, SHORT_HEADER_BELOW,
+};
+use crate::ui::theme::layout::{breakpoints, detail as layout_detail, thresholds, window_class};
 use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
 use crate::{
     app::{AppAction, CredentialState},
@@ -697,6 +699,11 @@ impl Detail {
         let frame = content_width(width, gutter(cx));
         self.stream_page.wide = frame >= thresholds::STREAMS_INSPECTOR_MIN_FRAME;
         let wide = self.stream_page.wide;
+        let class = window_class(window);
+        let short = window.viewport_size().height < SHORT_HEADER_BELOW;
+        // Very short windows: the header and filters scroll with the list.
+        let scroll_head = class.compact_height;
+        let phone = frame < breakpoints::MEDIUM;
         let title = self.display_title(cx);
         let (sources, busy, error, prefs) = {
             let c = self.coordinator.read(cx);
@@ -723,7 +730,11 @@ impl Detail {
         if let Some(list) = &list {
             self.reconcile_stream_selection(&list.visible, cx);
         }
-        let hero = self.streams_hero(&title, cx);
+        let hero = if short {
+            self.streams_short_header(&title, cx)
+        } else {
+            self.streams_hero(&title, cx)
+        };
         let lane = crate::ui::theme::layout::controls::SCROLLBAR_LANE;
         let inspector_width = (frame * layout_detail::STREAMS_INSPECTOR_FRACTION).clamp(
             layout_detail::STREAMS_INSPECTOR_MIN,
@@ -735,8 +746,18 @@ impl Detail {
             frame
         };
         let compact = list_width < CARD_COMPACT_BELOW;
-        let tabs = frame >= thresholds::STREAMS_QUALITY_TABS_MIN_FRAME;
-        let controls = self.stream_controls(list.as_ref(), total, provider, busy, tabs, window, cx);
+        // In a very short window quality moves into Filters, keeping one row.
+        let tabs = frame >= thresholds::STREAMS_QUALITY_TABS_MIN_FRAME && !scroll_head;
+        let controls = self.stream_controls(
+            list.as_ref(),
+            total,
+            provider,
+            busy,
+            tabs,
+            phone,
+            window,
+            cx,
+        );
 
         let sel = selection(
             sources.is_some(),
@@ -745,9 +766,21 @@ impl Detail {
             busy,
         );
         let mut items: Vec<AnyElement> = Vec::new();
+        let (hero, controls) = if scroll_head {
+            items.push(hero);
+            items.push(div().w_full().pb(s::S8).child(controls).into_any_element());
+            (None, None)
+        } else {
+            (Some(hero), Some(controls))
+        };
         let total_visible = list.as_ref().map_or(0, |l| l.visible.len());
         let omitted = sources.as_ref().is_some_and(|s| s.omitted > 0);
-        self.measure_fit(total_visible, !wide, omitted, window, cx);
+        if short {
+            // Nothing fits above the fold anyway: the list scrolls.
+            self.stream_page.fit = CARDS_PAGE;
+        } else {
+            self.measure_fit(total_visible, !wide, phone, omitted, window, cx);
+        }
         self.stream_page.card_items.clear();
         match (sel.state, &sources, &list) {
             (ViewState::Content, Some(sources), Some(list)) => {
@@ -755,7 +788,7 @@ impl Detail {
                 if list.visible.is_empty() {
                     items.push(self.filtered_empty(total, &prefs, cx));
                 } else {
-                    self.stream_cards(sources, list, provider, compact, &mut items, cx);
+                    self.stream_cards(sources, list, provider, compact, short, &mut items, cx);
                 }
             }
             (ViewState::Loading, ..) => {
@@ -788,7 +821,8 @@ impl Detail {
                 .label("Streams")
                 .gutter(lane)
                 .children(items)
-                .child(div().h(streams::dock_clearance(!wide))),
+                // In a short window the dock takes its own space instead.
+                .child(div().h(streams::dock_clearance(!wide && !short, phone && !short))),
         );
         let selected = sources
             .as_ref()
@@ -830,11 +864,12 @@ impl Detail {
             .flatten()
             .zip(list.as_ref())
             .map(|(candidate, list)| {
+                // Short windows: below the list, so it never covers a card.
                 div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom(s::S16)
+                    .w_full()
+                    .flex_none()
+                    .when(short, |el| el.pt(s::S8).pb(s::S16))
+                    .when(!short, |el| el.absolute().left_0().right_0().bottom(s::S16))
                     .flex()
                     .justify_center()
                     .child(
@@ -842,9 +877,10 @@ impl Detail {
                             .w_full()
                             .max_w(geometry::PAGE_MAX_WIDTH)
                             .px(gutter_px)
-                            .child(self.play_dock(candidate, list, cx)),
+                            .child(self.play_dock(candidate, list, phone, cx)),
                     )
             });
+        let (docked, floating) = if short { (dock, None) } else { (None, dock) };
         div()
             .id("detail-streams-page")
             .track_focus(&self.page_focus)
@@ -856,17 +892,29 @@ impl Detail {
                     .size_full()
                     .flex()
                     .flex_col()
-                    .child(hero)
-                    .child(
+                    .children(hero.map(|hero| {
+                        if short {
+                            div().w_full().flex().justify_center().child(
+                                div()
+                                    .w_full()
+                                    .max_w(geometry::PAGE_MAX_WIDTH)
+                                    .px(gutter_px)
+                                    .child(hero),
+                            )
+                        } else {
+                            div().w_full().child(hero)
+                        }
+                    }))
+                    .children(controls.map(|controls| {
                         div().w_full().flex().justify_center().child(
                             div()
                                 .w_full()
                                 .max_w(geometry::PAGE_MAX_WIDTH)
                                 .px(gutter_px)
-                                .pb(s::S12)
+                                .pb(if short { s::S4 } else { s::S12 })
                                 .child(controls),
-                        ),
-                    )
+                        )
+                    }))
                     .child(
                         div()
                             .flex_1()
@@ -882,9 +930,10 @@ impl Detail {
                                     .h_full()
                                     .child(body),
                             ),
-                    ),
+                    )
+                    .children(docked),
             )
-            .children(dock)
+            .children(floating)
             .into_any_element()
     }
 
@@ -947,6 +996,47 @@ impl Detail {
         hero.into_any_element()
     }
 
+    /// Short windows: the header is one line naming what is being chosen.
+    fn streams_short_header(&mut self, title: &BrowseTitle, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.tinted_palette(cx);
+        let m = theme::metrics(cx);
+        let mut facts = Vec::new();
+        if let Some(episode) = &self.episode {
+            facts.push(episode_marker(episode));
+            facts.extend(episode.name.clone().filter(|n| !n.trim().is_empty()));
+        }
+        if let Some(runtime) = self.stream_runtime(cx) {
+            facts.push(format!("{runtime} min"));
+        }
+        if let Some(year) = title.year() {
+            facts.push(year.to_string());
+        }
+        div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(s::S12)
+            .py(s::S4)
+            .child(
+                div()
+                    .min_w_0()
+                    .text_at(TextRole::Title, &m)
+                    .text_color(p.ink_1)
+                    .clamp_lines(1)
+                    .child(title.name().to_owned()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_at(TextRole::BodySm, &m)
+                    .tabular()
+                    .text_color(p.ink_3)
+                    .child(facts.join(" \u{b7} ")),
+            )
+            .into_any_element()
+    }
+
     /// Runtime of what plays: the episode's, else the movie's. `None` when
     /// unknown (bitrates are then not shown).
     pub(super) fn stream_runtime(&self, cx: &App) -> Option<u32> {
@@ -972,6 +1062,7 @@ impl Detail {
         provider: &'static str,
         busy: bool,
         tabs: bool,
+        phone: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1034,6 +1125,18 @@ impl Detail {
                     }),
             ),
         );
+        let sort = self.stream_page.sort.clone();
+        if let Some(sort) = &sort {
+            sort.update(cx, |select, cx| {
+                if *select.value() != prefs.sort {
+                    select.set_value(prefs.sort, cx);
+                }
+            });
+        }
+        // Phones: Filters and Sort share a row; the count wraps below.
+        if phone {
+            leading = leading.children(sort.clone());
+        }
         for (n, facet) in chips.iter().enumerate() {
             let label = facet.label();
             let weak = cx.entity().downgrade();
@@ -1081,13 +1184,8 @@ impl Detail {
                     .child(count),
             );
         }
-        if let Some(sort) = self.stream_page.sort.clone() {
-            sort.update(cx, |select, cx| {
-                if *select.value() != prefs.sort {
-                    select.set_value(prefs.sort, cx);
-                }
-            });
-            trailing = trailing.child(sort);
+        if !phone {
+            trailing = trailing.children(sort);
         }
         div()
             .w_full()
@@ -1111,6 +1209,7 @@ impl Detail {
         &mut self,
         total: usize,
         narrow: bool,
+        phone: bool,
         omitted: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1132,7 +1231,7 @@ impl Detail {
             PLATE_HEIGHT + s::S8 * 2. + CARD_GAP
         };
         let show_more = s::S4 + theme::metrics(cx).control(theme::ControlSize::Md);
-        let clearance = streams::dock_clearance(narrow)
+        let clearance = streams::dock_clearance(narrow, phone)
             + if omitted {
                 s::S24 + s::S8
             } else {
@@ -1757,12 +1856,14 @@ impl Detail {
 
     /// Group headings, cards and "Show more", as direct children of the
     /// scroll area (so keyboard moves can scroll a card into view).
+    #[allow(clippy::too_many_arguments)]
     fn stream_cards(
         &mut self,
         sources: &crate::metadata_bridge::SourceSet,
         list: &StreamList,
         provider: &'static str,
         compact: bool,
+        short: bool,
         items: &mut Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) {
@@ -1771,12 +1872,18 @@ impl Detail {
             self.stream_focus.push(cx.focus_handle());
         }
         let generation = self.coordinator.read(cx).sources.generation();
+        // Short windows keep the headings tight, so more cards show.
+        let (head_top, head_bottom) = if short {
+            (s::S4, s::S4)
+        } else {
+            (s::S12, s::S8)
+        };
         let heading = |title: &str, accent: bool, note: Option<String>| {
             Cluster::new(s::S8)
                 .align(Align::Center)
                 .w_full()
-                .pt(s::S12)
-                .pb(s::S8)
+                .pt(head_top)
+                .pb(head_bottom)
                 .child(
                     div()
                         .flex()

@@ -527,6 +527,7 @@ pub struct WindowControls {
     /// Close action instead of removing the window (e.g. the main window's
     /// close route with its quit confirmation).
     on_close: Option<CloseHandler>,
+    close_only: bool,
 }
 impl WindowControls {
     pub fn new() -> Self {
@@ -534,6 +535,12 @@ impl WindowControls {
     }
     pub fn on_close(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_close = Some(Rc::new(handler));
+        self
+    }
+    /// Only Close, for headers of phone width. Dragging, double click and
+    /// the window menu still minimize and maximize.
+    pub fn close_only(mut self, close_only: bool) -> Self {
+        self.close_only = close_only;
         self
     }
 }
@@ -551,6 +558,7 @@ impl RenderOnce for WindowControls {
             window.is_resizable(),
             window.is_maximized(),
         );
+        let close_only = self.close_only;
         let on_close = self.on_close;
         div()
             .id("window-controls")
@@ -559,42 +567,46 @@ impl RenderOnce for WindowControls {
             .items_center()
             .gap(crate::ui::theme::layout::header::TRAILING_GAP)
             .occlude()
-            .children(list.into_iter().map(|control| {
-                let close = control == Control::Close;
-                let on_close = on_close.clone();
-                let fill = if close {
-                    StateFill::new(transparent_black(), p.err, p.err)
-                } else {
-                    StateFill::new(transparent_black(), p.surface_3, p.surface_4)
-                };
-                let hover_ink = if close {
-                    Palette::dark().ink_1
-                } else {
-                    p.ink_1
-                };
-                div().window_control_area(control.area()).child(
-                    Pressable::new(control.id(), Role::Button)
-                        .name(control.name())
-                        .tooltip(control.name())
-                        .tab_stop(false)
-                        .fill(fill)
-                        .hover_ink(p.ink_2, hover_ink)
-                        .size(m.icon_target)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(radius::CONTROL)
-                        .child(Icon::new(control.icon()).size(m.icon_sm).inherit())
-                        .on_click(move |_, window, cx| match control {
-                            Control::Minimize => window.minimize_window(),
-                            Control::Maximize | Control::Restore => window.zoom_window(),
-                            Control::Close => match &on_close {
-                                Some(handler) => handler(window, cx),
-                                None => window.remove_window(),
-                            },
-                        }),
-                )
-            }))
+            .children(
+                list.into_iter()
+                    .filter(move |control| !close_only || *control == Control::Close)
+                    .map(|control| {
+                        let close = control == Control::Close;
+                        let on_close = on_close.clone();
+                        let fill = if close {
+                            StateFill::new(transparent_black(), p.err, p.err)
+                        } else {
+                            StateFill::new(transparent_black(), p.surface_3, p.surface_4)
+                        };
+                        let hover_ink = if close {
+                            Palette::dark().ink_1
+                        } else {
+                            p.ink_1
+                        };
+                        div().window_control_area(control.area()).child(
+                            Pressable::new(control.id(), Role::Button)
+                                .name(control.name())
+                                .tooltip(control.name())
+                                .tab_stop(false)
+                                .fill(fill)
+                                .hover_ink(p.ink_2, hover_ink)
+                                .size(m.icon_target)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(radius::CONTROL)
+                                .child(Icon::new(control.icon()).size(m.icon_sm).inherit())
+                                .on_click(move |_, window, cx| match control {
+                                    Control::Minimize => window.minimize_window(),
+                                    Control::Maximize | Control::Restore => window.zoom_window(),
+                                    Control::Close => match &on_close {
+                                        Some(handler) => handler(window, cx),
+                                        None => window.remove_window(),
+                                    },
+                                }),
+                        )
+                    }),
+            )
             .into_any_element()
     }
 }

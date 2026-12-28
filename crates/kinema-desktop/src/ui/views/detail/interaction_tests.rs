@@ -430,6 +430,54 @@ fn stream_clicks_select_and_play_starts_inline_in_the_inspector_or_dock(cx: &mut
     );
 }
 #[gpui::test]
+fn phone_streams_stack_the_dock_and_short_windows_scroll_the_header(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        theme::init(cx);
+        theme::set_reduce_motion(true, cx);
+        theme::set_density(theme::Density::Touch, cx);
+    });
+    let title = tmdb_movie();
+    let coordinator = cx.new(|cx| AppCoordinator::fixture(vec![title.clone()], None, cx));
+    let window = cx.add_window(|_, cx| Detail::fixture(coordinator, title, false, None, cx));
+    cx.simulate_window_resize(window.into(), size(px(360.), px(780.)));
+    window
+        .update(cx, |view, _, cx| view.run_primary(cx))
+        .unwrap_or_else(|e| panic!("play:{e}"));
+    draw(window, cx);
+    draw(window, cx);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let dock = visual
+        .debug_bounds("streams-dock")
+        .unwrap_or_else(|| panic!("phone dock"));
+    let play = visual
+        .debug_bounds("streams-dock-actions")
+        .unwrap_or_else(|| panic!("dock actions"));
+    // Play sits on a second row, at the end of the dock.
+    assert!(play.top() > dock.center().y - play.size.height / 2.);
+    assert!(play.right() <= dock.right() && dock.right() <= px(360.));
+    // A tap selects and never plays.
+    let row = visual
+        .debug_bounds("stream-row-1")
+        .unwrap_or_else(|| panic!("second stream row"));
+    visual.simulate_click(row.center(), Modifiers::default());
+    draw(window, cx);
+    window
+        .read_with(cx, |view, _| {
+            assert_eq!(view.selected, Some(1));
+            assert!(view.play.is_none());
+        })
+        .unwrap_or_else(|e| panic!("tap:{e}"));
+    // Landscape: the header scrolls away, so every card can clear the dock.
+    cx.simulate_window_resize(window.into(), size(px(780.), px(360.)));
+    draw(window, cx);
+    draw(window, cx);
+    window
+        .read_with(cx, |view, _| {
+            assert!(view.streams_scroll.bounds().size.height > px(200.));
+        })
+        .unwrap_or_else(|e| panic!("landscape:{e}"));
+}
+#[gpui::test]
 fn failed_debrid_switch_is_saved_again_on_the_next_play(cx: &mut TestAppContext) {
     use crate::app::{AppAction, AppEvent, AppOutcome};
     use kinema_core::sources::DebridKind;

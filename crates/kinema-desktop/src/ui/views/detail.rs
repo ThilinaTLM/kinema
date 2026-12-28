@@ -71,8 +71,8 @@ use std::{cell::Cell, collections::HashMap, rc::Rc};
 mod geometry {
     pub use crate::ui::theme::layout::detail::{
         CAST_MAX, CAST_MIN, EPISODE_CARD_MAX, EPISODE_CARD_MIN, EPISODE_GRID_GAP, FACT_LABEL_WIDTH,
-        META_DOT, PAGE_MAX_WIDTH, SIMILAR_GAP, SIMILAR_MAX, SIMILAR_MIN, STREAMS_POSTER_WIDTH,
-        STREAMS_POSTER_WIDTH_NARROW,
+        HERO_POSTER_SHORT, META_DOT, PAGE_MAX_WIDTH, SIMILAR_GAP, SIMILAR_MAX, SIMILAR_MIN,
+        STREAMS_POSTER_WIDTH, STREAMS_POSTER_WIDTH_NARROW,
     };
     /// Skeleton row counts, roughly one screenful.
     pub const STREAM_SKELETON_ROWS: usize = 6;

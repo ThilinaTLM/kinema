@@ -40,11 +40,29 @@ impl Transfers {
             .flex()
             .flex_col()
             .gap(s::S4)
-            .child(
-                ListRow::new(("session-row", i), identity)
+            .child({
+                let row = ListRow::new(("session-row", i), identity)
                     .subtitle(session.file_name.clone())
-                    .trailing(Badge::new(origin).strong(strong)),
-            )
+                    .trailing(Badge::new(origin).strong(strong));
+                // A remote has no secondary click: selecting the row plays it
+                // again, and its focus opens the context menu with the menu key.
+                if theme::density(cx) == theme::Density::Tv {
+                    let coordinator = self.coordinator.clone();
+                    let id = session.session.id.clone();
+                    row.on_click(move |_, _, cx| {
+                        coordinator.update(cx, |c, cx| {
+                            c.command(
+                                AppAction::ReplaySession {
+                                    session_id: id.clone(),
+                                },
+                                cx,
+                            );
+                        });
+                    })
+                } else {
+                    row
+                }
+            })
             .when_some(progress, |row, progress| {
                 let value = if progress.total_bytes == 0 {
                     0.

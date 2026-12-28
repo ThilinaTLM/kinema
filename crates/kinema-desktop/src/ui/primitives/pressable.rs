@@ -55,7 +55,7 @@ use crate::{
         transition::{FEEDBACK, Transition},
     },
     ui::primitives::tooltip::tooltip,
-    ui::theme::{lighting, metrics, palette},
+    ui::theme::{Density, lighting, metrics, palette},
 };
 
 /// The one callback shape for activation events.
@@ -388,16 +388,20 @@ impl RenderOnce for Pressable {
             (state.hovered && !blocked, state.focus.clone())
         };
         let focusable = self.focusable;
+        // A remote has no pointer to read a disabled control's reason with, so
+        // at TV density it stays a tab stop. It still takes no clicks.
+        let inert = blocked && m.density != Density::Tv;
         let focus = self
             .focus
             .take()
             .unwrap_or(own_focus)
-            .tab_stop(focusable && self.tab_stop && !blocked);
+            .tab_stop(focusable && self.tab_stop && !inert);
         let focus = match self.tab_index {
             Some(index) => focus.tab_index(index),
             None => focus,
         };
-        let ring = self.halo && (self.show_ring || (focusable && focus_visible(&focus, window)));
+        let ring =
+            self.halo && (self.show_ring || (focusable && focus_visible(&focus, window, cx)));
         let rem = window.rem_size();
         let style = self.base.style();
         let radius = style
@@ -466,10 +470,10 @@ impl RenderOnce for Pressable {
             .when_some(self.expanded, |el, expanded| el.aria_expanded(expanded))
             // A blocked element keeps focus it already has (a button that went
             // busy on Enter) but never takes it.
-            .when(focusable && (!blocked || focus.is_focused(window)), |el| {
+            .when(focusable && (!inert || focus.is_focused(window)), |el| {
                 el.track_focus(&focus)
             })
-            .tab_stop(focusable && self.tab_stop && !blocked)
+            .tab_stop(focusable && self.tab_stop && !inert)
             .when_some(self.tab_index.filter(|_| focusable), |el, index| {
                 el.tab_index(index)
             })

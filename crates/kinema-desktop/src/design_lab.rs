@@ -245,6 +245,7 @@ pub fn run_native() {
                     } else {
                         MotionChoice::System
                     },
+                    Default::default(),
                     cx,
                 );
                 theme::set_reduce_motion(reduce, cx);
@@ -2968,6 +2969,7 @@ impl Render for ProductionScene {
                         .bg(p.surface_1)
                         .child(
                             Popover::new("fixture-transfers")
+                                .label("Transfers")
                                 .trigger(
                                     Button::icon_button(
                                         "fixture-transfers-trigger",

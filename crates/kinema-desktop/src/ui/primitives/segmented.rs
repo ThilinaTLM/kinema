@@ -117,7 +117,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
             })
             .read(cx)
             .clone();
-        let ring = focus_visible(&focus, window);
+        let ring = focus_visible(&focus, window, cx);
         let selected = self
             .options
             .iter()
@@ -173,7 +173,8 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                 Pressable::new(("segment", index), Role::Tab)
                     .name(label.clone())
                     .selected(active)
-                    .tab_stop(false)
+                    // The group holds focus, so arrows and the ring follow the selection.
+                    .focusable(false)
                     .show_ring(ring && active)
                     .hover_ink(rest, hover)
                     .disabled(blocked[index])

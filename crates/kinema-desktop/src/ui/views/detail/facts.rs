@@ -238,9 +238,10 @@ impl Detail {
             return None;
         }
         let p = self.tinted_palette(cx);
-        let caption = |text: SharedString| {
+        let m = theme::metrics(cx);
+        let caption = move |text: SharedString| {
             div()
-                .text(TextRole::Caption)
+                .text_at(TextRole::Caption, &m)
                 .weight(Weight::Medium)
                 .text_color(p.ink_3)
                 .child(text)
@@ -266,14 +267,14 @@ impl Detail {
                         ))
                         .child(
                             div()
-                                .text(TextRole::Title)
+                                .text_at(TextRole::Title, &m)
                                 .weight(Weight::Bold)
                                 .text_color(p.ink_1)
                                 .child(tile.value.clone()),
                         )
                         .child(
                             div()
-                                .text(TextRole::BodySm)
+                                .text_at(TextRole::BodySm, &m)
                                 .text_color(p.ink_3)
                                 .child("/10"),
                         ),
@@ -288,7 +289,7 @@ impl Detail {
                 .child(caption((*label).into()))
                 .child(
                     div()
-                        .text(TextRole::BodySm)
+                        .text_at(TextRole::BodySm, &m)
                         .weight(Weight::Medium)
                         .text_color(p.ink_1)
                         .child(value.clone()),
