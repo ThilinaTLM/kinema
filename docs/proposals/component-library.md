@@ -226,7 +226,7 @@ picks the form.
 | `SearchField` in the header | Field | Icon that expands over the header | Field; system IME |
 | `ScrollArea` | Thin scrollbar, wheel glide | Overlay indicator while panning, Android physics | Focus-driven scrolling |
 | `Tooltip` | Hover | Long press | Focus (TV) |
-| `RouteHost` | — (desktop opens windows) | Full-screen Settings and player routes with Back | Same as touch |
+| `RouteHost` | Settings page with Back (the player keeps its window) | Full-screen Settings and player routes with Back | Same as touch |
 | Focus ring | `focus_visible` only | `focus_visible` only | Always visible, plus a focus scale on cards |
 
 Mobile-specific components (action sheet, bottom sheet, route host, overlay

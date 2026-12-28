@@ -100,6 +100,7 @@ What exists today (link the architecture page), and the constraints that apply.
 | --- | --- | --- |
 | [Refresh, freshness and retention](refresh-and-retention.md) | data | Draft |
 | [Debrid availability and rollout](debrid-availability.md) | providers | Draft |
+| [Debrid sign-in with a code](debrid-sign-in.md) | providers / UI | Draft |
 | [Metadata coverage: locales, providers and facts](metadata-coverage.md) | providers / UI | Draft |
 | [Media storage options](media-storage-options.md) | media | Draft |
 | [Direct torrent playback](torrent-engine.md) | media | Draft |
@@ -109,6 +110,7 @@ What exists today (link the architecture page), and the constraints that apply.
 | [Watch history and data portability](watch-history-and-portability.md) | data | Draft |
 | [Title backdrop on Browse](browse-backdrop.md) | UI | Draft |
 | [UI refinements](ui-refinements.md) | UI | Draft |
+| [Settings page, first run and single-window player](settings-and-first-run/README.md) | UI / platform | Accepted |
 | [Visual baselines](visual-baselines.md) | tooling | Draft |
 | [Performance budgets](performance-budgets.md) | all | Draft |
 | [Cross-platform qualification](cross-platform-qualification.md) | platform | Draft |
@@ -137,8 +139,11 @@ design. Remove an item once it ships and its rules are in `architecture/`.
 
 **UI**
 
-- [ ] Redesign Settings, and polish the player chrome:
-  [UI refinements](ui-refinements.md)
+- [ ] Make Settings a page in the main window with clearer sections, and shorten
+  the first run: [settings and first run](settings-and-first-run/README.md)
+- [ ] Sign in to debrid services with a short code:
+  [debrid sign-in](debrid-sign-in.md)
+- [ ] Polish the player chrome: [UI refinements](ui-refinements.md)
 - [ ] Turn primitives and blocks into Kinema's component library (density
   metrics, a `Pressable` base, layout and overlay primitives, adaptive
   components), desktop first: [component library](component-library.md)
