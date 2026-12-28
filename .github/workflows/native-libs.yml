@@ -8,7 +8,7 @@ name: Native libraries
 on:
   pull_request:
     branches: [main]
-    paths: ["packaging/native/build.py", "packaging/native/sources.json", ".github/workflows/native-libs.yml"]
+    paths: ["packaging/native/build.py", "packaging/native/sources.json", "packaging/native/patches/**", ".github/workflows/native-libs.yml"]
   push:
     tags: ["native-*"]
   workflow_dispatch:

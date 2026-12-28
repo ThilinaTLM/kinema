@@ -112,6 +112,8 @@ class Build:
                 if group != "tools":
                     self.archives[name] = archive
                 self.src[name] = extract(archive, self.work / "src" / name)
+                for patch in item.get("patches", ()):
+                    run("patch", "-p1", "--forward", "-i", HERE / patch, cwd=self.src[name])
 
         env = dict(os.environ)
         # Only our own static libraries may be found, never the host's.
@@ -342,7 +344,8 @@ class Build:
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy(self.src[item_name] / file, destination)
                 origin = f"\n    built from {item['upstream']} at {item['commit']}" if "commit" in item else ""
-                lines.append(f"{item_name} {item['version']}: {item['license']}\n    {item['url']}{origin}\n")
+                changed = "".join(f"\n    modified by Kinema: {patch}" for patch in item.get("patches", ()))
+                lines.append(f"{item_name} {item['version']}: {item['license']}\n    {item['url']}{origin}{changed}\n")
         (stage / "licenses/THIRD-PARTY.txt").write_text(
             "libmpv is built by packaging/native/build.py and used under the GNU LGPL\n"
             "2.1 or later. It statically links the libraries below. The matching source\n"
@@ -360,7 +363,10 @@ class Build:
         with tarfile.open(self.out / f"{name}-sources.tar.gz", "w:gz") as sources:
             for archive in self.archives.values():
                 sources.add(archive, f"{name}-sources/downloads/{archive.name}")
-            for file in ("build.py", "sources.json"):
+            patches = [
+                patch for item in SOURCES["libraries"].values() for patch in item.get("patches", ())
+            ]
+            for file in ("build.py", "sources.json", *patches):
                 sources.add(HERE / file, f"{name}-sources/{file}")
 
 
