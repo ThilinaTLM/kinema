@@ -134,6 +134,8 @@ class Build:
         flags = f"c_args = {self.cflags}\ncpp_args = {self.cflags}\nobjc_args = {self.cflags}\n"
         links = f"c_link_args = {self.ldflags}\ncpp_link_args = {self.ldflags}\nobjc_link_args = {self.ldflags}\n"
         text = f"[built-in options]\n{flags}{links}"
+        # Meson falls back to CMake packages, which finds Homebrew's libraries.
+        text += "[binaries]\ncmake = 'false'\n"
         if self.windows:
             tools = "\n".join(
                 f"{key} = '{MINGW}-{tool}'"
@@ -143,7 +145,7 @@ class Build:
                 )
             )
             text += (
-                f"[binaries]\n{tools}\npkg-config = 'pkg-config'\nnasm = 'nasm'\n"
+                f"{tools}\npkg-config = 'pkg-config'\nnasm = 'nasm'\n"
                 "[host_machine]\nsystem = 'windows'\ncpu_family = 'x86_64'\n"
                 "cpu = 'x86_64'\nendian = 'little'\n"
             )
@@ -158,6 +160,12 @@ class Build:
             f"--default-library={library}", "--wrap-mode=nofallback",
             "-Dauto_features=disabled", *options, env=self.env,
         )
+        host = re.search(
+            r"-[IL] ?(/opt/homebrew|/usr/local|/usr/include)\S*",
+            (build / "compile_commands.json").read_text(),
+        )
+        if host:
+            raise SystemExit(f"{name} uses a host library: {host.group(0)}")
         run("meson", "compile", "-C", build, env=self.env)
         run("meson", "install", "-C", build, "--no-rebuild", env=self.env)
         return build
@@ -202,7 +210,7 @@ class Build:
                     self.src["angle"] / "include" / directory, self.prefix / "include" / directory
                 )
         self.cmake("uchardet", "-DBUILD_BINARY=OFF")
-        self.meson("freetype")
+        self.meson("freetype", "-Dharfbuzz=disabled", "-Dpng=disabled", "-Dbrotli=disabled")
         self.meson("fribidi", "-Ddocs=false", "-Dbin=false", "-Dtests=false")
         self.meson(
             "harfbuzz", "-Dfreetype=enabled", "-Dtests=disabled", "-Dutilities=disabled",
@@ -274,6 +282,10 @@ class Build:
             options += [
                 "-Dcocoa=enabled", "-Dgl-cocoa=enabled", "-Dvideotoolbox-gl=enabled",
                 "-Dcoreaudio=enabled",
+                # mpv's Cocoa code needs its Swift part, which uses the runtime in macOS.
+                "-Dswift-build=enabled", f"-Dswift-flags=-target arm64-apple-macos{MACOS_MINIMUM}",
+                "-Dmacos-10-15-4-features=enabled", "-Dmacos-11-features=enabled",
+                "-Dmacos-11-3-features=enabled", "-Dmacos-12-features=enabled",
             ]
         self.meson("mpv", *options, library="shared")
         if self.windows:
