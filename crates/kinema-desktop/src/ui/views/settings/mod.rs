@@ -11,7 +11,7 @@ use crate::{
     app::{AppAction, AppOutcome, CredentialState},
     credentials::SecretString,
     player::PlayerChoice,
-    settings::{MotionChoice, PosterSize, Settings, ThemeChoice},
+    settings::{InputChoice, MotionChoice, PosterSize, Settings, ThemeChoice},
     ui::primitives::Pressable,
     ui::primitives::button::{Button, ButtonVariant},
     ui::primitives::icon::{Icon, IconName},
@@ -20,7 +20,7 @@ use crate::{
     ui::primitives::switch::Switch,
     ui::primitives::text_input::{TextInput, TextInputEvent},
     ui::theme::typography::{self, TextRole, TypeExt, Weight},
-    ui::theme::{self, space as s},
+    ui::theme::{self, Density, Metrics, metrics::Inset, space as s},
 };
 mod about;
 mod appearance;
@@ -39,6 +39,7 @@ pub use welcome::{WelcomeClosed, WelcomeStep};
 
 use crate::ui::blocks::toolbar::Toolbar;
 use crate::ui::blocks::window_frame::{self, WindowControls, WindowFrame};
+use crate::ui::motion::interaction::{focus_ring, focus_visible};
 use crate::ui::motion::{Axis, SmoothWheel, interaction::StateFill};
 use gpui::{prelude::*, *};
 use kinema_core::provider::{ProviderId, ProviderPriority};
@@ -155,7 +156,12 @@ pub fn install(coordinator: &Entity<AppCoordinator>, cx: &mut App) {
                 cx.global_mut::<SettingsWindows>().pending_save = None;
                 // This survives closing Settings while a save is in flight.
                 if let Some(settings) = &coordinator.read(cx).settings {
-                    theme::apply_preferences(settings.theme, settings.reduce_motion, cx);
+                    theme::apply_preferences(
+                        settings.theme,
+                        settings.reduce_motion,
+                        settings.input,
+                        cx,
+                    );
                 }
             }
         }
@@ -165,22 +171,22 @@ pub fn install(coordinator: &Entity<AppCoordinator>, cx: &mut App) {
         .read(cx)
         .settings
         .as_ref()
-        .map(|s| (s.theme, s.reduce_motion));
+        .map(|s| (s.theme, s.reduce_motion, s.input));
     cx.observe(coordinator, move |coordinator, cx| {
         if cx.global::<SettingsWindows>().pending_save.is_some() {
             return;
         }
         if let Some(settings) = &coordinator.read(cx).settings {
-            let preferences = (settings.theme, settings.reduce_motion);
+            let preferences = (settings.theme, settings.reduce_motion, settings.input);
             if previous != Some(preferences) {
                 previous = Some(preferences);
-                theme::apply_preferences(preferences.0, preferences.1, cx);
+                theme::apply_preferences(preferences.0, preferences.1, preferences.2, cx);
             }
         }
     })
     .detach();
     if let Some(settings) = &coordinator.read(cx).settings {
-        theme::apply_preferences(settings.theme, settings.reduce_motion, cx);
+        theme::apply_preferences(settings.theme, settings.reduce_motion, settings.input, cx);
     }
     // Defer so this can also be installed while MainWindow is being built.
     cx.defer(|cx| {
@@ -334,6 +340,7 @@ enum SettingChange {
     Theme(ThemeChoice),
     Poster(PosterSize),
     Motion(MotionChoice),
+    Input(InputChoice),
     /// "Search with": this provider goes first in the metadata priority.
     Primary(ProviderId),
     PersonalPicks(bool),
@@ -353,6 +360,7 @@ fn apply_change(settings: &mut Settings, change: SettingChange) {
         SettingChange::Theme(v) => settings.theme = v,
         SettingChange::Poster(v) => settings.poster_size = v,
         SettingChange::Motion(v) => settings.reduce_motion = v,
+        SettingChange::Input(v) => settings.input = v,
         SettingChange::Primary(id) => {
             let priority = &mut settings.metadata_priority;
             for _ in 0..priority.order().len() {
@@ -443,6 +451,10 @@ pub struct SettingsWindow {
     subscriptions: Vec<Subscription>,
     scroll: ScrollHandle,
     wheel: SmoothWheel,
+    /// The section list scrolls when a short window cannot hold it.
+    sidebar_scroll: ScrollHandle,
+    /// The page's tab stop where it has static rows to scroll with keys.
+    page_focus: FocusHandle,
     /// Set when this view hosts the welcome sheet instead of the Settings window.
     welcome: Option<welcome::Welcome>,
     environment: Environment,
@@ -564,6 +576,8 @@ impl SettingsWindow {
             subscriptions,
             scroll: ScrollHandle::new(),
             wheel: SmoothWheel::new(),
+            sidebar_scroll: ScrollHandle::new(),
+            page_focus: cx.focus_handle().tab_stop(true),
             welcome: None,
             environment: Environment::default(),
             environment_task: None,
@@ -648,7 +662,12 @@ impl SettingsWindow {
             cx.notify();
             return;
         }
-        theme::apply_preferences(self.settings.theme, self.settings.reduce_motion, cx);
+        theme::apply_preferences(
+            self.settings.theme,
+            self.settings.reduce_motion,
+            self.settings.input,
+            cx,
+        );
         if self.fixture {
             cx.notify();
             return;
@@ -709,7 +728,12 @@ impl SettingsWindow {
                 // warnings carry the newly replaced settings and are not rolled
                 // back; rejected saves restore the last accepted appearance.
                 self.sync(cx);
-                theme::apply_preferences(self.settings.theme, self.settings.reduce_motion, cx);
+                theme::apply_preferences(
+                    self.settings.theme,
+                    self.settings.reduce_motion,
+                    self.settings.input,
+                    cx,
+                );
             }
             Pending::Connect { service, target } => {
                 self.connect_outcome(event.generation, service, target, &event.outcome, cx)
@@ -816,6 +840,7 @@ impl SettingsWindow {
         cx.notify();
     }
     fn content(&self, compact: bool, cx: &Context<Self>) -> AnyElement {
+        let m = theme::metrics(cx);
         let p = *theme::palette(cx);
         let mut body = div().flex().flex_col();
         if self.section != Section::About {
@@ -827,7 +852,7 @@ impl SettingsWindow {
                     .mb(s::S16)
                     .child(
                         div()
-                            .text(TextRole::Headline)
+                            .text_at(TextRole::Headline, &m)
                             .weight(Weight::Bold)
                             .child(self.section.label()),
                     )
@@ -855,7 +880,7 @@ impl SettingsWindow {
             body = body.child(
                 div()
                     .mt(s::S12)
-                    .text(TextRole::Body)
+                    .text_at(TextRole::Body, &m)
                     .text_color(if *field == "Cleanup" { p.ink_2 } else { p.err })
                     .child(message.clone()),
             );
@@ -868,14 +893,12 @@ impl SettingsWindow {
     /// The section list: the sidebar, or at phone width the whole page.
     fn sections(&self, compact: bool, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = *theme::palette(cx);
-        let sidebar_focus = self.sidebar.is_focused(window) && window.last_input_was_keyboard();
+        let sidebar_focus =
+            crate::ui::motion::interaction::focus_visible(&self.sidebar, window, cx);
         let selected = self.section;
+        let tv = theme::metrics(cx).density == Density::Tv;
         let attention = self.services_attention();
-        let row_height = if compact {
-            theme::layout::settings::NAV_ROW_COMPACT
-        } else {
-            theme::layout::settings::NAV_ROW
-        };
+        let row_height = nav_row_height(compact, &theme::metrics(cx));
         div()
             .id("settings-sidebar")
             .track_focus(&self.sidebar)
@@ -883,16 +906,24 @@ impl SettingsWindow {
             .role(Role::TabList)
             .aria_label("Settings sections")
             .h_full()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.sidebar_scroll)
             .flex_none()
             .py(s::S8)
             .px(s::S8)
             .flex()
             .flex_col()
             .gap(s::S2)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
-                if let Some(section) = this.section.navigate(key) {
+                // A remote has no Tab: at TV density, right enters the page.
+                if key == "right" && tv && !compact {
+                    window.focus_next(cx);
+                    cx.stop_propagation();
+                } else if let Some(section) = this.section.navigate(key) {
                     this.section = section;
+                    this.sidebar_scroll.scroll_to_item(section as usize);
                     cx.stop_propagation();
                     cx.notify();
                 } else if matches!(key, "enter" | "space") {
@@ -922,6 +953,7 @@ impl SettingsWindow {
                         StateFill::hover(transparent_black(), p.surface_2)
                     })
                     .h(row_height)
+                    .flex_none()
                     .px(s::S12)
                     .flex()
                     .items_center()
@@ -953,6 +985,44 @@ impl SettingsWindow {
             }))
     }
 }
+/// Sidebar entry height: the desktop row, grown to the density's target.
+fn nav_row_height(compact: bool, m: &Metrics) -> Pixels {
+    let row = if compact {
+        theme::layout::settings::NAV_ROW_COMPACT
+    } else {
+        theme::layout::settings::NAV_ROW
+    };
+    row.max(m.min_target)
+}
+
+/// Space kept clear around the window's content: the TV overscan-safe inset,
+/// and nothing at the other densities (their paddings are the view's own).
+pub(crate) fn overscan(m: &Metrics) -> Inset {
+    if m.density == Density::Tv {
+        m.page_inset
+    } else {
+        Inset {
+            x: Pixels::ZERO,
+            y: Pixels::ZERO,
+        }
+    }
+}
+
+/// Where a key moves a static page: `offset` is the (non-positive) scroll
+/// offset, `max` the scrollable extent. `None` for other keys.
+fn page_key_offset(key: &str, offset: Pixels, page: Pixels, max: Pixels) -> Option<Pixels> {
+    let target = match key {
+        "up" => offset + s::S48,
+        "down" => offset - s::S48,
+        "pageup" => offset + page,
+        "pagedown" => offset - page,
+        "home" => Pixels::ZERO,
+        "end" => -max,
+        _ => return None,
+    };
+    Some(target.clamp(-max, Pixels::ZERO))
+}
+
 fn text(value: impl Into<SharedString>, color: Hsla) -> AnyElement {
     div()
         .text_color(color)
@@ -988,49 +1058,102 @@ impl Render for SettingsWindow {
             .flex()
             .text_color(p.ink_1)
             .font_family(typography::UI_FAMILY)
-            .text(TextRole::Body);
+            .text_at(TextRole::Body, &m);
+        let safe = overscan(&m);
         if !back {
             let sections = self.sections(compact, window, cx);
             body = body.child(
                 sections
                     .when(!list_only, |el| {
-                        el.w(theme::layout::settings::SIDEBAR_WIDTH)
+                        el.w(theme::layout::settings::SIDEBAR_WIDTH + safe.x)
+                            .pl(s::S8.max(safe.x))
+                            .py(s::S8.max(safe.y))
                             .bg(p.surface_1)
                             .rounded_bl(corners.bottom_left)
                             .when(!titlebar, |el| el.rounded_tl(corners.top_left))
                     })
-                    .when(list_only, |el| el.flex_1().px(s::S12)),
+                    .when(list_only, |el| el.flex_1().px(s::S12.max(safe.x))),
             );
         }
         if !list_only {
             let page_pad = if compact { s::S16 } else { s::S32 };
+            // Pages of static rows have nothing to focus, so the page itself
+            // takes a tab stop and scrolls with the arrows.
+            let keys = matches!(self.section, Section::Shortcuts | Section::About);
+            let ring = keys && focus_visible(&self.page_focus, window, cx);
+            let tv = m.density == Density::Tv;
+            let page = div()
+                .id("settings-content")
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .on_scroll_wheel(wheel)
+                .when(keys, |el| {
+                    el.role(Role::ScrollView)
+                        .aria_label(self.section.label())
+                        .track_focus(&self.page_focus)
+                        .tab_stop(true)
+                })
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                    let key = event.keystroke.key.as_str();
+                    if key == "left" && tv && !compact {
+                        this.sidebar.focus(window, cx);
+                    } else {
+                        let scroll = &this.scroll;
+                        let mut offset = scroll.offset();
+                        let target = page_key_offset(
+                            key,
+                            offset.y,
+                            scroll.bounds().size.height,
+                            scroll.max_offset().y,
+                        );
+                        let Some(y) = target.filter(|_| keys) else {
+                            return;
+                        };
+                        offset.y = y;
+                        scroll.set_offset(offset);
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+                .child(probe)
+                .px(page_pad)
+                .pr(page_pad.max(safe.x))
+                .pt(if compact { s::S16 } else { s::S24 }.max(safe.y))
+                .pb(theme::layout::settings::PAGE_PAD_BOTTOM)
+                // Without a title bar row, Back leads the page itself.
+                .when(back && !titlebar, |el| {
+                    el.child(
+                        div()
+                            .mb(s::S8)
+                            .child(back_button("settings-back-inline", cx)),
+                    )
+                })
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(theme::layout::settings::PAGE_MAX_WIDTH)
+                        .child(self.content(compact, cx)),
+                );
             body = body.child(
                 div()
-                    .id("settings-content")
+                    .relative()
                     .flex_1()
                     .h_full()
                     .min_w_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .on_scroll_wheel(wheel)
-                    .child(probe)
-                    .px(page_pad)
-                    .pt(if compact { s::S16 } else { s::S24 })
-                    .pb(theme::layout::settings::PAGE_PAD_BOTTOM)
-                    // Without a title bar row, Back leads the page itself.
-                    .when(back && !titlebar, |el| {
+                    .child(page)
+                    .when(ring, |el| {
+                        // Half the overscan inset keeps the ring on screen.
                         el.child(
                             div()
-                                .mb(s::S8)
-                                .child(back_button("settings-back-inline", cx)),
+                                .absolute()
+                                .top(safe.y / 2.)
+                                .bottom(safe.y / 2.)
+                                .left_0()
+                                .right(safe.x / 2.)
+                                .child(focus_ring(&p, &m, Pixels::ZERO)),
                         )
-                    })
-                    .child(
-                        div()
-                            .w_full()
-                            .max_w(theme::layout::settings::PAGE_MAX_WIDTH)
-                            .child(self.content(compact, cx)),
-                    ),
+                    }),
             );
         }
         // With client decorations the title bar is a header row of its own:
@@ -1049,7 +1172,7 @@ impl Render for SettingsWindow {
                 .when(back, |el| el.child(back_button("settings-back", cx)))
                 .child(
                     div()
-                        .text(TextRole::Title)
+                        .text_at(TextRole::Title, &m)
                         .weight(Weight::Semibold)
                         .child(title),
                 );

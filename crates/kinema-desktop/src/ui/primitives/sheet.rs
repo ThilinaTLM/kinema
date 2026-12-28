@@ -9,7 +9,7 @@
 use crate::{
     ui::motion::{AnimateExt, Presence, transition::SHEET},
     ui::theme::typography::{TextRole, TypeExt, Weight},
-    ui::theme::{lighting, palette, radius, size, space},
+    ui::theme::{Density, lighting, metrics, palette, radius, size, space},
 };
 use gpui::{prelude::*, *};
 use std::rc::Rc;
@@ -60,6 +60,7 @@ impl Sheet {
 impl RenderOnce for Sheet {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
+        let metrics = metrics(cx);
         let initial = self.initial;
         let state = window.use_keyed_state(self.id.clone(), cx, move |window, cx| {
             let root = cx.focus_handle();
@@ -97,6 +98,9 @@ impl RenderOnce for Sheet {
             .relative()
             .w(size::SHEET_WIDTH)
             .max_w_full()
+            // Never taller than the window: the body scrolls, and the title
+            // and actions stay in view.
+            .max_h_full()
             .bg(p.surface_3)
             .rounded(radius::SHEET)
             .shadow(lighting::stack([
@@ -109,6 +113,7 @@ impl RenderOnce for Sheet {
             .gap(space::S16)
             .child(
                 div()
+                    .flex_none()
                     .text(TextRole::Headline)
                     .weight(Weight::Semibold)
                     .text_color(p.ink_1)
@@ -116,6 +121,18 @@ impl RenderOnce for Sheet {
             )
             .child(
                 div()
+                    .id("sheet-body")
+                    // Tells assistive tech (and the layout audit) that it clips.
+                    .role(Role::ScrollView)
+                    .aria_label(self.title.clone())
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    // The clip reaches into the panel padding and the gaps,
+                    // so focus rings and their glow are not cut.
+                    .mx(-space::S24)
+                    .px(space::S24)
+                    .my(-space::S16)
+                    .py(space::S16)
                     .text(TextRole::Body)
                     .text_color(p.ink_1)
                     .flex()
@@ -125,7 +142,9 @@ impl RenderOnce for Sheet {
             )
             .child(
                 div()
+                    .flex_none()
                     .flex()
+                    .flex_wrap()
                     .justify_end()
                     .gap(space::S8)
                     .children(self.footer),
@@ -152,6 +171,11 @@ impl RenderOnce for Sheet {
             .flex()
             .items_center()
             .justify_center()
+            .p(space::S16)
+            // TV keeps the sheet inside the overscan-safe area.
+            .when(metrics.density == Density::Tv, |el| {
+                el.py(metrics.page_inset.y)
+            })
             .track_focus(&root)
             .tab_group()
             .tab_stop(false)

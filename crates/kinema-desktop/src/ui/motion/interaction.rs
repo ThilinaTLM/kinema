@@ -120,9 +120,16 @@ pub(crate) fn lerp_shadows(from: &[BoxShadow], to: &[BoxShadow], t: f32) -> Vec<
 }
 
 /// GPUI's `focus_visible` rule, read at render: `focus` holds keyboard focus
-/// and the last input was the keyboard.
-pub fn focus_visible(focus: &FocusHandle, window: &Window) -> bool {
-    window.last_input_was_keyboard() && focus.is_focused(window)
+/// and the last input was the keyboard. At TV density focus is always visible:
+/// it is the only pointer a remote has.
+pub fn focus_visible(focus: &FocusHandle, window: &Window, cx: &App) -> bool {
+    focus.is_focused(window) && shows_focus(window, cx)
+}
+
+/// Whether a focused element draws its focus light now (see [`focus_visible`]).
+pub fn shows_focus(window: &Window, cx: &App) -> bool {
+    window.last_input_was_keyboard()
+        || crate::ui::theme::density(cx) == crate::ui::theme::Density::Tv
 }
 
 /// The one focus ring: a `Metrics::focus_ring` wide `accent_text` band at the

@@ -59,7 +59,7 @@ use crate::{
     },
     ui::theme::motion::rate::TIMER_FPS,
     ui::theme::typography::{TextRole, TypeExt, Weight},
-    ui::theme::{lighting, opacity, palette, radius, space},
+    ui::theme::{lighting, metrics, opacity, palette, radius, space},
 };
 
 type Run = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -519,7 +519,9 @@ impl Render for ToastHost {
             .collect();
         div()
             .id("toast-region")
+            // Phones: as wide as the owner's row allows.
             .w(TOAST_WIDTH)
+            .max_w_full()
             .flex()
             .flex_col()
             .gap(space::S8)
@@ -626,6 +628,9 @@ impl RenderOnce for Toast {
             ElementId::NamedInteger(_, n) => *n,
             _ => 0,
         };
+        let close_size = TOAST_CLOSE.max(metrics(cx).min_target);
+        // The grown touch target keeps the glyph in the card's corner.
+        let close_bleed = (TOAST_CLOSE - close_size) / 2.;
         // A frozen countdown would mislead: no line under reduced motion.
         let timer = self.timer.filter(|_| !motion::reduced(cx));
         div()
@@ -694,7 +699,8 @@ impl RenderOnce for Toast {
                         .hover_ink(p.ink_3, p.ink_1)
                         .on_click_rc(Some(close))
                         .flex_none()
-                        .size(TOAST_CLOSE)
+                        .size(close_size)
+                        .m(close_bleed)
                         .flex()
                         .items_center()
                         .justify_center()

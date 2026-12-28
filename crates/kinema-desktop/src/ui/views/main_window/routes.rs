@@ -416,16 +416,123 @@ impl MainWindow {
         );
     }
 
-    pub(super) fn overflow(&mut self, pointer: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(menu) = &self.menu {
+    /// Opens the header menu `which`, or closes whichever is open.
+    pub(super) fn toggle_menu(
+        &mut self,
+        which: HeaderMenu,
+        pointer: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // A menu still playing its exit does not swallow the next press.
+        if let Some((open, menu)) = &self.menu
+            && menu.read(cx).is_open(cx)
+        {
+            let same = *open == which;
             menu.update(cx, |menu, cx| menu.dismiss(window, cx));
-            return;
+            if same {
+                return;
+            }
         }
+        let scope = self.browse.read(cx).scope();
+        let items = match which {
+            HeaderMenu::Scope => self.scope_items(scope, cx),
+            HeaderMenu::Kind => self.kind_items(scope, cx),
+            HeaderMenu::More => self.more_items(window, cx),
+        };
+        let label = match which {
+            HeaderMenu::Scope => "Page",
+            HeaderMenu::Kind => "Kind",
+            HeaderMenu::More => "More",
+        };
+        let menu = cx.new(|cx| {
+            Menu::new(items, window, cx)
+                .label(label)
+                .opened_by_pointer(pointer)
+        });
+        self.menu_subscription = Some(cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
+            this.menu = None;
+            cx.notify();
+        }));
+        self.menu = Some((which, menu));
+        cx.notify();
+    }
+
+    fn scope_items(&self, current: Scope, cx: &mut Context<Self>) -> Vec<MenuItem> {
+        [Scope::Discover, Scope::Browse, Scope::MyKinema]
+            .into_iter()
+            .map(|scope| {
+                let weak = cx.entity().downgrade();
+                let (icon, label) = scope_face(scope);
+                menu_item_icon(label, icon, move |window, cx| {
+                    let _ = weak.update(cx, |this, cx| this.switch_scope(scope, window, cx));
+                })
+                .checked(scope == current)
+            })
+            .collect()
+    }
+
+    fn kind_items(&self, scope: Scope, cx: &mut Context<Self>) -> Vec<MenuItem> {
+        let current = self.shown_kind(scope, cx);
+        LibraryFilters::kind_options()
+            .into_iter()
+            .map(|(kind, label)| {
+                let weak = cx.entity().downgrade();
+                menu_item_icon(label, super::header::kind_icon(kind), move |_, cx| {
+                    let _ = weak.update(cx, |this, cx| this.show_kind(scope, kind, cx));
+                })
+                .checked(kind == current)
+            })
+            .collect()
+    }
+
+    fn more_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<MenuItem> {
         let weak = cx.entity().downgrade();
         let local = weak.clone();
-        let refresh = cx.entity().downgrade();
+        let refresh = weak.clone();
         let quit = self.coordinator.clone();
-        let items = vec![
+        let mut items = Vec::new();
+        let fit = self.header_fit(window, cx);
+        if fit.phone || (fit.folded && matches!(self.route, Route::Browse)) {
+            let coordinator = self.coordinator.read(cx);
+            let transfers = TransferStatus::new(
+                coordinator.transfer_summary(),
+                coordinator.transfer_bytes_per_second(),
+                true,
+            );
+            let transfers_label = match coordinator.transfer_summary() {
+                kinema_core::transfer_rate::TransferSummary::Idle => "Transfers".to_owned(),
+                _ => transfers.description(),
+            };
+            let open = |handle: &Rc<RefCell<Option<PopoverHandle>>>| {
+                let handle = handle.clone();
+                move |window: &mut Window, cx: &mut App| {
+                    let popover = handle.borrow().clone();
+                    if let Some(popover) = popover {
+                        popover.show(window, cx);
+                    }
+                }
+            };
+            let unread = self.toasts.read(cx).unread_count();
+            let settings = self.coordinator.clone();
+            items.extend([
+                menu_item_icon(
+                    transfers_label,
+                    IconName::Transfers,
+                    open(&self.transfers_popover),
+                ),
+                menu_item_icon(
+                    NotificationBell::description(unread),
+                    IconName::Bell,
+                    open(&self.notifications_popover),
+                ),
+                menu_item_icon("Settings", IconName::Settings, move |_, cx| {
+                    settings.update(cx, |c, cx| c.open_settings(cx))
+                }),
+                MenuItem::Separator,
+            ]);
+        }
+        items.extend([
             menu_item_icon("Open local file", IconName::Folder, move |w, cx| {
                 let _ = local.update(cx, |s, cx| s.open_local(w, cx));
             }),
@@ -440,14 +547,8 @@ impl MainWindow {
             menu_item_icon("Quit", IconName::Power, move |window, cx| {
                 crate::ui::views::quit::request(&quit, window, cx);
             }),
-        ];
-        let menu = cx.new(|cx| Menu::new(items, window, cx).opened_by_pointer(pointer));
-        self.menu_subscription = Some(cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
-            this.menu = None;
-            cx.notify();
-        }));
-        self.menu = Some(menu);
-        cx.notify();
+        ]);
+        items
     }
     pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
         match &self.route {

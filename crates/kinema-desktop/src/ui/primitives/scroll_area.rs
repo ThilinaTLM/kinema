@@ -97,7 +97,7 @@ impl RenderOnce for ScrollArea {
             })
             .read(cx)
             .clone();
-        let ring = focus_visible(&focus, window);
+        let ring = focus_visible(&focus, window, cx);
         let keys = self.handle.clone();
         let paint_handle = self.handle.clone();
         let pointer = self.handle.clone();

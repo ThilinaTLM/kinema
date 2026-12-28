@@ -94,6 +94,9 @@ pub struct MediaHero {
     poster_width: Pixels,
     text_max_width: Pixels,
     title_role: TextRole,
+    stacked: bool,
+    actions_first: bool,
+    overview_lines: usize,
 }
 
 impl MediaHero {
@@ -124,6 +127,9 @@ impl MediaHero {
             poster_width: HERO_POSTER_WIDTH,
             text_max_width: HERO_TEXT_MAX_WIDTH,
             title_role: TextRole::Hero,
+            stacked: false,
+            actions_first: false,
+            overview_lines: OVERVIEW_MAX_LINES,
         }
     }
     /// Type of the title: `Hero` (default, capitals) or `Display` for
@@ -227,6 +233,24 @@ impl MediaHero {
         self.text_max_width = text_max_width;
         self
     }
+    /// Narrow windows: the poster sits beside the overline, title and meta
+    /// line only; everything else takes the full width below, the primary
+    /// action on a row of its own.
+    pub fn stacked(mut self, stacked: bool) -> Self {
+        self.stacked = stacked;
+        self
+    }
+    /// Short windows and TV: the actions come right after the meta line, so
+    /// they are visible without scrolling.
+    pub fn actions_first(mut self, first: bool) -> Self {
+        self.actions_first = first;
+        self
+    }
+    /// Lines the overview is clamped to (default: a safety clamp only).
+    pub fn overview_lines(mut self, lines: usize) -> Self {
+        self.overview_lines = lines.min(OVERVIEW_MAX_LINES);
+        self
+    }
     pub fn overview(mut self, overview: impl Into<SharedString>) -> Self {
         self.overview = Some(overview.into());
         self
@@ -260,7 +284,8 @@ impl MediaHero {
 impl RenderOnce for MediaHero {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *palette(cx);
-        let page_inset = metrics(cx).page_inset;
+        let m = metrics(cx);
+        let page_inset = m.page_inset;
         let fade = motion::duration(CROSSFADE, cx);
 
         // Remember the previous image so a change crossfades image-to-image.
@@ -354,9 +379,9 @@ impl RenderOnce for MediaHero {
                 .w_full()
                 .min_w_0()
                 .max_w(self.text_max_width)
-                .text(TextRole::BodyLg)
+                .text_at(TextRole::BodyLg, &m)
                 .text_color(ink.ink_2)
-                .clamp_lines(OVERVIEW_MAX_LINES)
+                .clamp_lines(self.overview_lines)
                 .child(text)
         });
 
@@ -369,6 +394,108 @@ impl RenderOnce for MediaHero {
             })
         });
         let has_actions = self.primary.is_some() || !self.secondary.is_empty();
+        // The head names the title; the rest tells about it. Side by side they
+        // share one column; stacked, the poster sits beside the head only.
+        let eyebrow = self.eyebrow.map(|eyebrow| {
+            div()
+                .text_at(TextRole::Overline, &m)
+                .text_color(ink.accent_text)
+                .child(caps(eyebrow))
+                .into_any_element()
+        });
+        let title = div()
+            .flex()
+            .items_center()
+            .gap(space::S8)
+            .child(
+                div()
+                    .min_w_0()
+                    .text_at(self.title_role, &m)
+                    .text_color(ink.ink_1)
+                    .clamp_lines(title_lines(self.title_role))
+                    .child(if self.title_role == TextRole::Hero {
+                        caps(&self.title)
+                    } else {
+                        self.title.clone()
+                    }),
+            )
+            .children(self.title_action.map(|a| div().flex_none().child(a)))
+            .into_any_element();
+        let meta = (!self.meta.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(space::S8)
+                .text_color(ink.ink_2)
+                .text_at(TextRole::Body, &m)
+                .tabular()
+                .children(self.meta.into_iter().map(|item| match item {
+                    MetaItem::Element(el) => el,
+                    MetaItem::Badge(badge) => badge.over_art(over_art).into_any_element(),
+                }))
+                .into_any_element()
+        });
+        let head = eyebrow.into_iter().chain([title]).chain(meta);
+
+        let tagline = self.tagline.map(|text| {
+            div()
+                .w_full()
+                .min_w_0()
+                .max_w(self.text_max_width)
+                .text_at(TextRole::Title, &m)
+                .text_color(ink.ink_1)
+                .child(text)
+                .into_any_element()
+        });
+        let stacked = self.stacked;
+        let actions = has_actions.then(|| {
+            let row = div().flex().flex_wrap().items_center().gap(space::S8);
+            if stacked {
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(space::S8)
+                    .pt(space::S4)
+                    .children(self.primary)
+                    .child(row.children(self.secondary))
+            } else {
+                row.pt(space::S12)
+                    .children(self.primary)
+                    .children(self.secondary)
+            }
+            .into_any_element()
+        });
+        let (leading, trailing) = if self.actions_first {
+            (actions, None)
+        } else {
+            (None, actions)
+        };
+        let rest = leading
+            .into_iter()
+            .chain(self.facts)
+            .chain(tagline)
+            .chain(overview.map(IntoElement::into_any_element))
+            .chain(trailing);
+
+        let column = || div().flex_1().min_w_0().flex().flex_col().gap(space::S12);
+        let row = |gap| div().flex().items_start().gap(gap).min_w_0();
+        let content = if stacked {
+            column()
+                .child(
+                    row(space::S16)
+                        .w_full()
+                        .children(poster)
+                        .child(column().children(head)),
+                )
+                .children(rest)
+        } else {
+            row(space::S24)
+                .flex_1()
+                .children(poster)
+                .child(column().children(head.chain(rest)))
+        };
         div()
             .id(self.id)
             .relative()
@@ -412,96 +539,7 @@ impl RenderOnce for MediaHero {
                         .px(self.gutter.unwrap_or(page_inset.x))
                         .pt(page_inset.y + self.top_inset)
                         .pb(space::S24)
-                        .child(
-                            div()
-                                .flex()
-                                .items_start()
-                                .gap(space::S24)
-                                .flex_1()
-                                .min_w_0()
-                                .children(poster)
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(space::S12)
-                                        .children(self.eyebrow.map(|eyebrow| {
-                                            div()
-                                                .text(TextRole::Overline)
-                                                .text_color(ink.accent_text)
-                                                .child(caps(eyebrow))
-                                        }))
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .gap(space::S8)
-                                                .child(
-                                                    div()
-                                                        .min_w_0()
-                                                        .text(self.title_role)
-                                                        .text_color(ink.ink_1)
-                                                        .clamp_lines(title_lines(self.title_role))
-                                                        .child(
-                                                            if self.title_role == TextRole::Hero {
-                                                                caps(&self.title)
-                                                            } else {
-                                                                self.title.clone()
-                                                            },
-                                                        ),
-                                                )
-                                                .children(
-                                                    self.title_action
-                                                        .map(|a| div().flex_none().child(a)),
-                                                ),
-                                        )
-                                        .when(!self.meta.is_empty(), |el| {
-                                            el.child(
-                                                div()
-                                                    .flex()
-                                                    .flex_wrap()
-                                                    .items_center()
-                                                    .gap(space::S8)
-                                                    .text_color(ink.ink_2)
-                                                    .text(TextRole::Body)
-                                                    .tabular()
-                                                    .children(self.meta.into_iter().map(|item| {
-                                                        match item {
-                                                            MetaItem::Element(el) => el,
-                                                            MetaItem::Badge(badge) => badge
-                                                                .over_art(over_art)
-                                                                .into_any_element(),
-                                                        }
-                                                    })),
-                                            )
-                                        })
-                                        .children(self.facts)
-                                        .children(self.tagline.map(|text| {
-                                            div()
-                                                .w_full()
-                                                .min_w_0()
-                                                .max_w(self.text_max_width)
-                                                .text(TextRole::Title)
-                                                .text_color(ink.ink_1)
-                                                .child(text)
-                                        }))
-                                        .children(overview)
-                                        .when(has_actions, |el| {
-                                            el.child(
-                                                div()
-                                                    .flex()
-                                                    .flex_wrap()
-                                                    .items_center()
-                                                    .gap(space::S8)
-                                                    .pt(space::S12)
-                                                    .children(self.primary)
-                                                    .children(self.secondary),
-                                            )
-                                        }),
-                                ),
-                        ),
+                        .child(content),
                 ),
             )
     }

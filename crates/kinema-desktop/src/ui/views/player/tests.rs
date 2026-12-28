@@ -851,7 +851,7 @@ fn disabled_controls_are_skipped() {
         chapters_known: true,
         tracks_known: true,
     };
-    assert_eq!(enabled(none), vec![CLOSE, FULLSCREEN, HELP]);
+    assert_eq!(enabled(none), vec![CLOSE, FULLSCREEN, MORE, HELP]);
     let live = Availability {
         backend: true,
         ..none
@@ -859,7 +859,7 @@ fn disabled_controls_are_skipped() {
     assert_eq!(
         enabled(live),
         vec![
-            CLOSE, PLAY, SUBTITLES, AUDIO, SPEED, FULLSCREEN, MUTE, VOLUME, HELP
+            CLOSE, PLAY, SUBTITLES, AUDIO, SPEED, FULLSCREEN, MORE, MUTE, VOLUME, HELP
         ]
     );
     let seekable = Availability {

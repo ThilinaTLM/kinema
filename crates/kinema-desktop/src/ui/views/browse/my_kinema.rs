@@ -83,7 +83,7 @@ impl Browse {
     }
 
     /// The tab strip above the page.
-    pub(super) fn my_kinema_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn my_kinema_tabs(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let m = theme::metrics(cx);
         let state = &self.coordinator.read(cx).my_kinema;
         let mut tabs: Vec<(Tab, SharedString)> = vec![(Tab::Overview, "Overview".into())];
@@ -110,42 +110,13 @@ impl Browse {
         };
         let weak = cx.entity().downgrade();
         let create = self.coordinator.clone();
-        div()
-            .id("my-kinema-tabs")
-            .flex_none()
-            .w_full()
-            .flex()
-            .items_center()
-            .gap(theme::space::S8)
-            .px(m.page_inset.x)
-            .pt(theme::space::S8)
-            .child(
-                div()
-                    .id("my-kinema-tab-list")
-                    .min_w_0()
-                    .overflow_x_scroll()
-                    .child(
-                        Tabs::new("my-kinema-tab", tabs, self.tab)
-                            .label("My Kinema")
-                            .on_change(move |tab: &Tab, _, cx| {
-                                let tab = *tab;
-                                let _ = weak.update(cx, |this, cx| this.set_tab(tab, cx));
-                            }),
-                    ),
-            )
-            .child(
-                Button::icon_button("collection-new", IconName::Plus, "New collection").on_click(
-                    move |_, _, cx| {
-                        create.update(cx, |c, cx| {
-                            c.name_collection(CollectionNaming::New(None), cx)
-                        })
-                    },
-                ),
-            )
-            .child(div().flex_1())
-            .when_some(custom, |el, (id, name)| {
-                let (rename, delete) = (self.coordinator.clone(), self.coordinator.clone());
-                el.child(
+        let actions = custom.map(|(id, name)| {
+            let (rename, delete) = (self.coordinator.clone(), self.coordinator.clone());
+            div()
+                .flex_none()
+                .flex()
+                .gap(theme::space::S8)
+                .child(
                     Button::new("collection-rename", "Rename")
                         .variant(ButtonVariant::Ghost)
                         .name(format!("Rename {name}"))
@@ -165,7 +136,47 @@ impl Browse {
                             let _ = delete.update(cx, |c, cx| c.delete_collection(id, cx));
                         }),
                 )
-            })
+        });
+        // Phone width: Rename and Delete go under the tabs, not beside them.
+        let phone = theme::layout::window_class(window).is_compact();
+        let (beside, below) = if phone {
+            (None, actions)
+        } else {
+            (actions, None)
+        };
+        let row = div()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(theme::space::S8)
+            .child(
+                Tabs::new("my-kinema-tab", tabs, self.tab)
+                    .label("My Kinema")
+                    .scrollable()
+                    .on_change(move |tab: &Tab, _, cx| {
+                        let tab = *tab;
+                        let _ = weak.update(cx, |this, cx| this.set_tab(tab, cx));
+                    }),
+            )
+            .child(
+                Button::icon_button("collection-new", IconName::Plus, "New collection").on_click(
+                    move |_, _, cx| {
+                        create.update(cx, |c, cx| {
+                            c.name_collection(CollectionNaming::New(None), cx)
+                        })
+                    },
+                ),
+            )
+            .child(div().flex_1())
+            .children(beside);
+        div()
+            .id("my-kinema-tabs")
+            .flex_none()
+            .w_full()
+            .px(m.page_inset.x)
+            .pt(theme::space::S8)
+            .child(row)
+            .children(below)
             .into_any_element()
     }
 

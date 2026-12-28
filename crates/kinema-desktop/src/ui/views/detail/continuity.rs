@@ -472,9 +472,9 @@ impl Detail {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
                     .text(TextRole::Body)
                     .weight(Weight::Semibold)
+                    .clamp_lines(2)
                     .text_color(p.ink_1)
                     .child(format!("{verb} {heading}")),
             )

@@ -121,6 +121,15 @@ class AuditTests(unittest.TestCase):
             node("scroll pane", "", [0, 50, 400, 200], children=[node("button", "Row item", [350, 60, 100, 100])]))
         self.assertEqual([(f["rule"], f["name"]) for f in audit(s)], [("cut-off", "Wide header")])
 
+    def test_static_list_items_are_not_targets_but_clickable_rows_are(self):
+        s = snap(node("list", "Keys", [0, 0, 400, 100], states=("enabled",), children=[
+            node("list item", "Pause: Space", [0, 0, 300, 32], states=("enabled",)),
+            node("list item", "Clickable", [0, 40, 300, 32], states=("enabled", "clickable")),
+            node("list item", "Focusable", [0, 80, 300, 32])]))
+        self.assertEqual(rules(audit(s, "tv")),
+                         [("not-focusable", "e3"), ("small-target", "e3"), ("small-target", "e4")])
+        self.assertNotIn("Pause", format_tree(s, interactive_only=True))
+
     def test_dpad_requires_focus_unless_inside_roving_container(self):
         s = snap(
             node("button", "Dead end", [0, 0, 60, 60], states=("enabled",)),

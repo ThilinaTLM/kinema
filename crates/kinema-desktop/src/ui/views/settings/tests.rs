@@ -708,3 +708,37 @@ mod services_policy {
         assert_eq!(presence.key, Presence::Unavailable);
     }
 }
+
+#[test]
+fn sidebar_rows_grow_to_the_density_target() {
+    use crate::ui::theme::{Metrics, layout::settings as grid};
+    let pointer = Metrics::pointer();
+    assert_eq!(nav_row_height(false, &pointer), grid::NAV_ROW);
+    assert_eq!(nav_row_height(true, &pointer), grid::NAV_ROW_COMPACT);
+    for m in [Metrics::touch(), Metrics::tv()] {
+        assert!(nav_row_height(false, &m) >= m.min_target);
+        assert!(nav_row_height(true, &m) >= m.min_target);
+    }
+}
+
+#[test]
+fn only_tv_keeps_an_overscan_inset() {
+    use crate::ui::theme::Metrics;
+    for m in [Metrics::pointer(), Metrics::touch()] {
+        assert_eq!(overscan(&m).x, Pixels::ZERO);
+        assert_eq!(overscan(&m).y, Pixels::ZERO);
+    }
+    assert_eq!(overscan(&Metrics::tv()), Metrics::tv().page_inset);
+}
+
+#[test]
+fn static_pages_scroll_with_keys_within_bounds() {
+    let (page, max) = (px(200.), px(100.));
+    let key = |key, at| page_key_offset(key, at, page, max);
+    assert_eq!(key("up", Pixels::ZERO), Some(Pixels::ZERO));
+    assert_eq!(key("down", Pixels::ZERO), Some(-s::S48));
+    assert_eq!(key("pagedown", Pixels::ZERO), Some(-max));
+    assert_eq!(key("end", Pixels::ZERO), Some(-max));
+    assert_eq!(key("home", -max), Some(Pixels::ZERO));
+    assert_eq!(key("enter", Pixels::ZERO), None);
+}

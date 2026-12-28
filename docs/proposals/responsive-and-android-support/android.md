@@ -23,6 +23,23 @@ flowchart TB
   KMpv -. dlopen .-> Mpv
 ```
 
+## Windows become routes
+
+**D4.** Android has one window per activity. Two of Kinema's three window
+kinds become **in-window routes** there:
+
+- **Settings and About:** a full-screen route with its own Back target. The
+  welcome sheet is already an overlay in Main.
+- **Player:** a full-screen route over Main. It keeps one player per
+  session, but Android shows only one at a time.
+
+Desktop keeps separate windows. The views are already `Render` entities, so
+the host changes, not the view. The window-specific behavior (the tray,
+close-to-background with `hide_window`, the single Settings instance) stays
+desktop-only. This changes the UI rule "Settings and About share one separate
+window", which needs an update in [ui.md](../../architecture/ui.md) when it
+ships.
+
 ## Backend location
 
 **D6.** The options:

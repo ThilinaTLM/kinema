@@ -12,7 +12,8 @@ use super::*;
 use crate::controllers::play_session::{button_slot, player_label};
 use crate::ui::blocks::stream_card::{CardAccount, CardChip, StreamCard, health_ink};
 use crate::ui::theme::layout::detail::{
-    STREAMS_BANNER_WIDTH, STREAMS_DOCK_CLEARANCE, STREAMS_DOCK_SESSION_WIDTH,
+    STREAMS_BANNER_WIDTH, STREAMS_DOCK_CLEARANCE, STREAMS_DOCK_CLEARANCE_STACKED,
+    STREAMS_DOCK_SESSION_WIDTH,
 };
 use crate::ui::theme::layout::streams::{CARD_GAP, CARDS_PAGE, PLATE_HEIGHT};
 use crate::ui::theme::typography::{TextRole, TypeExt, Weight};
@@ -955,11 +956,13 @@ impl Detail {
     }
 
     /// Narrow-window dock: the selected release on the left, the same play
-    /// footer (service + Play, or the live session) on the right.
+    /// footer (service + Play, or the live session) on the right. Phones put
+    /// the footer on a second row, so the release keeps the width.
     pub(super) fn play_dock(
         &self,
         candidate: &SourceCandidate,
         list: &StreamList,
+        phone: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = *theme::palette(cx);
@@ -1002,8 +1005,8 @@ impl Detail {
         if let Some(session) = self.selected_session() {
             trailing.push(
                 div()
-                    .w(STREAMS_DOCK_SESSION_WIDTH)
-                    .flex_none()
+                    .when(!phone, |el| el.w(STREAMS_DOCK_SESSION_WIDTH).flex_none())
+                    .when(phone, |el| el.w_full().min_w_0())
                     .child(session)
                     .into_any_element(),
             );
@@ -1028,6 +1031,7 @@ impl Detail {
                 div()
                     .debug_selector(|| "streams-dock-actions".into())
                     .flex_none()
+                    .when(phone, |el| el.ml_auto())
                     .child(
                         Button::new(
                             "streams-dock-play",
@@ -1046,7 +1050,31 @@ impl Detail {
                     .into_any_element(),
             );
         }
-        div()
+        let tile = QualityTile::new(facts.resolution_label())
+            .dynamic_range(facts.range_label())
+            .emphasized(facts.tier() == Tier::Uhd)
+            .raised(true)
+            .compact(true);
+        let text = div()
+            .flex_1()
+            .w(Pixels::ZERO)
+            .min_w_0()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .gap(s::S2)
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .text(TextRole::Body)
+                    .weight(Weight::Semibold)
+                    .text_color(p.ink_1)
+                    .clamp_lines(1)
+                    .child(detail.map_or(title.clone(), |d| format!("{title} \u{b7} {d}"))),
+            )
+            .child(facts_line);
+        let dock = div()
             .debug_selector(|| "streams-dock".into())
             .w_full()
             .pl(s::S12)
@@ -1060,37 +1088,16 @@ impl Detail {
             .shadow(theme::lighting::stack([
                 theme::lighting::rim_strong(&p),
                 theme::lighting::lift_3(&p),
-            ]))
-            .child(
-                QualityTile::new(facts.resolution_label())
-                    .dynamic_range(facts.range_label())
-                    .emphasized(facts.tier() == Tier::Uhd)
-                    .raised(true)
-                    .compact(true),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .w(Pixels::ZERO)
-                    .min_w_0()
-                    .overflow_hidden()
-                    .flex()
-                    .flex_col()
-                    .gap(s::S2)
-                    .child(
-                        div()
-                            .w_full()
-                            .min_w_0()
-                            .text(TextRole::Body)
-                            .weight(Weight::Semibold)
-                            .text_color(p.ink_1)
-                            .clamp_lines(1)
-                            .child(detail.map_or(title.clone(), |d| format!("{title} \u{b7} {d}"))),
-                    )
-                    .child(facts_line),
-            )
-            .children(trailing)
-            .into_any_element()
+            ]));
+        if phone {
+            let line = || div().w_full().flex().items_center().gap(s::S12);
+            dock.flex_col()
+                .child(line().child(tile).child(text))
+                .child(line().flex_wrap().children(trailing))
+        } else {
+            dock.child(tile).child(text).children(trailing)
+        }
+        .into_any_element()
     }
 }
 
@@ -1138,8 +1145,10 @@ impl RenderOnce for CopyButton {
 }
 
 /// Bottom padding for the list when the dock floats over it.
-pub(super) fn dock_clearance(narrow: bool) -> Pixels {
-    if narrow {
+pub(super) fn dock_clearance(narrow: bool, phone: bool) -> Pixels {
+    if phone {
+        STREAMS_DOCK_CLEARANCE_STACKED
+    } else if narrow {
         STREAMS_DOCK_CLEARANCE
     } else {
         s::S24

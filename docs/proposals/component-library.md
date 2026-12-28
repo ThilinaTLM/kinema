@@ -234,8 +234,8 @@ scroll indicator) are part of the library like any other component. They are
 not an Android fork of it, and the design lab shows them on desktop with
 `--density touch`.
 
-The per-view layouts that use these components are in the
-[responsive proposal](responsive-and-android-support/responsive.md#per-view-layout).
+The per-view layouts that use these components are in
+[UI › Form factors](../architecture/ui.md#form-factors).
 
 ## Design-system changes when this ships
 

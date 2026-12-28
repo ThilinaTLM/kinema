@@ -86,6 +86,15 @@ pub(super) fn motion_hint(os_reduced: bool) -> &'static str {
     }
 }
 
+/// What the chosen input changes, in one line.
+pub(super) fn input_hint(input: InputChoice) -> &'static str {
+    match input {
+        InputChoice::Mouse => "Compact controls for a mouse and keyboard.",
+        InputChoice::Touch => "Larger buttons and rows for fingers.",
+        InputChoice::Tv => "Larger text and buttons, and focus that is always visible.",
+    }
+}
+
 impl SettingsWindow {
     pub(super) fn appearance(
         &self,
@@ -151,6 +160,7 @@ impl SettingsWindow {
                         linear_color_stop(p.surface_3, 0.8),
                     ))
             }));
+        let input = cx.entity().downgrade();
         let reduce = self.settings.reduce_motion == MotionChoice::Always;
         body.child(rows::group_label("Theme", true, &p))
             .child(
@@ -184,6 +194,33 @@ impl SettingsWindow {
                 ),
             )
             .child(strip)
+            .child(rows::group_label("Input", false, &p))
+            .child(
+                div().flex().child(
+                    Segmented::new(
+                        "settings-input",
+                        [
+                            (InputChoice::Mouse, "Mouse".into()),
+                            (InputChoice::Touch, "Touch".into()),
+                            (InputChoice::Tv, "TV".into()),
+                        ],
+                        self.settings.input,
+                    )
+                    .label("Input")
+                    .on_change(move |value, _, cx| {
+                        let _ = input.update(cx, |this, cx| {
+                            this.change("Input", SettingChange::Input(*value), cx)
+                        });
+                    }),
+                ),
+            )
+            .child(
+                div()
+                    .mt(s::S8)
+                    .text_at(TextRole::BodySm, &theme::metrics(cx))
+                    .text_color(p.ink_3)
+                    .child(input_hint(self.settings.input)),
+            )
             .child(
                 div().mt(grid_gap()).child(rows::list(
                     "appearance-motion",

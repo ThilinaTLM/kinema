@@ -46,6 +46,7 @@ mod overlays;
 #[cfg(feature = "ui-probe")]
 mod probe;
 mod registry;
+mod responsive;
 mod search;
 pub(crate) use search::set_hash_window_source;
 mod search_model;
@@ -66,7 +67,7 @@ use diagnostics::*;
 #[allow(unused_imports)]
 use probe::*;
 #[cfg(feature = "ui-probe")]
-pub use probe::{SubtitleScene, run_probe, run_probe_mode, run_subtitle_probe};
+pub use probe::{LabDisplay, SubtitleScene, run_probe, run_probe_mode, run_subtitle_probe};
 #[cfg(all(test, feature = "ui-probe-test"))]
 pub(crate) use registry::open_fixture;
 use registry::*;
@@ -137,13 +138,16 @@ const SUBTITLES: usize = 8;
 const AUDIO: usize = 9;
 const SPEED: usize = 10;
 const FULLSCREEN: usize = 11;
-const MUTE: usize = 12;
-const VOLUME: usize = 13;
-const HELP: usize = 14;
+/// The dock's overflow menu; drawn only when something folds into it.
+const MORE: usize = 12;
+const MUTE: usize = 13;
+const VOLUME: usize = 14;
+const HELP: usize = 15;
 // The Up next card follows the dock; it has no dock slot.
-const UP_NEXT_PLAY: usize = 15;
-const UP_NEXT_CANCEL: usize = 16;
-const CONTROL_COUNT: usize = 17;
+const UP_NEXT_PLAY: usize = 16;
+const UP_NEXT_CANCEL: usize = 17;
+const CONTROL_COUNT: usize = 18;
+const VOLUME_LEVELS: [f64; 7] = [0., 25., 50., 75., 100., 125., 150.];
 const SPEEDS: [f64; 7] = [0.5, 0.75, 1., 1.25, 1.5, 1.75, 2.];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,6 +156,8 @@ enum MenuKind {
     Subtitles,
     Audio,
     Speed,
+    /// What did not fit in the dock row.
+    More,
 }
 type MenuRun = Rc<dyn Fn(&mut PlayerWindow, &mut Context<PlayerWindow>)>;
 struct OpenMenu {
@@ -349,7 +355,7 @@ struct Availability {
 }
 fn control_enabled(index: usize, a: Availability) -> bool {
     match index {
-        CLOSE | FULLSCREEN | HELP => true,
+        CLOSE | FULLSCREEN | HELP | MORE => true,
         TIMELINE | BACK | FORWARD => a.backend && a.seekable,
         // Hidden controls are not drawn at all; a disabled one is drawn, explained
         // and skipped by Tab; a busy one stays enabled but blocks input itself.

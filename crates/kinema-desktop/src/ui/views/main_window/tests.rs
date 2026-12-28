@@ -1261,3 +1261,92 @@ fn the_kind_control_filters_browse_and_its_search(cx: &mut TestAppContext) {
         }
     }
 }
+
+/// Phone and TV widths: the header folds, and what folded stays reachable.
+#[gpui::test]
+fn a_phone_header_opens_search_and_the_folded_panels(cx: &mut TestAppContext) {
+    let (_, main) = fixture_window(cx);
+    cx.update(|cx| theme::set_density(theme::Density::Touch, cx));
+    let mut visual = VisualTestContext::from_window(main.into(), cx);
+    visual.simulate_resize(size(px(360.), px(780.)));
+    // The fixture's query would keep the search field open.
+    type_in_search(main, "", cx);
+    draw(main, cx);
+    for selector in ["scope-chip", "kind-chip", "open-search", "toolbar-global"] {
+        let bounds = visual.debug_bounds(selector).expect(selector);
+        assert!(
+            bounds.left() >= px(0.) && bounds.right() <= px(360.),
+            "{selector} {bounds:?}"
+        );
+    }
+    assert!(visual.debug_bounds("scope-toggle").is_none());
+
+    // Search takes the row; leaving it empty gives the row back.
+    let open = visual.debug_bounds("open-search").expect("search button");
+    visual.simulate_click(open.center(), Modifiers::default());
+    draw(main, cx);
+    assert!(visual.debug_bounds("scope-chip").is_none());
+    let search = main.read_with(cx, |v, _| v.search.clone()).unwrap();
+    main.update(cx, |_, window, cx| {
+        assert!(
+            search
+                .read(cx)
+                .focus_handle(cx)
+                .contains_focused(window, cx)
+        );
+    })
+    .unwrap();
+    let close = visual.debug_bounds("close-search").expect("close button");
+    visual.simulate_click(close.center(), Modifiers::default());
+    draw(main, cx);
+    assert!(visual.debug_bounds("scope-chip").is_some());
+
+    // The Transfers and Notifications panels open without their own buttons,
+    // and closing one returns focus to the menu button.
+    for transfers in [true, false] {
+        let handle = main
+            .read_with(cx, |v, _| {
+                let panel = if transfers {
+                    &v.transfers_popover
+                } else {
+                    &v.notifications_popover
+                };
+                panel.borrow().clone().expect("panel handle")
+            })
+            .unwrap();
+        main.update(cx, |_, window, cx| handle.show(window, cx))
+            .unwrap();
+        draw(main, cx);
+        assert!(cx.update(|cx| handle.is_open(cx)));
+        main.update(cx, |_, window, cx| handle.dismiss(window, cx))
+            .unwrap();
+        draw(main, cx);
+        assert!(!cx.update(|cx| handle.is_open(cx)));
+        main.update(cx, |v, window, _| assert!(v.more_focus.is_focused(window)))
+            .unwrap();
+    }
+}
+
+#[gpui::test]
+fn scope_and_kind_menus_switch_the_page_on_a_phone(cx: &mut TestAppContext) {
+    let (coordinator, main) = fixture_window(cx);
+    let mut visual = VisualTestContext::from_window(main.into(), cx);
+    visual.simulate_resize(size(px(360.), px(780.)));
+    type_in_search(main, "", cx);
+    draw(main, cx);
+    let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
+    // The third page and the third kind, by keyboard.
+    for (chip, steps) in [
+        ("kind-chip", "down down enter"),
+        ("scope-chip", "end enter"),
+    ] {
+        let bounds = visual.debug_bounds(chip).expect(chip);
+        visual.simulate_click(bounds.center(), Modifiers::default());
+        draw(main, cx);
+        cx.simulate_keystrokes(main.into(), "home");
+        cx.simulate_keystrokes(main.into(), steps);
+        draw(main, cx);
+    }
+    coordinator.read_with(cx, |c, _| assert_eq!(c.kind, LibraryKind::Series));
+    assert_eq!(browse.read_with(cx, |b, _| b.scope()), Scope::MyKinema);
+}

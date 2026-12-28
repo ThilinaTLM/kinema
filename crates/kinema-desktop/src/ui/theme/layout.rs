@@ -169,6 +169,15 @@ pub mod detail {
     /// Phone widths: the poster is ~28 % of the window, at least this wide.
     pub const HERO_POSTER_PHONE_FRACTION: f32 = 0.28;
     pub const HERO_POSTER_PHONE_MIN: Pixels = px(80.);
+    /// Short windows (landscape phones): a small poster so the primary
+    /// action stays above the fold.
+    pub const HERO_POSTER_SHORT: Pixels = px(112.);
+    /// Overview lines in the hero of a short window and on TV (lines, not
+    /// pixels), so the actions are not pushed down.
+    pub const HERO_OVERVIEW_LINES_SHORT: usize = 2;
+    pub const HERO_OVERVIEW_LINES_TV: usize = 3;
+    /// Clearance under the list for the phone dock, which has two rows.
+    pub const STREAMS_DOCK_CLEARANCE_STACKED: Pixels = px(152.);
     pub const HERO_POSTER_MIN: Pixels = px(160.);
     pub const HERO_POSTER_MAX: Pixels = px(240.);
     /// Streams inspector: a fraction of the frame within bounds.
@@ -213,9 +222,28 @@ pub mod poster {
     pub const POSTER_ASPECT: f32 = 1.5;
 }
 
+/// The main window itself.
+pub mod main_window {
+    use gpui::{Pixels, px};
+    /// The phone layout's width: every layout can be reached by resizing.
+    pub const MIN_WIDTH: Pixels = px(360.);
+    pub const MIN_HEIGHT: Pixels = px(480.);
+}
+
 /// The main-window header (`ui::blocks::toolbar`).
 pub mod header {
     use gpui::{Pixels, px};
+    /// Width budgets of the header groups whose size comes from their text.
+    /// `main_window::header_fit` adds them up to decide what folds; they are
+    /// upper bounds, so a row that fits on paper fits on screen.
+    pub const SCOPE_TABS_BUDGET: Pixels = px(250.);
+    pub const KIND_LABELS_BUDGET: Pixels = px(196.);
+    pub const FILTERS_LABEL_BUDGET: Pixels = px(100.);
+    /// The transfer rate beside the Transfers glyph while downloading.
+    pub const TRANSFER_RATE_BUDGET: Pixels = px(76.);
+    /// Header inset at phone width. The end buttons pad their glyphs, so
+    /// the glyphs still line up with the page.
+    pub const COMPACT_INSET: Pixels = super::super::space::S8;
     /// Logo tile (the lit lamp mark at the start of the Browse header) and
     /// its glyph.
     pub const LOGO: Pixels = px(26.);
@@ -347,6 +375,35 @@ pub mod transfers {
     use gpui::{Pixels, px};
     pub const PANEL_WIDTH: Pixels = px(352.);
     pub const LIST_MAX_HEIGHT: Pixels = px(336.);
+    /// Window height the header and the Transfers panel's title, usage line
+    /// and actions need around the session list.
+    pub const PANEL_RESERVE: Pixels = px(262.);
+    /// The same around the notification list, which has less below it.
+    pub const NOTIFICATION_RESERVE: Pixels = px(172.);
+    /// What the **Stop serving?** confirmation adds below the list.
+    pub const STOP_CONFIRM_RESERVE: Pixels = px(120.);
+    /// The shortest list still worth scrolling.
+    pub const LIST_MIN_HEIGHT: Pixels = px(72.);
+
+    /// A panel list's height in a window of `height` that needs `reserve` for
+    /// everything else, so the actions around it stay in view.
+    pub fn list_height(height: Pixels, reserve: Pixels, design_max: Pixels) -> Pixels {
+        (height - reserve).max(LIST_MIN_HEIGHT).min(design_max)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn lists_shrink_only_in_short_windows() {
+            let at = |height| list_height(px(height), PANEL_RESERVE, LIST_MAX_HEIGHT);
+            assert_eq!(at(900.), LIST_MAX_HEIGHT);
+            assert_eq!(at(680.), LIST_MAX_HEIGHT);
+            assert_eq!(at(360.), px(98.));
+            assert_eq!(at(240.), LIST_MIN_HEIGHT);
+        }
+    }
 }
 
 pub mod player {
@@ -367,8 +424,14 @@ pub mod player {
     pub const VOLUME_THUMB: Pixels = px(13.);
     pub const WINDOW_WIDTH: Pixels = px(1100.);
     pub const WINDOW_HEIGHT: Pixels = px(680.);
-    pub const MIN_WIDTH: Pixels = px(720.);
-    pub const MIN_HEIGHT: Pixels = px(440.);
+    /// The smallest window the chrome fits: a phone's width, and title bar,
+    /// timeline and one control row with video left between them.
+    pub const MIN_WIDTH: Pixels = px(360.);
+    pub const MIN_HEIGHT: Pixels = px(240.);
+    /// Dock status narrower than this moves to the timeline row.
+    pub const STATUS_MIN_WIDTH: Pixels = px(160.);
+    /// Height of the **Up next** card, so the volume panel stays clear of it.
+    pub const UP_NEXT_ESTIMATE: Pixels = px(140.);
     /// Scrub rail thickness and its knob, at rest / while hovered or dragged.
     pub const TIMELINE_TRACK: Pixels = px(4.);
     pub const TIMELINE_TRACK_ACTIVE: Pixels = px(6.);
@@ -522,6 +585,9 @@ pub mod overlay {
 pub mod streams {
     use super::super::space;
     use gpui::{Pixels, px};
+    /// Windows shorter than this (landscape phones, TV) get a one-line
+    /// Streams header, so the cards keep the height.
+    pub const SHORT_HEADER_BELOW: Pixels = px(600.);
     /// Space between stream cards in the list.
     pub const CARD_GAP: Pixels = space::S6;
     /// Account column: "In AllDebrid" or "Checking".

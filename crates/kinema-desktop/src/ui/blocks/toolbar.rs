@@ -52,6 +52,7 @@ pub struct Toolbar {
     inset: Option<Pixels>,
     center_width: Pixels,
     center_min_width: Pixels,
+    center_fills: bool,
     controls: Option<WindowControls>,
     scrolled: Option<ScrollProbe>,
 }
@@ -69,6 +70,7 @@ impl Toolbar {
             inset: None,
             center_width: SEARCH_WIDTH,
             center_min_width: SEARCH_MIN_WIDTH,
+            center_fills: false,
             controls: None,
             scrolled: None,
         }
@@ -104,6 +106,11 @@ impl Toolbar {
         self.center_min_width = min;
         self
     }
+    /// The center takes all the width the sides leave (an open phone search).
+    pub fn center_fills(mut self) -> Self {
+        self.center_fills = true;
+        self
+    }
     pub fn trailing(mut self, child: impl IntoElement) -> Self {
         self.trailing.push(child.into_any_element());
         self
@@ -132,7 +139,13 @@ impl RenderOnce for Toolbar {
         let rule_after_trailing = has_controls && !self.trailing.is_empty();
         // Sides never shrink below their controls: the center (search)
         // yields first, down to its minimum width.
-        let side = || div().flex_1().flex().items_center();
+        let fills = self.center_fills;
+        let side = || {
+            div()
+                .map(|el| if fills { el.flex_none() } else { el.flex_1() })
+                .flex()
+                .items_center()
+        };
         let scrolled = self.scrolled;
         let edge = canvas(
             |_, _, _| (),
@@ -166,23 +179,31 @@ impl RenderOnce for Toolbar {
             .occlude()
             .flex()
             .items_center()
-            .gap(space::S16)
+            .gap(if fills { space::S8 } else { space::S16 })
             .px(self.inset.unwrap_or(m.page_inset.x))
             .when(leading_inset > Pixels::ZERO, |el| el.pl(leading_inset))
             .when(frame.header_is_titlebar(), |el| {
                 el.child(window_frame::DragRegion::new("toolbar-drag"))
             })
             .child(edge)
-            .child(
-                side()
-                    .gap(header::LEADING_GAP)
-                    .children(self.leading.into_iter().map(solid)),
-            )
+            .when(!fills || !self.leading.is_empty(), |el| {
+                el.child(
+                    side()
+                        .gap(header::LEADING_GAP)
+                        .children(self.leading.into_iter().map(solid)),
+                )
+            })
             .when_some(self.center, |el, center| {
                 el.child(
                     div()
                         .flex_shrink(1.)
-                        .w(self.center_width)
+                        .map(|el| {
+                            if fills {
+                                el.flex_1()
+                            } else {
+                                el.w(self.center_width)
+                            }
+                        })
                         .min_w(if frame.draws_controls() {
                             self.center_min_width.min(SEARCH_MIN_WIDTH_FRAMED)
                         } else {
@@ -332,6 +353,7 @@ pub struct ToolbarChip {
     open: bool,
     compact: bool,
     chevron: bool,
+    text_only: bool,
 }
 impl ToolbarChip {
     pub fn new(icon: IconName, label: impl Into<SharedString>) -> Self {
@@ -342,7 +364,13 @@ impl ToolbarChip {
             open: false,
             compact: false,
             chevron: false,
+            text_only: false,
         }
+    }
+    /// No glyph: the label says it all and width is scarce (phone header).
+    pub fn text_only(mut self) -> Self {
+        self.text_only = true;
+        self
     }
     /// Number of active (non-default) choices behind this chip; zero hides it.
     pub fn count(mut self, count: usize) -> Self {
@@ -390,7 +418,9 @@ impl RenderOnce for ToolbarChip {
                 el.min_w(height).px(space::S6).justify_center()
             })
             .when(!self.compact, |el| el.px(controls::BUTTON_PAD_SM))
-            .child(Icon::new(self.icon).size(m.icon_sm).color(p.ink_2))
+            .when(!self.text_only, |el| {
+                el.child(Icon::new(self.icon).size(m.icon_sm).color(p.ink_2))
+            })
             .when(!self.compact, |el| {
                 el.child(
                     div()
@@ -433,6 +463,22 @@ impl RenderOnce for ToolbarChip {
             });
         fill.apply(face, "toolbar-chip-fill", hovered, true, FEEDBACK, cx)
     }
+}
+
+/// The lamp dot in a header button's top-right corner: something unread or
+/// running behind it (the button's name says what). Its host is `relative`.
+pub fn activity_dot(p: &crate::ui::theme::Palette) -> Div {
+    div()
+        .absolute()
+        .top(header::DOT_INSET)
+        .right(header::DOT_INSET)
+        .size(header::DOT)
+        .rounded(radius::PILL)
+        .bg(p.accent)
+        .shadow(vec![
+            BoxShadow::new(Pixels::ZERO, Pixels::ZERO, p.canvas).spread_radius(header::DOT_RING),
+            lighting::marker(p).remove(0),
+        ])
 }
 
 /// Header notifications trigger face: a ghost bell with a lamp dot while
@@ -481,22 +527,7 @@ impl RenderOnce for NotificationBell {
                     p.ink_2
                 },
             ))
-            .when(self.unread > 0, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .top(header::DOT_INSET)
-                        .right(header::DOT_INSET)
-                        .size(header::DOT)
-                        .rounded(radius::PILL)
-                        .bg(p.accent)
-                        .shadow(vec![
-                            BoxShadow::new(Pixels::ZERO, Pixels::ZERO, p.canvas)
-                                .spread_radius(header::DOT_RING),
-                            lighting::marker(&p).remove(0),
-                        ]),
-                )
-            });
+            .when(self.unread > 0, |el| el.child(activity_dot(&p)));
         ghost_fill(self.open, cx).apply(
             face,
             "notifications-bell-fill",

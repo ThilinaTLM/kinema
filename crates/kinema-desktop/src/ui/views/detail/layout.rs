@@ -1,7 +1,7 @@
 //! Pure presentation policy for the detail overview: the "Details" rows, the
 //! "At a glance" rows, the hero meta line, and responsive layout decisions. Nothing
 //! here touches GPUI, so it is unit-tested directly.
-use crate::ui::theme::layout::{breakpoints, detail, thresholds};
+use crate::ui::theme::layout::{SizeClass, breakpoints, detail, thresholds};
 use crate::ui::theme::typography::TextRole;
 use gpui::{Pixels, px};
 use kinema_core::catalog::TitleFacts;
@@ -14,6 +14,32 @@ pub(super) const CAST_ROWS_COLLAPSED: usize = 2;
 pub(super) struct HeroLayout {
     pub poster: Pixels,
     pub overview_max: Pixels,
+}
+/// How the hero is arranged for a window. `ten_foot` is the TV type step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct HeroArrangement {
+    /// Phone widths: the story runs full width under the poster and title.
+    pub stacked: bool,
+    /// Short windows and TV: actions right after the meta line.
+    pub actions_first: bool,
+    /// Short windows: a small poster.
+    pub short_poster: bool,
+    pub overview_lines: Option<usize>,
+}
+pub(super) fn hero_arrangement(class: SizeClass, ten_foot: bool) -> HeroArrangement {
+    let short = class.compact_height;
+    HeroArrangement {
+        stacked: class.is_compact(),
+        actions_first: short || ten_foot,
+        short_poster: short && !class.is_compact(),
+        overview_lines: if short {
+            Some(detail::HERO_OVERVIEW_LINES_SHORT)
+        } else if ten_foot {
+            Some(detail::HERO_OVERVIEW_LINES_TV)
+        } else {
+            None
+        },
+    }
 }
 pub(super) fn compact_actions(viewport: Pixels) -> bool {
     viewport < thresholds::DETAIL_ACTIONS_COMPACT_BELOW
@@ -343,6 +369,24 @@ mod tests {
     fn toggles_collapse_below_900() {
         assert!(compact_actions(px(899.)));
         assert!(!compact_actions(px(900.)));
+    }
+
+    #[test]
+    fn hero_arrangement_follows_the_window_class() {
+        let at = |w: f32, h: f32, tv| {
+            hero_arrangement(SizeClass::for_size(gpui::size(px(w), px(h))), tv)
+        };
+        let desktop = at(1440., 900., false);
+        assert!(!desktop.stacked && !desktop.actions_first && !desktop.short_poster);
+        assert_eq!(desktop.overview_lines, None);
+        assert!(at(360., 780., false).stacked);
+        assert!(!at(800., 1280., false).stacked);
+        let landscape = at(780., 360., false);
+        assert!(!landscape.stacked && landscape.actions_first && landscape.short_poster);
+        assert_eq!(landscape.overview_lines, Some(2));
+        let tv = at(960., 540., true);
+        assert!(tv.actions_first && !tv.stacked && !tv.short_poster);
+        assert_eq!(tv.overview_lines, Some(3));
     }
 
     fn facts() -> TitleFacts {

@@ -177,6 +177,7 @@ impl Render for DataCleanupWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *theme::palette(cx);
         let m = theme::metrics(cx);
+        let safe = crate::ui::views::settings::overscan(&m);
         let corners = window_frame::frame_corners(window, cx);
         let titlebar = window_frame::frame_kind(window, cx).header_is_titlebar();
         let compact = theme::layout::window_class(window).is_compact();
@@ -192,7 +193,7 @@ impl Render for DataCleanupWindow {
                 Toolbar::new()
                     .leading(
                         div()
-                            .text(TextRole::Title)
+                            .text_at(TextRole::Title, &m)
                             .weight(Weight::Semibold)
                             .text_color(p.ink_1)
                             .child("Kinema"),
@@ -217,8 +218,18 @@ impl Render for DataCleanupWindow {
                         .flex()
                         .flex_col()
                         .gap(s::S4)
-                        .child(div().text(TextRole::Title).text_color(p.ink_1).child(title))
-                        .child(div().text(TextRole::Body).text_color(p.ink_2).child(body))
+                        .child(
+                            div()
+                                .text_at(TextRole::Title, &m)
+                                .text_color(p.ink_1)
+                                .child(title),
+                        )
+                        .child(
+                            div()
+                                .text_at(TextRole::Body, &m)
+                                .text_color(p.ink_2)
+                                .child(body),
+                        )
                         .child(div().mt(s::S4).flex().flex_col().gap(s::S2).children(
                             targets.into_iter().enumerate().map(|(row, target)| {
                                 let label = target_label(target);
@@ -238,7 +249,7 @@ impl Render for DataCleanupWindow {
                                         div()
                                             .flex_1()
                                             .min_w_0()
-                                            .text(TextRole::Mono)
+                                            .text_at(TextRole::Mono, &m)
                                             .text_color(p.ink_2)
                                             .child(label),
                                     )
@@ -246,7 +257,7 @@ impl Render for DataCleanupWindow {
                                         el.child(
                                             div()
                                                 .flex_none()
-                                                .text(TextRole::Caption)
+                                                .text_at(TextRole::Caption, &m)
                                                 .text_color(p.err)
                                                 .child("Not deleted"),
                                         )
@@ -273,8 +284,8 @@ impl Render for DataCleanupWindow {
             .w_full()
             .max_w(metrics_of::CONTENT_MAX_WIDTH)
             .mx_auto()
-            .px(if compact { s::S16 } else { s::S24 })
-            .py(s::S24)
+            .px(if compact { s::S16 } else { s::S24 }.max(safe.x))
+            .py(s::S24.max(safe.y))
             .flex()
             .flex_col()
             .gap(s::S20)
@@ -285,11 +296,11 @@ impl Render for DataCleanupWindow {
                     .gap(s::S8)
                     .child(
                         div()
-                            .text(TextRole::Headline)
+                            .text_at(TextRole::Headline, &m)
                             .text_color(p.ink_1)
                             .child(TITLE),
                     )
-                    .child(div().text(TextRole::Body).text_color(p.ink_2).child(
+                    .child(div().text_at(TextRole::Body, &m).text_color(p.ink_2).child(
                         "To continue, Kinema deletes it and starts fresh. Exit changes nothing, \
                          and Kinema asks again next time.",
                     )),
@@ -319,8 +330,9 @@ impl Render for DataCleanupWindow {
             .w_full()
             .max_w(metrics_of::CONTENT_MAX_WIDTH)
             .mx_auto()
-            .px(if compact { s::S16 } else { s::S24 })
-            .py(s::S16)
+            .px(if compact { s::S16 } else { s::S24 }.max(safe.x))
+            .pt(s::S16)
+            .pb(s::S16.max(safe.y))
             .flex()
             .justify_end()
             .gap(s::S8)
@@ -347,7 +359,7 @@ impl Render for DataCleanupWindow {
             .flex_col()
             .text_color(p.ink_1)
             .font_family(typography::UI_FAMILY)
-            .text(TextRole::Body)
+            .text_at(TextRole::Body, &m)
             .child(
                 div().flex_1().min_h_0().child(
                     ScrollArea::new("cleanup-scroll", self.scroll.clone())

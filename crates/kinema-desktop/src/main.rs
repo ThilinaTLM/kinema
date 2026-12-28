@@ -44,7 +44,7 @@ fn run_desktop() -> ExitCode {
 }
 
 fn open_main(failed: &Rc<Cell<bool>>, cx: &mut gpui::App) {
-    use ::gpui::{AppContext, px, size};
+    use ::gpui::{AppContext, size};
     use kinema_desktop::ui;
     // MainWindow installs the strong app-global coordinator owner and
     // separate Main-close / explicit-Quit routes. Settings stays independent.
@@ -62,7 +62,10 @@ fn open_main(failed: &Rc<Cell<bool>>, cx: &mut gpui::App) {
         })
         .ok()
         .map(|image| std::sync::Arc::new(image.into_rgba8())),
-        window_min_size: Some(size(px(960.), px(600.))),
+        window_min_size: Some(size(
+            ui::theme::layout::main_window::MIN_WIDTH,
+            ui::theme::layout::main_window::MIN_HEIGHT,
+        )),
         titlebar: Some(gpui::TitlebarOptions {
             title: Some("Kinema Next".into()),
             ..Default::default()

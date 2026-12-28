@@ -69,11 +69,44 @@ The global capsule holds the transfers status, the
 Refresh, About, Quit). **Filters** is the only home for
 advanced options, so the header never grows. Facets are never faked: if the
 primary provider can't filter server-side, Kinema offers only "sort loaded
-results" and says why. Below 1100 px (`HEADER_COMPACT_BELOW`) the header is
-compact: the logo is hidden, the kind control shows glyphs only
-(`Segmented::icon_only`), chips become icon-only, and every control keeps its
-accessible name. At phone widths the trailing controls can still run past the
-right edge; Kinema is a desktop app and this is a known gap.
+results" and says why. The header is always
+one row. What it shows is one pure decision, `main_window::header_fit(width,
+metrics, frame)`; as room runs out it takes these steps in order:
+
+1. **Glyphs.** The logo is hidden, the kind control shows glyphs only
+   (`Segmented::icon_only`) and chips become icon-only. Always below 1100 px
+   (`HEADER_COMPACT_BELOW`).
+2. **Folded tools.** Transfers, notifications and Settings move to the top of
+   the ⋯ menu. A dot on ⋯ and its accessible name report unread
+   notifications and running transfers. Both panels then open from ⋯.
+3. **Search button.** Search becomes a button that opens the field over the
+   row, with a Close button. A non-empty search keeps the field open; leaving
+   it empty closes it.
+4. **Phone** (below 600 px). Page and kind are chips that open menus, and
+   Close is the only window control drawn.
+
+Detail and Streams keep the global tools until phone width. Every control keeps
+its accessible name in every form. There is no bottom bar.
+
+### Form factors
+
+One UI serves phone, tablet, laptop, desktop and TV sizes. Two independent
+inputs decide the layout ([design system](design-system.md#layout-themelayout)):
+
+- **Size decides structure.** Views follow the window's `SizeClass` or measured
+  width, live, so every layout can be reached by resizing. The main window's
+  minimum is 360×480 (`layout::main_window`).
+- **Input decides sizes.** Settings › Appearance › **Input** (Mouse, Touch or
+  TV) sets the density: targets, type, page insets and focus visibility. Mouse
+  is the default. It is an explicit choice because a desktop OS cannot tell a
+  TV from a monitor, and switching on the last input event would make the
+  layout jump.
+- At TV density focus is always visible, disabled controls can take focus (a
+  remote cannot hover for the reason), and pages keep the overscan-safe inset.
+
+Arrow keys do not yet move focus between regions of a page, and touch gestures
+beyond tap and scroll are not designed; see
+[input models](../proposals/responsive-and-android-support/input.md).
 
 ### Window frame
 
@@ -204,6 +237,12 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   narrow), tagline, overview and actions. Nothing sits in a right-hand panel.
   It is followed by a borderless **Details** block, a cast grid and similar
   titles. Carousels are not used.
+- **The hero adapts** (`detail::layout::hero_arrangement`). On a phone the
+  poster sits beside the overline, title and meta line only; facts, story and
+  actions run the full width below, the primary action fills its row, and Copy
+  title joins the action row. In short windows and at TV density the actions
+  come right after the meta line and the overview is shorter, so the primary
+  action shows without scrolling.
 - **Details** are caption-over-value columns that wrap with the width (no
   cards or group titles). They list only facts the hero does not already show:
   movies show writers, studios and countries; series show creators, writers,
@@ -275,6 +314,10 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   match** / **Close match**, and selects the first. Sort preferences do not apply
   while it is ranked. Back or Esc from a player window's list returns that
   window's control to Enabled; picking a stream there plays into that window.
+- **Short windows** (`detail`/`streams` layout tokens) spend their height on
+  the list. Below 600 px high the hero is one line and the play dock sits under
+  the list instead of floating over it. Below 480 px high the title and filter
+  row scroll away with the list, and quality moves into Filters.
 - **Layout.** A compact hero, then one filter row: **filters on the left**
   (quality tabs with counts, the **Filters** popover, the active filters as
   removable chips, and Clear when there are several), **the count and Sort on
@@ -341,7 +384,7 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   `layout::streams::CARDS_PAGE` cards and the list scrolls; arrows past the
   last drawn card extend it the same way. Changing a filter, quality or sort
   goes back to what fits.
-- **Single-click selects. Double-click, Enter, the card's play disc or the
+- **Single-click selects. Double-click, Enter, the card's play disc (pointer density only) or the
   Play button prepares inline.** There is no modal Play sheet. A frame ≥ 1040 px gets a side
   inspector with the play controls, and narrower windows get a bottom play dock.
   Starting another stream, or leaving the page, cancels the preparation.
@@ -350,12 +393,17 @@ The `ui::blocks::window_frame` block owns all of it; views only place
 
 - The **Transfers popover** lists sessions and the cache line. Copy is truthful:
   "Launch requested", never "Playing". Stop releases the session and does not
-  kill the player. Cleanup reports freed and protected bytes.
+  kill the player. Cleanup reports freed and protected bytes. At TV density
+  selecting a session row plays it again, because a remote has no secondary
+  click.
 - The **Settings window** has a sidebar with an icon per section: Services
   (default), Playback, Storage, Appearance, Shortcuts and About. At phone width
   the sidebar is a full-width list and a section opens full width with Back
   (in the title row). Opened from the menu it shows Services (the list on
   phones); a destination (`SettingsDestination`) opens its section.
+  At TV density Right moves from the sidebar into the page and Left back; pages
+  without controls (Shortcuts, About) are one focusable region that scrolls with
+  the arrow keys.
 - **Quiet rows.** Every list uses the row grid in `settings/rows.rs`: a 32 px
   leading slot, a fixed-width name column, a status column (dot + words) and
   one action flush right; a setting's control spans status and action. A row
@@ -382,7 +430,7 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   [data](data.md#portability-export). An unreadable total says so; it is
   never shown as an empty cache.
 - **Appearance:** theme cards with previews (Dark, Light, System), poster size
-  with a live preview strip, and Reduce animations; with it off, motion follows
+  with a live preview strip, [Input](#form-factors), and Reduce animations; with it off, motion follows
   the OS, and its ⓘ says what the OS currently asks for. All apply live.
 - **Shortcuts:** one keycap card per group of player shortcuts; the ⓘ says
   they apply only to the Kinema player.
@@ -439,6 +487,10 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   `settings-playback`, `-playback-subtitles`, `-playback-custom`,
   `settings-storage`, `settings-appearance`, `settings-shortcuts`,
   `settings-about`.
+- The **player window** shrinks to 360×240 with one timeline row and one
+  control row. Controls that do not fit fold into a **More** menu, least
+  needed first (`player::responsive`, pure and tested); play and both skips
+  always show. Volume joins More when its slider has no room.
 - The player's **subtitle search sheet** (subtitle menu → **Search online**) is a
   `Sheet` over the video: language filter, optional title field, ranked results
   with badges, the remaining allowance, and one distinct state per outcome

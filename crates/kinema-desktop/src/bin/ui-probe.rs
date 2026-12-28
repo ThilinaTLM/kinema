@@ -1,5 +1,8 @@
 //! Offline native v3 lab; see docs/architecture/development.md.
-use kinema_desktop::{player::PlayerChoice, ui::views::player};
+use kinema_desktop::{
+    player::PlayerChoice,
+    ui::{theme::Density, views::player},
+};
 
 #[derive(Debug, PartialEq)]
 struct PlayerProbeArgs {
@@ -68,12 +71,11 @@ fn parse_player_probe(args: &[String]) -> Result<Option<PlayerProbeArgs>, &'stat
             .and_then(|(width, height)| {
                 Some([width.parse::<f32>().ok()?, height.parse::<f32>().ok()?])
             })
-            .filter(|dimensions| {
-                dimensions
-                    .iter()
-                    .all(|value| value.is_finite() && *value >= 320.)
+            // The smallest size the lab and the player window take.
+            .filter(|[width, height]| {
+                width.is_finite() && height.is_finite() && *width >= 320. && *height >= 240.
             })
-            .ok_or("--size must be WIDTHxHEIGHT, each finite and at least 320")?,
+            .ok_or("--size must be WIDTHxHEIGHT, finite and at least 320x240")?,
         None => [1100., 680.],
     };
     let stress_resize = args.iter().any(|arg| arg == "--stress-resize");
@@ -89,6 +91,21 @@ fn parse_player_probe(args: &[String]) -> Result<Option<PlayerProbeArgs>, &'stat
         stress_resize,
         subtitles,
     }))
+}
+
+/// `--lab` (the UI driver): keep the fixture open with its density and motion.
+fn lab_display(args: &[String]) -> Option<player::LabDisplay> {
+    args.iter()
+        .any(|arg| arg == "--lab")
+        .then(|| player::LabDisplay {
+            density: args
+                .iter()
+                .position(|arg| arg == "--density")
+                .and_then(|index| args.get(index + 1))
+                .and_then(|name| Density::from_name(name))
+                .unwrap_or_default(),
+            reduce_motion: args.iter().any(|arg| arg == "--reduce-motion"),
+        })
 }
 
 fn probe_log_filter(value: Option<&str>) -> tracing_subscriber::EnvFilter {
@@ -140,7 +157,8 @@ fn main() {
         eprintln!("player probe: category=tracing-subscriber-already-set");
     }
     let successful = if let Some(scene) = probe.subtitles {
-        player::run_subtitle_probe(scene, probe.seconds, probe.light, probe.dimensions)
+        let lab = lab_display(&args);
+        player::run_subtitle_probe(scene, probe.seconds, probe.light, probe.dimensions, lab)
     } else if probe.native {
         player::run_probe_mode(
             probe.media,

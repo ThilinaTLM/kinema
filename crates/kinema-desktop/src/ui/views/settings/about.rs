@@ -32,6 +32,7 @@ const LICENSES: [(&str, &str); 5] = [
 
 impl SettingsWindow {
     pub(super) fn about(&self, body: Div, p: theme::Palette, cx: &Context<Self>) -> Div {
+        let m = theme::metrics(cx);
         let version = version_line();
         let detail = version
             .strip_prefix("Kinema ")
@@ -73,7 +74,7 @@ impl SettingsWindow {
                     .min_w_0()
                     .child(
                         div()
-                            .text(TextRole::Headline)
+                            .text_at(TextRole::Headline, &m)
                             .weight(Weight::Bold)
                             .child("Kinema"),
                     )
@@ -158,12 +159,12 @@ fn tmdb_line(p: &theme::Palette) -> Div {
                 .h(theme::layout::settings::TMDB_LOGO_HEIGHT)
                 .object_fit(ObjectFit::Contain),
         )
-        .child(
+        .child(rows::Stepped(
+            TextRole::BodySm,
             div()
-                .text(TextRole::BodySm)
                 .text_color(p.ink_3)
                 .child("Uses the TMDB API but is not endorsed or certified by TMDB."),
-        )
+        ))
 }
 
 /// The TMDB logo and notice required by TMDB's terms (the welcome sheet).

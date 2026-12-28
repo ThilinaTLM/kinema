@@ -1060,7 +1060,15 @@ impl PlayerWindow {
         let desired = subtitle_position(
             self.chrome_visible(window),
             // Controls, bottom inset and the fade above them, so subtitles are not dimmed.
-            f32::from(dock + DOCK_BOTTOM_INSET + DOCK_FADE + s::S8),
+            f32::from(
+                dock + responsive::insets(
+                    crate::ui::blocks::window_frame::content_size(window, cx).width,
+                    metrics(cx).density,
+                )
+                .bottom
+                    + DOCK_FADE
+                    + s::S8,
+            ),
             f32::from(crate::ui::blocks::window_frame::content_size(window, cx).height),
         );
         if self.subtitle_position != Some(desired) {
@@ -1137,12 +1145,16 @@ impl PlayerWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let (fit, volume) = self.dock_layout(window, cx);
         let mut order = vec![self.surface_focus.clone()];
         order.extend(
             self.controls
                 .iter()
                 .enumerate()
-                .filter(|(i, _)| control_enabled(*i, self.availability()))
+                .filter(|(i, _)| {
+                    control_enabled(*i, self.availability())
+                        && responsive::control_drawn(*i, fit, volume.is_some())
+                })
                 .map(|(_, focus)| focus.clone()),
         );
         let current = order
@@ -1279,6 +1291,13 @@ impl Render for PlayerWindow {
         let p = Palette::cinema();
         let visible = self.chrome_visible(window);
         self.chrome_was_visible = visible;
+        // A resize can fold the focused control; keep keyboard focus on screen.
+        let (fit, volume) = self.dock_layout(window, cx);
+        if self.controls.iter().enumerate().any(|(i, focus)| {
+            focus.is_focused(window) && !responsive::control_drawn(i, fit, volume.is_some())
+        }) {
+            self.surface_focus.focus(window, cx);
+        }
         let failed = self.failed();
         let handoff_message = handoff::handoff_message(self.handoff).filter(|_| failed);
         let handoff_actions = if failed {
@@ -1288,6 +1307,13 @@ impl Render for PlayerWindow {
         };
         let entity = cx.weak_entity();
         let has_video = self.has_video();
+        let width = crate::ui::blocks::window_frame::content_size(window, cx).width;
+        let diagnostics_inset = if metrics(cx).density == crate::ui::theme::Density::Tv {
+            responsive::insets(width, crate::ui::theme::Density::Tv).side
+        } else {
+            s::S16
+        };
+        let diagnostics_width = player::DIAGNOSTICS_MAX_WIDTH.min(width - diagnostics_inset * 2.);
         let corners = crate::ui::blocks::window_frame::frame_corners(window, cx);
         crate::ui::blocks::window_frame::WindowFrame::new().child(crate::ui::blocks::window_frame::rounded_to_frame(div(), corners).id("kinema-player").key_context("KinemaPlayer").relative().size_full().overflow_hidden().bg(p.canvas).text_color(p.ink_1).font_family(typography::UI_FAMILY)
             .on_action(cx.listener(|view, _: &TogglePlayback, window, cx| view.shortcut(Sid::TogglePlayback, window, cx)))
@@ -1384,7 +1410,7 @@ impl Render for PlayerWindow {
                 let unavailable = self.progress.as_ref().is_some_and(|p| p.phase == ProgressPhase::Unavailable);
                 let first_play = self.progress.as_ref().is_some_and(|p| p.usable_checkpoint().is_none());
                 let mismatch = self.progress.as_ref().is_some_and(|p| p.phase == ProgressPhase::Mismatch);
-                element.child(div().absolute().inset_0().occlude().bg(p.scrim).flex().flex_col().items_center().justify_center().gap(s::S16)
+                element.child(div().absolute().inset_0().occlude().bg(p.scrim).flex().flex_col().items_center().justify_center().gap(s::S16).px(s::S16).text_center()
                     .child(div().text(TextRole::Headline).weight(Weight::Semibold).child(if unavailable && first_play { "Playback could not start" } else if unavailable { "Saved position cannot be resumed" } else if mismatch { "This source has a different duration" } else { "Resume this replay?" }))
                     .child(div().text(TextRole::Body).child(if unavailable && first_play { "Playback readiness could not be confirmed. Retry, or try playing without saving progress." } else if unavailable { "Playback readiness or resume could not be confirmed. Your saved progress is unchanged." } else if mismatch { "Resume at the saved time, or start over. Your saved progress is unchanged until playback is ready." } else { "Resume your saved position, or play from the beginning." }))
                     .when(!unavailable, |panel| panel.child(Button::new("progress-resume", if mismatch { "Resume anyway" } else { "Resume" }).on_click(cx.listener(|view, _, _, cx| view.choose_progress(true, cx)))))
@@ -1394,13 +1420,13 @@ impl Render for PlayerWindow {
                     .when(self.progress.as_ref().is_some_and(|progress| progress.can_start_over(&self.state)), |panel| panel.child(Button::new("progress-start-over", "Play from beginning").on_click(cx.listener(|view, _, _, cx| view.choose_progress(false, cx))))))
             })
             .when(self.progress.as_ref().is_some_and(|p| p.notice && matches!(p.phase, ProgressPhase::Ready | ProgressPhase::Reset)), |element| {
-                element.child(div().absolute().inset_0().occlude().bg(p.scrim).flex().flex_col().items_center().justify_center().gap(s::S16)
+                element.child(div().absolute().inset_0().occlude().bg(p.scrim).flex().flex_col().items_center().justify_center().gap(s::S16).px(s::S16).text_center()
                     .child(div().text(TextRole::Headline).weight(Weight::Semibold).child("Progress could not be saved"))
                     .child(div().text(TextRole::Body).child("Your saved progress is unchanged. Retry saving, or play without saving progress."))
                     .child(Button::new("progress-retry-saving", "Retry saving").on_click(cx.listener(|view, _, _, cx| view.retry_progress_ready(cx))))
                     .child(Button::new("progress-untracked", "Play without saving").on_click(cx.listener(|view, _, _, cx| view.play_without_saving(cx)))))
             })
-            .children(self.up_next_card(visible, cx))
+            .children(self.up_next_card(visible, window, cx))
             .when(self.help_focus.is_some(), |el| el.child(self.shortcut_help(window, cx)))
             .children(self.drop_hint(cx))
             .children(self.search_sheet(window, cx))
@@ -1410,8 +1436,8 @@ impl Render for PlayerWindow {
                     div()
                         .absolute()
                         .top(player::DIAGNOSTICS_TOP)
-                        .left(s::S16)
-                        .max_w(player::DIAGNOSTICS_MAX_WIDTH)
+                        .left(diagnostics_inset)
+                        .max_w(diagnostics_width)
                         .px(s::S8)
                         .py(s::S4)
                         .truncate()

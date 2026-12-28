@@ -34,21 +34,18 @@ pub(super) fn keys(spec: &str) -> Keys<'_> {
 
 fn keycaps(entry: &ShortcutEntry, p: &theme::Palette) -> AnyElement {
     match keys(entry.keys) {
-        Keys::Text(text) => div()
-            .text(TextRole::Body)
-            .text_color(p.ink_3)
-            .child(text)
-            .into_any_element(),
+        Keys::Text(text) => {
+            let line = div().text_color(p.ink_3).child(text);
+            rows::Stepped(TextRole::Body, line).into_any_element()
+        }
         Keys::Caps(alternatives) => {
             let mut caps = div().flex().items_center().gap(s::S4);
             for (index, combo) in alternatives.into_iter().enumerate() {
                 if index > 0 {
-                    caps = caps.child(
-                        div()
-                            .text(TextRole::Caption)
-                            .text_color(p.ink_4)
-                            .child("or"),
-                    );
+                    caps = caps.child(rows::Stepped(
+                        TextRole::Caption,
+                        div().text_color(p.ink_4).child("or"),
+                    ));
                 }
                 for key in combo {
                     caps = caps.child(Kbd::new(key));
@@ -77,13 +74,13 @@ impl SettingsWindow {
                     .rounded(theme::radius::POPOVER)
                     .bg(p.surface_1)
                     .shadow(theme::lighting::rim(p))
-                    .child(
+                    .child(rows::Stepped(
+                        TextRole::Overline,
                         div()
                             .mb(s::S6)
-                            .text(TextRole::Overline)
                             .text_color(p.ink_3)
                             .child(typography::caps(group.title)),
-                    )
+                    ))
                     .children(group.entries.iter().map(|entry| {
                         div()
                             .id(SharedString::from(format!("shortcut-{}", entry.label)))

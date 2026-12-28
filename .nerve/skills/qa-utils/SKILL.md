@@ -30,9 +30,9 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
    - Title bar: Xvfb gets server decorations; start with `KINEMA_LAB_FRAME=client` in the environment to see the client-drawn header and window controls.
    - Streams states: `KINEMA_LAB_STREAMS=account|checking|loading|none|failed` with a `*-streams` scene seeds account presence or a list state.
 4. **Observe:** `$D tree -i` lists interactive elements as `e12 button 'Settings' [x, y, w, h] [states]`. Drop `-i` to see containers too.
-5. **Act** on a ref from the last `tree`/`find`, a selector, or `X,Y`. Every action waits for the UI to settle before it returns. When an action opens or closes a window (Settings, for example), the output says so with a `note:` line.
-6. **Verify** with a fresh `tree`, `find`, `wait`, `shot` or `diff`. Look at screenshots yourself with your image reader. A command that exited 0 only means the input was sent.
-7. **Stop** the session: `$D stop`. It kills every process and deletes the temporary HOME.
+5. **Act** on a ref from the last `tree`/`find`, a selector, or `X,Y`. Actions wait for the UI to settle. When an action opens or closes a window (Settings, for example), the output says so with a `note:` line.
+6. **Verify** with a fresh `tree`, `find`, `wait`, `shot` or `diff`. Look at screenshots yourself. Exit 0 only means the input was sent.
+7. **Stop** the session: `$D stop`. It kills all processes and deletes the temporary HOME.
 
 ## Commands
 
@@ -81,12 +81,12 @@ With `--density auto` it relaunches the lab at each profile's density (column be
 | `unlabeled` | Interactive element, or a tab list, list, menu or other group of controls, without an accessible name | `.aria_label(..)` on the component |
 | `overlap` | Two interactive elements collide by more than the 4 px focus-ring margin that button hosts may share. One may be completely hidden by the other: check the annotated image | Responsive layout at that size |
 | `cut-off` | Pushed past the window's left or right edge rather than clipped by a container (vertical overflow is normal scrolling) | Wrapping, shrinking or collapsing |
-| `small-target` | Element's full bounds are below the profile minimum | Larger metrics for touch and TV |
+| `small-target` | Element's full bounds are below the profile minimum (static `list item` rows are exempt) | Larger metrics for touch and TV |
 | `not-focusable` | TV only: an enabled element D-pad focus can't reach (items inside a focusable tab list, list or menu are exempt) | Make it focusable |
 
 `not-focusable` checks only the elements in the tree, and grids create items as they scroll into view. To check that a remote reaches everything, press `Tab` and the arrow keys, and check `[focused]` and that the focused item is scrolled fully into view.
 
-Judge findings against your change: `small-target` on touch profiles is expected at pointer density (use `--density auto` to audit touch metrics), while a new `overlap` or `cut-off` at desktop size is a regression. Report counts per profile before and after, and look at the images, because the audit sees only elements in the tree.
+Judge findings against your change: `small-target` on touch profiles is expected at pointer density (use `--density auto` to audit touch metrics), while a new `overlap` or `cut-off` at desktop size is a regression. Report counts per profile before and after, and look at the images: the audit sees only the tree.
 
 ## Done
 

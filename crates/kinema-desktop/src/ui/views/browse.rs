@@ -1846,7 +1846,7 @@ impl Render for Browse {
                     cx.notify();
                 }
             }))
-            .children(library.then(|| self.my_kinema_tabs(cx)))
+            .children(library.then(|| self.my_kinema_tabs(window, cx)))
             .child(div().flex_1().min_h_0().child(content))
     }
 }

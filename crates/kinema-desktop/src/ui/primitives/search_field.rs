@@ -19,7 +19,7 @@ use crate::{
     ui::primitives::kbd::Kbd,
     ui::primitives::text_input::{TextInput, TextInputEvent},
     ui::theme::layout::controls::{FIELD_GLYPH, FIELD_PAD_X},
-    ui::theme::{ControlSize, lighting, metrics, palette, radius, space},
+    ui::theme::{ControlSize, Density, lighting, metrics, palette, radius, space},
 };
 use gpui::{prelude::*, *};
 
@@ -86,7 +86,8 @@ impl SearchField {
             _subscription: subscription,
         }
     }
-    /// Trailing key hint (e.g. "Ctrl K"), shown only while the field is empty.
+    /// Trailing key hint (e.g. "Ctrl K"), shown only while the field is empty
+    /// and the user has a keyboard (pointer density).
     pub fn shortcut_hint(mut self, hint: impl Into<SharedString>) -> Self {
         self.shortcut_hint = Some(hint.into());
         self
@@ -183,7 +184,9 @@ impl Render for SearchField {
             .child(Icon::new(IconName::Search).size(FIELD_GLYPH).inherit())
             .child(div().flex_1().min_w(Pixels::ZERO).child(self.input.clone()))
             .when_some(
-                self.shortcut_hint.clone().filter(|_| !nonempty),
+                self.shortcut_hint
+                    .clone()
+                    .filter(|_| !nonempty && m.density == Density::Pointer),
                 |s, hint| s.child(div().flex_none().mr(space::S4).child(Kbd::new(hint))),
             )
             .when(nonempty, |s| {
@@ -200,7 +203,7 @@ impl Render for SearchField {
                                 cx.stop_propagation();
                             }
                         }))
-                        .size(m.icon_target - space::S4)
+                        .size((m.icon_target - space::S4).max(m.min_target))
                         .flex()
                         .items_center()
                         .justify_center()

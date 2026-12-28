@@ -446,6 +446,7 @@ impl PlayerWindow {
     pub(super) fn up_next_card(
         &self,
         chrome_visible: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let card = self.up_next.as_ref()?;
@@ -475,11 +476,14 @@ impl PlayerWindow {
                 countdown_fill(remaining, steps),
             ),
         };
+        let viewport = crate::ui::blocks::window_frame::content_size(window, cx).width;
+        let insets = super::responsive::insets(viewport, metrics(cx).density);
+        let width = player::UP_NEXT_WIDTH.min(viewport - insets.side * 2.);
         // Position on a wrapper: the entry preset offsets `top`, which on an
         // element pinned by `bottom` would stretch it to the window's top edge.
         let card = div()
             .id("player-up-next")
-            .w(player::UP_NEXT_WIDTH)
+            .w(width)
             .flex()
             .flex_col()
             .gap(s::S8)
@@ -539,8 +543,8 @@ impl PlayerWindow {
         Some(
             div()
                 .absolute()
-                .right(DOCK_SIDE_INSET)
-                .bottom(dock + DOCK_BOTTOM_INSET + s::S16)
+                .right(insets.side)
+                .bottom(dock + insets.bottom + s::S16)
                 .child(card)
                 .into_any_element(),
         )

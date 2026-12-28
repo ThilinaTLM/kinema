@@ -115,6 +115,8 @@ cargo run -p kinema-desktop --bin ui-probe --features ui-probe --locked -- --lab
 #          --frame client|client-tiled|caption|traffic-lights|native (or KINEMA_LAB_FRAME)
 ```
 
+`--lab` also keeps the `player-*` fixtures open, so the UI driver can sweep them.
+
 The scenes include `components`, `browse`, `menus`, `sheet`, `detail`,
 `series`, `series-streams`, `states`, `tokens`, `density` and `motion`, plus `detail-live-*`
 fixtures, `player-subtitles` (drop hint and subtitle notice held on screen),

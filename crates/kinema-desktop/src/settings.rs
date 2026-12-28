@@ -52,6 +52,18 @@ pub enum MotionChoice {
     Always,
 }
 
+/// How the user points at Kinema: it sizes targets, type and page insets
+/// (`ui::theme::Density`). Chosen in Settings, because a desktop OS cannot tell
+/// a TV from a monitor, and a laptop with a touchscreen has both.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InputChoice {
+    #[default]
+    Mouse,
+    Touch,
+    Tv,
+}
+
 /// Whether the first-run welcome sheets were finished or dismissed.
 ///
 /// Only a fresh install (no settings file) starts `Pending`, and every save
@@ -171,6 +183,7 @@ pub struct Settings {
     pub theme: ThemeChoice,
     pub poster_size: PosterSize,
     pub reduce_motion: MotionChoice,
+    pub input: InputChoice,
     /// Preferred subtitle languages, most wanted first.
     pub subtitle_languages: SubtitleLanguages,
     /// Discover uses the Library and watch history; off leaves trending titles.
@@ -190,6 +203,7 @@ impl Default for Settings {
             theme: ThemeChoice::default(),
             poster_size: PosterSize::default(),
             reduce_motion: MotionChoice::default(),
+            input: InputChoice::default(),
             subtitle_languages: SubtitleLanguages::default(),
             personal_picks: true,
             welcome: WelcomeState::Pending,
@@ -403,6 +417,9 @@ struct Document {
     poster_size: PosterSize,
     #[serde(default)]
     reduce_motion: MotionChoice,
+    /// `mouse`, `touch` or `tv`.
+    #[serde(default)]
+    input: InputChoice,
     /// ISO 639-1 codes; aliases and case are normalized on load, never rewritten there.
     #[serde(default)]
     subtitle_languages: Option<Vec<String>>,
@@ -450,6 +467,7 @@ impl Document {
             theme: settings.theme,
             poster_size: settings.poster_size,
             reduce_motion: settings.reduce_motion,
+            input: settings.input,
             subtitle_languages: Some(settings.subtitle_languages.to_vec()),
             personal_picks: Some(settings.personal_picks),
             welcome: Some(settings.welcome),
@@ -483,6 +501,7 @@ impl Document {
             theme: self.theme,
             poster_size: self.poster_size,
             reduce_motion: self.reduce_motion,
+            input: self.input,
             // Missing key means English; unknown codes or an empty list are invalid.
             subtitle_languages: match self.subtitle_languages {
                 None => SubtitleLanguages::default(),
@@ -666,6 +685,30 @@ mod tests {
     }
 
     #[test]
+    fn input_choice_defaults_to_mouse_and_roundtrips() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let store = SettingsStore::open(&paths(dir.path()))?;
+        // A file from before the choice existed keeps the desktop metrics.
+        let old = "version = 1\nindexer = \"torrentio\"\ndebrid = \"real-debrid\"\nmedia_limit_bytes = 1234\nplayer = \"mpv\"\n";
+        std::fs::write(&store.path, old)?;
+        assert_eq!(store.load()?.input, InputChoice::Mouse);
+        for (input, name) in [
+            (InputChoice::Mouse, "mouse"),
+            (InputChoice::Touch, "touch"),
+            (InputChoice::Tv, "tv"),
+        ] {
+            store.save(&Settings {
+                input,
+                ..Settings::default()
+            })?;
+            assert_eq!(store.load()?.input, input);
+            let document: toml::Value = toml::from_str(&std::fs::read_to_string(&store.path)?)?;
+            assert_eq!(document["input"].as_str(), Some(name));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn missing_appearance_fields_default_independently() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let store = SettingsStore::open(&paths(dir.path()))?;
@@ -787,7 +830,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let store = SettingsStore::open(&paths(dir.path()))?;
         let old = "version = 1\nindexer = \"torrentio\"\ndebrid = \"real-debrid\"\nmedia_limit_bytes = 1234\nplayer = \"mpv\"\n";
-        for field in ["theme", "poster_size", "reduce_motion"] {
+        for field in ["theme", "poster_size", "reduce_motion", "input"] {
             for value in ["\"unknown\"", "\"Dark\"", "42", "true"] {
                 let invalid = format!("{old}{field} = {value}\n");
                 std::fs::write(&store.path, &invalid)?;

@@ -27,6 +27,7 @@ pub(super) struct DraggedLanguage {
 }
 impl Render for DraggedLanguage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let m = theme::metrics(cx);
         let p = theme::palette(cx);
         div()
             .flex()
@@ -37,7 +38,7 @@ impl Render for DraggedLanguage {
             .rounded(theme::radius::CONTROL)
             .bg(p.surface_4)
             .shadow(theme::lighting::lift_2(p))
-            .text(TextRole::Body)
+            .text_at(TextRole::Body, &m)
             .weight(Weight::Semibold)
             .text_color(p.ink_1)
             .font_family(typography::UI_FAMILY)
@@ -149,6 +150,7 @@ impl SettingsWindow {
         p: &theme::Palette,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let m = theme::metrics(cx);
         let name: SharedString = subtitle_languages::display_name(code).into();
         let rank = index + 1;
         let only_one = count == 1;
@@ -198,7 +200,7 @@ impl SettingsWindow {
                 div()
                     .w(theme::layout::settings::RANK_COLUMN)
                     .flex_none()
-                    .text(TextRole::Body)
+                    .text_at(TextRole::Body, &m)
                     .weight(Weight::Semibold)
                     .tabular()
                     .text_color(p.ink_3)
@@ -209,7 +211,7 @@ impl SettingsWindow {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text(TextRole::Body)
+                    .text_at(TextRole::Body, &m)
                     .weight(Weight::Semibold)
                     .child(name.clone()),
             )

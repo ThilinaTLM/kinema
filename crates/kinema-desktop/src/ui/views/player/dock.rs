@@ -148,7 +148,7 @@ impl PlayerWindow {
             .track_focus(&self.controls[TIMELINE])
             .tab_stop(seekable)
             .w_full()
-            .h(s::S32)
+            .h(super::responsive::timeline_height(&m))
             .flex()
             .items_center()
             .rounded(radius::CONTROL)
@@ -158,7 +158,7 @@ impl PlayerWindow {
                 CursorStyle::Arrow
             })
             .when(
-                interaction::focus_visible(&self.controls[TIMELINE], window),
+                interaction::focus_visible(&self.controls[TIMELINE], window, cx),
                 |el| el.child(interaction::focus_ring(&p, &m, radius::CONTROL)),
             )
             .child(track)
@@ -192,8 +192,8 @@ impl PlayerWindow {
                 el.child(
                     div()
                         .absolute()
-                        // Clear the 32 px timeline and the time/chapter row above it.
-                        .bottom(s::S32 + s::S24 + s::S4)
+                        // Clear the timeline and the time/chapter row above it.
+                        .bottom(super::responsive::timeline_height(&m) + s::S24 + s::S4)
                         .left(px(controls::bubble_left(ratio, width, f32::from(bubble))))
                         .w(bubble)
                         .py(s::S4)

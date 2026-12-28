@@ -269,6 +269,7 @@ pub fn run_subtitle_probe(
     seconds: u64,
     light: bool,
     dimensions: [f32; 2],
+    lab: Option<LabDisplay>,
 ) -> bool {
     run_probe_inner(
         None,
@@ -277,8 +278,17 @@ pub fn run_subtitle_probe(
         dimensions,
         PlayerChoice::Embedded,
         false,
-        Some(scene),
+        Some((scene, lab)),
     )
+}
+
+/// The UI driver's session (`--lab`): the fixture stays open until its window
+/// closes, at the requested density and motion preference.
+#[cfg(feature = "ui-probe")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LabDisplay {
+    pub density: crate::ui::theme::Density,
+    pub reduce_motion: bool,
 }
 
 #[cfg(feature = "ui-probe")]
@@ -289,8 +299,10 @@ fn run_probe_inner(
     dimensions: [f32; 2],
     mode: PlayerChoice,
     stress_resize: bool,
-    subtitles: Option<SubtitleScene>,
+    fixture: Option<(SubtitleScene, Option<LabDisplay>)>,
 ) -> bool {
+    let subtitles = fixture.map(|(scene, _)| scene);
+    let lab = fixture.and_then(|(_, lab)| lab);
     if subtitles.is_some() && media.is_some() {
         eprintln!("player probe: category=invalid-probe-capability");
         return false;
@@ -326,6 +338,12 @@ fn run_probe_inner(
         crate::ui::primitives::assets::init(cx);
         crate::ui::theme::set_mode(if light { crate::ui::theme::Mode::Light } else { crate::ui::theme::Mode::Dark }, cx);
         bind_keys(cx);
+        if let Some(lab) = lab {
+            crate::ui::primitives::text_input::bind_keys(cx);
+            crate::ui::primitives::menu::bind_keys(cx);
+            crate::ui::theme::set_density(lab.density, cx);
+            crate::ui::theme::set_reduce_motion(lab.reduce_motion, cx);
+        }
         let options = WindowOptions {
             app_id: Some("dev.tlmtech.kinema".into()),
             icon: player_window_icon(),
@@ -441,6 +459,16 @@ fn run_probe_inner(
             if auxiliaries.len() != 2 { eprintln!("player probe: category=auxiliary-open-failed"); cx.quit(); return; }
         }
         cx.activate(true);
+        if lab.is_some() {
+            outcome.set(true);
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
+            return;
+        }
         cx.spawn(async move |cx| {
             let started = Instant::now();
             let deadline = started + Duration::from_secs(seconds.clamp(1, 15));

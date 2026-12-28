@@ -773,6 +773,8 @@ impl Detail {
                         .child(text),
                 )
                 .when(long, |el| {
+                    let min_target = theme::metrics(cx).min_target;
+                    let large_targets = min_target > s::S24;
                     el.child(
                         Pressable::new("season-overview-more", Role::Button)
                             .name(if open {
@@ -782,6 +784,11 @@ impl Detail {
                             })
                             .toggled(open)
                             .self_start()
+                            // Touch and TV: a full target. Pointer keeps the
+                            // text's own height.
+                            .when(large_targets, |el| {
+                                el.min_w(min_target).min_h(min_target).flex().items_center()
+                            })
                             .text(TextRole::Label)
                             .text_color(p.accent_text)
                             .on_click(cx.listener(move |this, _, _, cx| {

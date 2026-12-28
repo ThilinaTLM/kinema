@@ -88,6 +88,33 @@ pub fn set_density(density: Density, cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// The metrics a Settings input choice asks for.
+pub fn density_for(choice: crate::settings::InputChoice) -> Density {
+    use crate::settings::InputChoice;
+    match choice {
+        InputChoice::Mouse => Density::Pointer,
+        InputChoice::Touch => Density::Touch,
+        InputChoice::Tv => Density::Tv,
+    }
+}
+
+/// The last applied Settings choice. A density forced with [`set_density`]
+/// (the design lab's `--density`) holds until the choice itself changes.
+#[derive(Clone, Copy, Default)]
+struct InputPreference(crate::settings::InputChoice);
+impl Global for InputPreference {}
+
+fn apply_input(choice: crate::settings::InputChoice, cx: &mut App) {
+    let applied = cx
+        .try_global::<InputPreference>()
+        .copied()
+        .unwrap_or_default();
+    if applied.0 != choice {
+        cx.set_global(InputPreference(choice));
+        set_density(density_for(choice), cx);
+    }
+}
+
 /// Kept beside [`Theme`] so mode and motion changes leave density alone.
 #[derive(Clone, Copy, Default)]
 struct ActiveMetrics(Metrics);
@@ -167,8 +194,10 @@ fn apply_motion(preference: MotionPreference, cx: &mut App) {
 pub fn apply_preferences(
     theme: crate::settings::ThemeChoice,
     motion: crate::settings::MotionChoice,
+    input: crate::settings::InputChoice,
     cx: &mut App,
 ) {
+    apply_input(input, cx);
     cx.set_global(AppearancePreference(theme));
     let mode = resolve_mode(theme, cx.window_appearance());
     if cx
@@ -287,17 +316,37 @@ mod motion_tests {
         use crate::settings::{MotionChoice, ThemeChoice};
         cx.update(|cx| {
             init(cx);
-            apply_preferences(ThemeChoice::Dark, MotionChoice::System, cx);
+            apply_preferences(
+                ThemeChoice::Dark,
+                MotionChoice::System,
+                Default::default(),
+                cx,
+            );
             assert!(!theme(cx).reduce_motion);
             set_os_reduce_motion(true, cx);
             assert!(theme(cx).reduce_motion && os_reduce_motion(cx));
             // A later Settings change keeps the OS reading.
-            apply_preferences(ThemeChoice::Light, MotionChoice::System, cx);
+            apply_preferences(
+                ThemeChoice::Light,
+                MotionChoice::System,
+                Default::default(),
+                cx,
+            );
             assert!(theme(cx).reduce_motion);
-            apply_preferences(ThemeChoice::Light, MotionChoice::Always, cx);
+            apply_preferences(
+                ThemeChoice::Light,
+                MotionChoice::Always,
+                Default::default(),
+                cx,
+            );
             set_os_reduce_motion(false, cx);
             assert!(theme(cx).reduce_motion);
-            apply_preferences(ThemeChoice::Light, MotionChoice::System, cx);
+            apply_preferences(
+                ThemeChoice::Light,
+                MotionChoice::System,
+                Default::default(),
+                cx,
+            );
             assert!(!theme(cx).reduce_motion);
         });
     }
@@ -311,6 +360,31 @@ mod motion_tests {
             set_reduce_motion(true, cx);
             assert_eq!(density(cx), Density::Tv);
             assert_eq!(metrics(cx), Metrics::tv());
+        });
+    }
+
+    #[gpui::test]
+    fn the_input_choice_picks_the_density_and_a_forced_one_holds(cx: &mut gpui::TestAppContext) {
+        use crate::settings::{InputChoice, MotionChoice, ThemeChoice};
+        cx.update(|cx| {
+            init(cx);
+            let mut apply = |input| {
+                apply_preferences(ThemeChoice::Dark, MotionChoice::System, input, cx);
+                density(cx)
+            };
+            assert_eq!(apply(InputChoice::Mouse), Density::Pointer);
+            assert_eq!(apply(InputChoice::Touch), Density::Touch);
+            assert_eq!(apply(InputChoice::Tv), Density::Tv);
+            assert_eq!(apply(InputChoice::Mouse), Density::Pointer);
+            // The lab forces a density; re-applying the same choice keeps it.
+            set_density(Density::Tv, cx);
+            apply_preferences(
+                ThemeChoice::Light,
+                MotionChoice::System,
+                InputChoice::Mouse,
+                cx,
+            );
+            assert_eq!(density(cx), Density::Tv);
         });
     }
 

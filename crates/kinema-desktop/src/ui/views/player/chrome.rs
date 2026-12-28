@@ -1,4 +1,5 @@
 //! Top bar and dock chrome.
+use super::responsive;
 use super::*;
 use crate::ui::blocks::window_frame::{self, WindowControls};
 use crate::ui::primitives::button::ButtonSize;
@@ -35,9 +36,11 @@ impl PlayerWindow {
         } else {
             s::S32
         };
-        let available = window_frame::content_size(window, cx).width
-            - (DOCK_SIDE_INSET + kind.leading_inset(window))
-            - (DOCK_SIDE_INSET - s::S8)
+        let width = window_frame::content_size(window, cx).width;
+        let insets = responsive::insets(width, metrics(cx).density);
+        let available = width
+            - (insets.side + kind.leading_inset(window))
+            - insets.title_end
             - s::S12
             - trailing
             - self.title.episodes_code().map_or(Pixels::ZERO, |code| {
@@ -80,6 +83,10 @@ impl PlayerWindow {
         // Definite geometry: the menu opens above the dock's top-right corner,
         // aligned with its right edge (no measured-bounds round trip).
         let frame = window_frame::content_bounds(window, cx);
+        let density = metrics(cx).density;
+        let insets = responsive::insets(frame.size.width, density);
+        let slots = responsive::slots(density);
+        let (fit, volume_top) = self.dock_layout(window, cx);
         let frame_kind = window_frame::frame_kind(window, cx);
         let dock_extent = if self.dock_height > Pixels::default() {
             self.dock_height
@@ -87,8 +94,8 @@ impl PlayerWindow {
             DOCK_ESTIMATE
         };
         let menu_anchor = point(
-            frame.right() - DOCK_SIDE_INSET,
-            frame.bottom() - DOCK_BOTTOM_INSET - dock_extent,
+            frame.right() - insets.side,
+            frame.bottom() - insets.bottom - dock_extent,
         );
         let dock_entity = cx.entity();
         // (compact item, full wording for the tooltip)
@@ -116,14 +123,16 @@ impl PlayerWindow {
             "player-previous-episode",
             IconName::SkipBack,
             Sid::PreviousEpisode,
-        );
+        )
+        .filter(|_| fit.previous);
         let next_episode = neighbour_button(
             NeighbourDirection::Next,
             NEXT_EPISODE,
             "player-next-episode",
             IconName::SkipForward,
             Sid::NextEpisode,
-        );
+        )
+        .filter(|_| fit.next);
         let notice = if self.progress.as_ref().is_some_and(|p| p.notice) {
             Some((
                 StatusItem::warning("Not saved"),
@@ -189,10 +198,16 @@ impl PlayerWindow {
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" · ");
+        // Outside the control row only a notice is worth the chapter's place.
+        let show_status = fit.status_in_row || notice.is_some() || requested.is_some();
         let status_items: Vec<StatusItem> = notice
             .map(|(item, _)| item)
             .into_iter()
-            .chain(transfer_items(&self.state, &self.transfer))
+            .chain(
+                transfer_items(&self.state, &self.transfer)
+                    .into_iter()
+                    .filter(|_| fit.status_in_row),
+            )
             .chain(requested.map(StatusItem::text))
             .collect();
         let icon_sm = metrics(cx).icon_sm;
@@ -222,9 +237,15 @@ impl PlayerWindow {
                     })
                     .child(item.text)
             }))
+            .when(!fit.status_in_row, |el| el.justify_center())
             .when(!detail.is_empty(), |el| {
                 el.tooltip(crate::ui::primitives::tooltip::tooltip(detail))
             });
+        let (row_status, timeline_status) = if fit.status_in_row {
+            (Some(status), None)
+        } else {
+            (None, show_status.then_some(status))
+        };
         let slot = |width: Pixels, button: Button| {
             div()
                 .w(width)
@@ -242,73 +263,98 @@ impl PlayerWindow {
             .flex()
             .items_center()
             .gap(s::S4)
-            .child(slot(
-                s::S32,
-                self.control(
-                    HELP,
-                    "player-shortcut-help",
-                    IconName::Keyboard,
-                    format!(
-                        "Keyboard & mouse shortcuts ({})",
-                        shortcuts::entry(Sid::ShowHelp).keys
-                    ),
-                )
-                .on_click(cx.listener(|view, _, window, cx| view.open_help(window, cx))),
-            ))
-            .child(slot(
-                s::S32,
-                self.control(CHAPTERS, "player-chapters", IconName::Menu, "Chapters")
-                    .on_click(cx.listener(|view, event: &ClickEvent, window, cx| {
-                        view.toggle_menu(MenuKind::Chapters, !event.is_keyboard(), window, cx)
-                    })),
-            ))
-            .child(slot(
-                s::S48,
-                self.text_control(
-                    SUBTITLES,
-                    "player-subtitles",
-                    "CC",
-                    "Subtitles",
-                    subtitle_on,
-                )
-                .on_click(cx.listener(|view, event: &ClickEvent, window, cx| {
-                    view.toggle_menu(MenuKind::Subtitles, !event.is_keyboard(), window, cx)
-                })),
-            ))
-            .child(slot(
-                s::S48 + s::S12,
-                self.text_control(AUDIO, "player-audio", "Audio", "Audio track", false)
-                    .on_click(cx.listener(|view, event: &ClickEvent, window, cx| {
-                        view.toggle_menu(MenuKind::Audio, !event.is_keyboard(), window, cx)
-                    })),
-            ))
-            .child(slot(
-                s::S48 + s::S4,
-                self.text_control(
-                    SPEED,
-                    "player-speed",
-                    speed_label(self.state.speed),
-                    "Playback speed",
-                    (self.state.speed - 1.).abs() > 0.01,
-                )
-                .on_click(cx.listener(|view, event: &ClickEvent, window, cx| {
-                    view.toggle_menu(MenuKind::Speed, !event.is_keyboard(), window, cx)
-                })),
-            ))
-            .child(slot(
-                s::S32,
-                self.control(
-                    FULLSCREEN,
-                    "player-fullscreen",
-                    if fullscreen {
-                        IconName::ExitFullscreen
-                    } else {
-                        IconName::Fullscreen
-                    },
-                    shortcuts::tooltip(Sid::ToggleFullscreen),
-                )
-                .on_click(|_, window, _| window.toggle_fullscreen()),
-            ));
+            .when(fit.help, |el| {
+                el.child(slot(
+                    slots.icon,
+                    self.control(
+                        HELP,
+                        "player-shortcut-help",
+                        IconName::Keyboard,
+                        format!(
+                            "Keyboard & mouse shortcuts ({})",
+                            shortcuts::entry(Sid::ShowHelp).keys
+                        ),
+                    )
+                    .on_click(cx.listener(|view, _, window, cx| view.open_help(window, cx))),
+                ))
+            })
+            .when(fit.chapters, |el| {
+                el.child(slot(
+                    slots.icon,
+                    self.control(CHAPTERS, "player-chapters", IconName::Menu, "Chapters")
+                        .on_click(cx.listener(|view, event: &ClickEvent, window, cx| {
+                            view.toggle_menu(MenuKind::Chapters, !event.is_keyboard(), window, cx)
+                        })),
+                ))
+            })
+            .when(fit.subtitles, |el| {
+                el.child(slot(
+                    slots.subtitles,
+                    self.text_control(
+                        SUBTITLES,
+                        "player-subtitles",
+                        "CC",
+                        "Subtitles",
+                        subtitle_on,
+                    )
+                    .on_click(cx.listener(
+                        |view, event: &ClickEvent, window, cx| {
+                            view.toggle_menu(MenuKind::Subtitles, !event.is_keyboard(), window, cx)
+                        },
+                    )),
+                ))
+            })
+            .when(fit.audio, |el| {
+                el.child(slot(
+                    slots.audio,
+                    self.text_control(AUDIO, "player-audio", "Audio", "Audio track", false)
+                        .on_click(cx.listener(|view, event: &ClickEvent, window, cx| {
+                            view.toggle_menu(MenuKind::Audio, !event.is_keyboard(), window, cx)
+                        })),
+                ))
+            })
+            .when(fit.speed, |el| {
+                el.child(slot(
+                    slots.speed,
+                    self.text_control(
+                        SPEED,
+                        "player-speed",
+                        speed_label(self.state.speed),
+                        "Playback speed",
+                        (self.state.speed - 1.).abs() > 0.01,
+                    )
+                    .on_click(cx.listener(
+                        |view, event: &ClickEvent, window, cx| {
+                            view.toggle_menu(MenuKind::Speed, !event.is_keyboard(), window, cx)
+                        },
+                    )),
+                ))
+            })
+            .when(fit.fullscreen, |el| {
+                el.child(slot(
+                    slots.icon,
+                    self.control(
+                        FULLSCREEN,
+                        "player-fullscreen",
+                        if fullscreen {
+                            IconName::ExitFullscreen
+                        } else {
+                            IconName::Fullscreen
+                        },
+                        shortcuts::tooltip(Sid::ToggleFullscreen),
+                    )
+                    .on_click(|_, window, _| window.toggle_fullscreen()),
+                ))
+            })
+            .when(fit.more, |el| {
+                el.child(slot(
+                    slots.icon,
+                    self.control(MORE, "player-more", IconName::MoreHorizontal, "More")
+                        .on_click(cx.listener(|view, event: &ClickEvent, window, cx| {
+                            view.toggle_menu(MenuKind::More, !event.is_keyboard(), window, cx)
+                        })),
+                ))
+            });
         div()
             .absolute()
             .inset_0()
@@ -323,9 +369,9 @@ impl PlayerWindow {
                     .flex()
                     .items_center()
                     .gap(s::S12)
-                    .pl(DOCK_SIDE_INSET + frame_kind.leading_inset(window))
-                    .pr(DOCK_SIDE_INSET - s::S8)
-                    .pt(s::S12)
+                    .pl(insets.side + frame_kind.leading_inset(window))
+                    .pr(insets.title_end)
+                    .pt(insets.top)
                     .pb(s::S4)
                     .occlude()
                     .bg(p.scrim)
@@ -388,8 +434,8 @@ impl PlayerWindow {
                     .flex_none()
                     .relative()
                     .pt(s::S8)
-                    .pb(DOCK_BOTTOM_INSET)
-                    .px(DOCK_SIDE_INSET)
+                    .pb(insets.bottom)
+                    .px(insets.side)
                     // Opaque-enough backing keeps text/buttons contrast-safe; the
                     // fade above it ends at the same colour, so there is no edge.
                     .bg(p.scrim)
@@ -433,7 +479,11 @@ impl PlayerWindow {
                                             .text(TextRole::Body)
                                             .weight(Weight::Semibold)
                                             .text_color(p.ink_1)
-                                            .children(chapter),
+                                            .children(chapter.filter(|_| timeline_status.is_none()))
+                                            .children(
+                                                timeline_status
+                                                    .map(|status| div().flex().child(status)),
+                                            ),
                                     )
                                     .child(div().w(s::S48 + s::S16).text_right().child(
                                         match duration {
@@ -487,7 +537,8 @@ impl PlayerWindow {
                                         .on_click(cx.listener(|view, _, _, cx| view.seek(10., cx))),
                                     )
                                     .children(next_episode)
-                                    .child(status)
+                                    .children(row_status)
+                                    .when(!fit.status_in_row, |el| el.child(div().flex_1()))
                                     .child(utilities),
                             )
                             .child(
@@ -505,7 +556,7 @@ impl PlayerWindow {
                     ),
             )
             // After the bottom scrim/fade so the floating volume paints and hit-tests above it.
-            .child(self.volume_panel(window, cx))
+            .children(volume_top.map(|top| self.volume_panel(top, window, cx)))
             .when_some(self.menu.as_ref(), |el, open| {
                 el.child(
                     Anchored::point("player-menu", menu_anchor)

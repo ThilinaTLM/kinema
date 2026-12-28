@@ -9,9 +9,11 @@ use gpui::{prelude::*, *};
 
 use crate::{
     ui::primitives::button::{Button, ButtonVariant},
+    ui::primitives::overlay::{self, Presentation},
     ui::primitives::toast::{LogEntry, ToastHost, tone_mark_for},
     ui::primitives::{Icon, IconName},
     ui::theme::layout::controls::NOTIFICATION_LIST_MAX_HEIGHT,
+    ui::theme::layout::transfers::{NOTIFICATION_RESERVE, list_height},
     ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{self, radius, size, space as s},
 };
@@ -95,7 +97,28 @@ fn row(entry: &LogEntry, new: bool, now: Instant, cx: &App) -> AnyElement {
 }
 
 /// Panel content for the header Popover.
-pub(crate) fn panel(host: Entity<ToastHost>, cx: &mut App) -> AnyElement {
+pub(crate) fn panel(host: Entity<ToastHost>, _: &mut App) -> AnyElement {
+    Panel { host }.into_any_element()
+}
+
+/// Sized from the window it is drawn in.
+#[derive(IntoElement)]
+struct Panel {
+    host: Entity<ToastHost>,
+}
+impl RenderOnce for Panel {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        content(self.host, window, cx)
+    }
+}
+
+fn content(host: Entity<ToastHost>, window: &Window, cx: &mut App) -> AnyElement {
+    let sheet = overlay::presentation(window, cx) == Presentation::BottomSheet;
+    let list_max = list_height(
+        window.viewport_size().height,
+        NOTIFICATION_RESERVE,
+        NOTIFICATION_LIST_MAX_HEIGHT,
+    );
     let p = *theme::palette(cx);
     let now = Instant::now();
     let (rows, empty) = {
@@ -109,8 +132,13 @@ pub(crate) fn panel(host: Entity<ToastHost>, cx: &mut App) -> AnyElement {
     };
     let clear = host.downgrade();
     div()
-        .w(size::POPOVER_WIDTH)
-        .max_w_full()
+        .map(|el| {
+            if sheet {
+                el.w_full()
+            } else {
+                el.w(size::POPOVER_WIDTH).max_w_full()
+            }
+        })
         .flex_none()
         .p(s::S4)
         .flex()
@@ -162,7 +190,7 @@ pub(crate) fn panel(host: Entity<ToastHost>, cx: &mut App) -> AnyElement {
                     .id("notifications-list")
                     .role(Role::List)
                     .aria_label(SharedString::from("Notifications"))
-                    .max_h(NOTIFICATION_LIST_MAX_HEIGHT)
+                    .max_h(list_max)
                     .overflow_y_scroll()
                     .flex()
                     .flex_col()
