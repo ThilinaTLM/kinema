@@ -1,0 +1,96 @@
+name: Native libraries
+
+# Builds the LGPL libmpv bundles that Windows and macOS releases ship, from the
+# sources pinned in packaging/native/sources.json. Pull requests that change
+# them build and keep the result as an artifact. A native-<version>-<revision>
+# tag also publishes it as a prerelease, which packaging/native/bundle.json
+# then pins. Runbook: docs/architecture/development.md#bundled-libmpv
+on:
+  pull_request:
+    branches: [main]
+    paths: ["packaging/native/build.py", "packaging/native/sources.json", ".github/workflows/native-libs.yml"]
+  push:
+    tags: ["native-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: windows-x86_64
+          - os: macos-15
+            target: macos-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install build tools
+        run: |
+          python -m pip install meson==1.13.1 jinja2==3.1.6
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update
+            sudo apt-get install -y ninja-build cmake pkg-config nasm make
+          else
+            brew install ninja cmake pkgconf
+          fi
+      - name: Build, check and package
+        run: python -B packaging/native/build.py ${{ matrix.target }} "$RUNNER_TEMP/native" dist
+      - run: ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish prerelease
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: dist
+          merge-multiple: true
+      - name: Check the tag and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          expected=$(jq -r '"native-\(.libraries.mpv.version)-\(.revision)"' packaging/native/sources.json)
+          if [ "$TAG" != "$expected" ]; then
+            echo "::error::Tag $TAG does not match sources.json ($expected)"
+            exit 1
+          fi
+          (cd dist && sha256sum -- * | tee "$RUNNER_TEMP/SHA256SUMS")
+          mv "$RUNNER_TEMP/SHA256SUMS" dist/
+          # Published once: bundle.json pins these files, so never replace them.
+          gh release create "$TAG" dist/* --verify-tag --prerelease --latest=false \
+            --title "Native libraries ${TAG#native-}" \
+            --notes "LGPL libmpv builds that Kinema's Windows and macOS releases bundle, with their complete source. This is a build dependency, not a Kinema release."
