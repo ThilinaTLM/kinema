@@ -67,7 +67,8 @@ jobs:
           python3 -B packaging/release.py commit "$RELEASE_BRANCH" "$BASE_SHA" \
             "chore(release): bump version to v$VERSION"
 
-  # Full suite on all three OSes (a workflow_call is never a pull request).
+  # Full suite on all three OSes. Passing `ref` is what adds macOS, which no
+  # other CI trigger runs.
   ci:
     name: CI
     needs: prepare
