@@ -2,7 +2,7 @@
 use super::MainWindow;
 use crate::app::{AppEvent, AppOutcome};
 use crate::controllers::coordinator::CoordinatorEvent;
-use crate::ui::views::settings::{SettingsWindow, WelcomeClosed};
+use crate::ui::views::settings::{SettingsView, WelcomeClosed};
 use gpui::{prelude::*, *};
 
 impl MainWindow {
@@ -14,7 +14,7 @@ impl MainWindow {
         }
         tracing::debug!("UI welcome opened");
         let coordinator = self.coordinator.clone();
-        let welcome = cx.new(|cx| SettingsWindow::welcome(coordinator, window, cx));
+        let welcome = cx.new(|cx| SettingsView::welcome(coordinator, window, cx));
         self.welcome_subscription =
             Some(cx.subscribe(&welcome, |this, _, _: &WelcomeClosed, cx| {
                 this.welcome = None;

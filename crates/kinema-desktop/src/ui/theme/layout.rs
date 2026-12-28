@@ -283,11 +283,6 @@ pub mod window_frame {
 
 pub mod settings {
     use gpui::{Pixels, px};
-    pub const WINDOW_WIDTH: Pixels = px(920.);
-    pub const WINDOW_HEIGHT: Pixels = px(640.);
-    /// Narrow enough for the phone layout (sidebar as a list, Back).
-    pub const MIN_WIDTH: Pixels = px(360.);
-    pub const MIN_HEIGHT: Pixels = px(480.);
     /// Section sidebar width (desktop and tablet).
     pub const SIDEBAR_WIDTH: Pixels = px(200.);
     /// Sidebar entry height: pointer, and the phone list.

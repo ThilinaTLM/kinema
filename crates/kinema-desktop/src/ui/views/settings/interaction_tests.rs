@@ -12,7 +12,7 @@ fn failed_save_reconciles_preview_without_a_settings_view(cx: &mut TestAppContex
     });
     cx.update(|cx| {
         install(&coordinator, cx);
-        cx.global_mut::<SettingsWindows>().pending_save = Some(17);
+        cx.global_mut::<SettingsState>().pending_save = Some(17);
         theme::apply_preferences(
             ThemeChoice::Light,
             MotionChoice::Always,
@@ -32,45 +32,11 @@ fn failed_save_reconciles_preview_without_a_settings_view(cx: &mut TestAppContex
     cx.update(|cx| {
         assert_eq!(theme::theme(cx).mode, theme::Mode::Dark);
         assert!(!theme::theme(cx).reduce_motion);
-        assert_eq!(cx.global::<SettingsWindows>().pending_save, None);
+        assert_eq!(cx.global::<SettingsState>().pending_save, None);
     });
 }
 
-#[gpui::test]
-fn settings_window_is_reused_and_closing_does_not_quit_main(cx: &mut TestAppContext) {
-    cx.update(theme::init);
-    let main = cx.add_window(TextInput::new);
-    let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
-    cx.update(|cx| {
-        install(&coordinator, cx);
-        open(coordinator.clone(), Section::Services, cx);
-        let first = cx.global::<SettingsWindows>().window.unwrap();
-        open(coordinator.clone(), Section::About, cx);
-        assert_eq!(first, cx.global::<SettingsWindows>().window.unwrap());
-        first
-            .update(cx, |view, window, cx| {
-                assert_eq!(view.section, Section::About);
-                window.remove_window();
-                cx.notify();
-            })
-            .unwrap();
-    });
-    cx.run_until_parked();
-    assert!(main.update(cx, |_, _, _| ()).is_ok());
-    assert!(!coordinator.read_with(cx, |state, _| state.quit_requested));
-    cx.update(|cx| {
-        open(coordinator.clone(), Section::Storage, cx);
-        cx.global::<SettingsWindows>()
-            .window
-            .unwrap()
-            .update(cx, |view, _, _| {
-                assert_eq!(view.section, Section::Storage);
-            })
-            .unwrap();
-    });
-}
-
-fn fixture_window(section: Section, cx: &mut TestAppContext) -> WindowHandle<SettingsWindow> {
+fn fixture_window(section: Section, cx: &mut TestAppContext) -> WindowHandle<SettingsView> {
     cx.update(theme::init);
     let handle = cx.add_window(move |window, cx| {
         let coordinator = cx.new(|cx| {
@@ -78,7 +44,7 @@ fn fixture_window(section: Section, cx: &mut TestAppContext) -> WindowHandle<Set
             state.settings = Some(Settings::default());
             state
         });
-        SettingsWindow::fixture(coordinator, section, window, cx)
+        SettingsView::fixture(coordinator, section, window, cx)
     });
     cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
         .unwrap();
@@ -184,10 +150,7 @@ use services::{Presence, ServiceState};
 
 const RD: CredentialTarget = CredentialTarget::Debrid(DebridKind::RealDebrid);
 
-fn services_window(
-    state: FixtureServices,
-    cx: &mut TestAppContext,
-) -> WindowHandle<SettingsWindow> {
+fn services_window(state: FixtureServices, cx: &mut TestAppContext) -> WindowHandle<SettingsView> {
     let handle = fixture_window(Section::Services, cx);
     handle
         .update(cx, |view, _, cx| view.fixture_services(state, cx))
@@ -197,7 +160,7 @@ fn services_window(
     handle
 }
 /// Opens Real-Debrid's panel with a pasted value and a save "in flight".
-fn pending_connect(view: &mut SettingsWindow, generation: u64, cx: &mut Context<SettingsWindow>) {
+fn pending_connect(view: &mut SettingsView, generation: u64, cx: &mut Context<SettingsView>) {
     view.open_connect(Service::RealDebrid, None, cx);
     view.secret
         .update(cx, |input, cx| input.set_text("fixture-token", cx));
@@ -212,7 +175,7 @@ fn pending_connect(view: &mut SettingsWindow, generation: u64, cx: &mut Context<
         panel.pending = Some((generation, RD));
     }
 }
-fn debrid_presence(view: &SettingsWindow, cx: &App) -> Presence {
+fn debrid_presence(view: &SettingsView, cx: &App) -> Presence {
     let state = view.coordinator.read(cx);
     Presence::of(
         state
@@ -447,7 +410,7 @@ use std::{cell::RefCell, rc::Rc};
 actions!(welcome_test, [HostEscape, HostTab]);
 /// Stands in for the main window: host bindings that the sheet must outrank.
 struct WelcomeHost {
-    welcome: Entity<SettingsWindow>,
+    welcome: Entity<SettingsView>,
     host_actions: Rc<RefCell<u32>>,
     _subscription: Subscription,
 }
@@ -488,8 +451,7 @@ fn welcome_host(
                 state.settings = Some(Settings::default());
                 state
             });
-            let welcome =
-                cx.new(|cx| SettingsWindow::welcome_fixture(coordinator, step, window, cx));
+            let welcome = cx.new(|cx| SettingsView::welcome_fixture(coordinator, step, window, cx));
             let sink = closed;
             let subscription = cx.subscribe(&welcome, move |_, _, event: &WelcomeClosed, _| {
                 sink.borrow_mut().push(event.0)
@@ -523,10 +485,7 @@ fn key(handle: WindowHandle<WelcomeHost>, keystroke: &str, cx: &mut TestAppConte
     .unwrap();
     cx.run_until_parked();
 }
-fn welcome_of(
-    handle: WindowHandle<WelcomeHost>,
-    cx: &mut TestAppContext,
-) -> Entity<SettingsWindow> {
+fn welcome_of(handle: WindowHandle<WelcomeHost>, cx: &mut TestAppContext) -> Entity<SettingsView> {
     handle
         .read_with(cx, |host, _| host.welcome.clone())
         .unwrap()

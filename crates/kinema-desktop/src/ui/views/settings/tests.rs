@@ -36,11 +36,6 @@ fn destinations_open_their_sections() {
     assert_eq!(destination_section(D::Playback), Section::Playback);
 }
 #[test]
-fn single_instance_reopens_after_close() {
-    assert_eq!(open_decision(true), OpenDecision::Activate);
-    assert_eq!(open_decision(false), OpenDecision::Create);
-}
-#[test]
 fn immediate_changes_preserve_unrelated_fields() {
     let mut settings = Settings::default();
     apply_change(&mut settings, SettingChange::Theme(ThemeChoice::Light));

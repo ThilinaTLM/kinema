@@ -1,8 +1,8 @@
 //! First-run welcome: a skippable sequence of sheets hosted by the main window.
 //!
-//! Every control is the Settings window's own piece (the Services rows and
+//! Every control is the Settings page's own piece (the Services rows and
 //! their connect panel, the player cards, the libmpv check, the storage limit
-//! and folder), driven by the same `SettingsWindow` actions, so there is one
+//! and folder), driven by the same `SettingsView` actions, so there is one
 //! implementation of each.
 use super::services::Service;
 use super::*;
@@ -66,7 +66,7 @@ impl WelcomeStep {
 /// The welcome finished (completed or skipped); the host removes the sheet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WelcomeClosed(pub WelcomeState);
-impl EventEmitter<WelcomeClosed> for SettingsWindow {}
+impl EventEmitter<WelcomeClosed> for SettingsView {}
 
 pub(super) struct Welcome {
     pub(super) step: WelcomeStep,
@@ -75,7 +75,7 @@ pub(super) struct Welcome {
 }
 pub(super) const WELCOME_FIELD: &str = "Setup";
 
-impl SettingsWindow {
+impl SettingsView {
     /// A welcome host for the main window; it renders only the sheet.
     pub fn welcome(
         coordinator: Entity<AppCoordinator>,

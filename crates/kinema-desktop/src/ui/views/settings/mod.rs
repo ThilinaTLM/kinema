@@ -1,11 +1,12 @@
-//! Direct-GPUI Settings window: a sidebar of sections and one page at a time
-//! (Services, Playback, Storage, Appearance, Shortcuts, About). Bootstrap calls
-//! `install` once with the shared main-window coordinator. No worker, keyring
-//! or player is created by this view; filesystem access (player discovery,
-//! the libmpv check, the media folder) runs on the background executor.
+//! The Settings page of the main window: a sidebar of sections and one section
+//! at a time (Services, Playback, Storage, Appearance, Shortcuts, About).
+//! Bootstrap calls `install` once with the shared main-window coordinator; the
+//! main window hosts the page, its header and Back. No worker, keyring or
+//! player is created by this view; filesystem access (player discovery, the
+//! libmpv check, the media folder) runs on the background executor.
 //!
 //! Every list uses the row grid in [`rows`]. At phone width the sidebar is a
-//! full-width list, and a section opens full width with Back.
+//! full-width list, and Back leads from a section to that list.
 use crate::controllers::coordinator::{AppCoordinator, CoordinatorEvent};
 use crate::{
     app::{AppAction, AppOutcome, CredentialState},
@@ -37,8 +38,7 @@ mod tests;
 mod welcome;
 pub use welcome::{WelcomeClosed, WelcomeStep};
 
-use crate::ui::blocks::toolbar::Toolbar;
-use crate::ui::blocks::window_frame::{self, WindowControls, WindowFrame};
+use crate::ui::blocks::window_frame;
 use crate::ui::motion::interaction::{focus_ring, focus_visible};
 use crate::ui::motion::{Axis, SmoothWheel, interaction::StateFill};
 use gpui::{prelude::*, *};
@@ -49,11 +49,8 @@ use services::{ConnectPanel, OpenSubtitlesPresence, Service};
 use std::collections::HashMap;
 use storage::bytes_label;
 
-actions!(settings_window, [NextFocus, PreviousFocus]);
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("tab", NextFocus, Some("KinemaSettings")),
-        KeyBinding::new("shift-tab", PreviousFocus, Some("KinemaSettings")),
         // The welcome sheet traps Tab and handles Esc itself; host-window
         // bindings (main window focus and Back) must not resolve first.
         KeyBinding::new("tab", NoAction, Some("KinemaSheet")),
@@ -123,46 +120,37 @@ impl Section {
 }
 
 #[derive(Default)]
-struct SettingsWindows {
-    window: Option<WindowHandle<SettingsWindow>>,
+struct SettingsState {
     installed: bool,
     pending_save: Option<u64>,
 }
-impl Global for SettingsWindows {}
+impl Global for SettingsState {}
 
 /// Subscribe BEFORE submitting commands. Call once with the shared coordinator.
-/// Settings close has no quit/session handler; the shared coordinator outlives it.
+/// Theme changes and save outcomes are followed here, so they survive leaving
+/// the page; the main window opens it (`main_window::settings`).
 pub fn install(coordinator: &Entity<AppCoordinator>, cx: &mut App) {
-    if !cx.has_global::<SettingsWindows>() {
-        cx.set_global(SettingsWindows::default());
+    if !cx.has_global::<SettingsState>() {
+        cx.set_global(SettingsState::default());
     }
-    if cx.global::<SettingsWindows>().installed {
+    if cx.global::<SettingsState>().installed {
         return;
     }
-    cx.global_mut::<SettingsWindows>().installed = true;
+    cx.global_mut::<SettingsState>().installed = true;
     bind_keys(cx);
-    cx.subscribe(coordinator, |coordinator, event, cx| match event {
-        CoordinatorEvent::OpenSettings => open_home(coordinator, cx),
-        CoordinatorEvent::OpenSettingsAt(destination) => open_at(coordinator, *destination, cx),
-        CoordinatorEvent::About => open(coordinator, Section::About, cx),
-        CoordinatorEvent::OpenStreamPicker
-        | CoordinatorEvent::OpenWelcome
-        | CoordinatorEvent::CredentialCheck(_)
-        | CoordinatorEvent::NameCollection
-        | CoordinatorEvent::Landed(_)
-        | CoordinatorEvent::DirectPlay { .. } => {}
-        CoordinatorEvent::App(event) => {
-            if cx.global::<SettingsWindows>().pending_save == Some(event.generation) {
-                cx.global_mut::<SettingsWindows>().pending_save = None;
-                // This survives closing Settings while a save is in flight.
-                if let Some(settings) = &coordinator.read(cx).settings {
-                    theme::apply_preferences(
-                        settings.theme,
-                        settings.reduce_motion,
-                        settings.input,
-                        cx,
-                    );
-                }
+    cx.subscribe(coordinator, |coordinator, event, cx| {
+        if let CoordinatorEvent::App(event) = event
+            && cx.global::<SettingsState>().pending_save == Some(event.generation)
+        {
+            cx.global_mut::<SettingsState>().pending_save = None;
+            // This survives leaving Settings while a save is in flight.
+            if let Some(settings) = &coordinator.read(cx).settings {
+                theme::apply_preferences(
+                    settings.theme,
+                    settings.reduce_motion,
+                    settings.input,
+                    cx,
+                );
             }
         }
     })
@@ -173,7 +161,7 @@ pub fn install(coordinator: &Entity<AppCoordinator>, cx: &mut App) {
         .as_ref()
         .map(|s| (s.theme, s.reduce_motion, s.input));
     cx.observe(coordinator, move |coordinator, cx| {
-        if cx.global::<SettingsWindows>().pending_save.is_some() {
+        if cx.global::<SettingsState>().pending_save.is_some() {
             return;
         }
         if let Some(settings) = &coordinator.read(cx).settings {
@@ -198,19 +186,6 @@ pub fn install(coordinator: &Entity<AppCoordinator>, cx: &mut App) {
     });
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum OpenDecision {
-    Activate,
-    Create,
-}
-fn open_decision(existing_window_is_live: bool) -> OpenDecision {
-    if existing_window_is_live {
-        OpenDecision::Activate
-    } else {
-        OpenDecision::Create
-    }
-}
-
 /// The section a destination opens (other modules name destinations, not sections).
 fn destination_section(
     destination: crate::controllers::coordinator::SettingsDestination,
@@ -223,100 +198,6 @@ fn destination_section(
         | SettingsDestination::Subtitles => Section::Services,
         SettingsDestination::Storage => Section::Storage,
         SettingsDestination::Playback => Section::Playback,
-    }
-}
-
-pub fn open_at(
-    coordinator: Entity<AppCoordinator>,
-    destination: crate::controllers::coordinator::SettingsDestination,
-    cx: &mut App,
-) {
-    use crate::controllers::coordinator::SettingsDestination;
-    open(coordinator, destination_section(destination), cx);
-    let service = match destination {
-        SettingsDestination::Account(kind) => Some(Service::of_debrid(kind)),
-        SettingsDestination::Subtitles => Some(Service::OpenSubtitles),
-        SettingsDestination::Tmdb => Some(Service::Tmdb),
-        _ => None,
-    };
-    if let Some(service) = service
-        && let Some(handle) = cx.global::<SettingsWindows>().window
-    {
-        // Focus the row's action (Connect, Fix or ⋯) once it is drawn.
-        let _ = handle.update(cx, |view, window, cx| {
-            if let Some(focus) = view.service_focus.get(&service) {
-                focus.focus(window, cx);
-            }
-            cx.notify();
-        });
-    }
-}
-
-/// Opens Settings on a section; at phone width the section page is shown.
-pub fn open(coordinator: Entity<AppCoordinator>, section: Section, cx: &mut App) {
-    open_with(coordinator, section, true, cx);
-}
-
-/// Opens Settings without a destination: Services on wide windows, the
-/// section list at phone width.
-pub fn open_home(coordinator: Entity<AppCoordinator>, cx: &mut App) {
-    open_with(coordinator, Section::Services, false, cx);
-}
-
-fn open_with(coordinator: Entity<AppCoordinator>, section: Section, page: bool, cx: &mut App) {
-    tracing::debug!(section = section.label(), "UI settings window requested");
-    if !cx.has_global::<SettingsWindows>() {
-        cx.set_global(SettingsWindows::default());
-    }
-    let handle = cx.global::<SettingsWindows>().window;
-    let activated = handle.is_some_and(|handle| {
-        handle
-            .update(cx, |view, window, cx| {
-                view.section = section;
-                view.page_open = page;
-                view.rescan_players(cx);
-                if section == Section::Services {
-                    view.load_opensubtitles(cx);
-                    view.check_present(cx);
-                }
-                window.activate_window();
-                view.sidebar.focus(window, cx);
-                cx.notify();
-            })
-            .is_ok()
-    });
-    if open_decision(activated) == OpenDecision::Activate {
-        return;
-    }
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(
-                theme::layout::settings::WINDOW_WIDTH,
-                theme::layout::settings::WINDOW_HEIGHT,
-            ),
-            cx,
-        ))),
-        titlebar: Some(TitlebarOptions {
-            title: Some("Kinema Settings".into()),
-            ..Default::default()
-        }),
-        window_min_size: Some(size(
-            theme::layout::settings::MIN_WIDTH,
-            theme::layout::settings::MIN_HEIGHT,
-        )),
-        ..Default::default()
-    };
-    let options = window_frame::client_decorated(options);
-    match cx.open_window(options, |window, cx| {
-        cx.new(|cx| {
-            let mut view = SettingsWindow::new(coordinator, section, window, cx);
-            view.page_open = page;
-            view
-        })
-    }) {
-        Ok(handle) => cx.global_mut::<SettingsWindows>().window = Some(handle),
-        Err(error) => tracing::error!(%error, "Could not open Settings window"),
     }
 }
 
@@ -407,7 +288,7 @@ fn apply_change(settings: &mut Settings, change: SettingChange) {
     }
 }
 
-pub struct SettingsWindow {
+pub struct SettingsView {
     coordinator: Entity<AppCoordinator>,
     section: Section,
     /// Phone width: whether the section page (with Back) or the section list shows.
@@ -455,7 +336,7 @@ pub struct SettingsWindow {
     sidebar_scroll: ScrollHandle,
     /// The page's tab stop where it has static rows to scroll with keys.
     page_focus: FocusHandle,
-    /// Set when this view hosts the welcome sheet instead of the Settings window.
+    /// Set when this view hosts the welcome sheet instead of the Settings page.
     welcome: Option<welcome::Welcome>,
     environment: Environment,
     /// Dropping it cancels a check, so a replaced or closed view never applies it.
@@ -463,7 +344,7 @@ pub struct SettingsWindow {
     /// The open export save prompt, owned so closing Settings drops it.
     export_prompt: Option<Task<()>>,
 }
-impl SettingsWindow {
+impl SettingsView {
     pub fn new(
         coordinator: Entity<AppCoordinator>,
         section: Section,
@@ -528,16 +409,9 @@ impl SettingsWindow {
                     this.apply_limit(cx);
                 }
             }),
-            cx.subscribe(&secret, |this, _, event, cx| {
-                if matches!(event, TextInputEvent::Submitted) {
-                    this.submit_connect(true, cx);
-                }
-            }),
-            cx.subscribe(&password, |this, _, event, cx| {
-                if matches!(event, TextInputEvent::Submitted) {
-                    this.submit_connect(true, cx);
-                }
-            }),
+            cx.subscribe_in(&secret, window, Self::connect_field),
+            cx.subscribe_in(&username, window, Self::connect_username),
+            cx.subscribe_in(&password, window, Self::connect_field),
             theme::observe_appearance(window),
         ];
         let settings_loaded = coordinator.read(cx).settings.is_some();
@@ -592,6 +466,36 @@ impl SettingsWindow {
             this.sidebar.focus(window, cx);
         }
         this
+    }
+    /// The connect panel's fields: Enter connects, Esc closes the panel (the
+    /// field consumes the key, so it never reaches Back).
+    fn connect_field(
+        &mut self,
+        _: &Entity<TextInput>,
+        event: &TextInputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            TextInputEvent::Submitted => self.submit_connect(true, cx),
+            // The welcome sheet has its own Esc.
+            TextInputEvent::Cancelled if self.welcome.is_none() => {
+                self.go_back(window, cx);
+            }
+            _ => {}
+        }
+    }
+    /// Enter in the username keeps the form open for the password.
+    fn connect_username(
+        &mut self,
+        input: &Entity<TextInput>,
+        event: &TextInputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(event, TextInputEvent::Cancelled) {
+            self.connect_field(input, event, window, cx);
+        }
     }
     /// Probe libmpv and resolve the media folder off the UI thread.
     pub(super) fn check_environment(&mut self, cx: &mut Context<Self>) {
@@ -683,8 +587,8 @@ impl SettingsWindow {
                 .retain(|_, pending| !matches!(pending, Pending::Save(_)));
             self.pending.insert(g, Pending::Save(field));
             self.save_pending = true;
-            if cx.has_global::<SettingsWindows>() {
-                cx.global_mut::<SettingsWindows>().pending_save = Some(g);
+            if cx.has_global::<SettingsState>() {
+                cx.global_mut::<SettingsState>().pending_save = Some(g);
             }
         } else {
             self.show_error(
@@ -832,6 +736,75 @@ impl SettingsWindow {
             self.check_present(cx);
         }
         cx.notify();
+    }
+    /// Opens on `section`; on phones its page, not the list.
+    pub(crate) fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_section(section, cx);
+        self.sidebar.focus(window, cx);
+    }
+    /// Asked for again while open: look for players and sign-ins once more.
+    pub(crate) fn revisit(&mut self, cx: &mut Context<Self>) {
+        self.rescan_players(cx);
+        self.load_opensubtitles(cx);
+    }
+    /// Shows a destination, with focus on the row it names.
+    pub(crate) fn show_destination(
+        &mut self,
+        destination: crate::controllers::coordinator::SettingsDestination,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::controllers::coordinator::SettingsDestination;
+        self.show(destination_section(destination), window, cx);
+        let service = match destination {
+            SettingsDestination::Account(kind) => Service::of_debrid(kind),
+            SettingsDestination::Subtitles => Service::OpenSubtitles,
+            SettingsDestination::Tmdb => Service::Tmdb,
+            SettingsDestination::General
+            | SettingsDestination::Storage
+            | SettingsDestination::Playback => return,
+        };
+        // The row's action: Connect, Fix or ⋯.
+        if let Some(focus) = self.service_focus.get(&service) {
+            focus.focus(window, cx);
+        }
+    }
+    /// Opened without a destination: phones start on the section list.
+    pub(crate) fn show_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.page_open = false;
+        self.sidebar.focus(window, cx);
+        cx.notify();
+    }
+    /// Back inside the page: closes an open connect panel, then on phones
+    /// returns to the section list. `false` when there is nothing left to
+    /// close and Back leaves Settings.
+    pub(crate) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.connect.is_some() {
+            self.close_connect(cx);
+            self.sidebar.focus(window, cx);
+            return true;
+        }
+        if self.on_section_page(window) {
+            self.back_to_sections(window, cx);
+            return true;
+        }
+        false
+    }
+    /// Phone width: a section is open in place of the section list.
+    pub(crate) fn on_section_page(&self, window: &Window) -> bool {
+        self.page_open && theme::layout::window_class(window).is_compact()
+    }
+    /// The header's title: the open section where it replaces the list.
+    pub(crate) fn title(&self, window: &Window) -> &'static str {
+        if self.on_section_page(window) {
+            self.section.label()
+        } else {
+            "Settings"
+        }
+    }
+    /// How far the page has scrolled below the header.
+    pub(crate) fn scrolled_under_header(&self) -> Pixels {
+        (-self.scroll.offset().y).max(Pixels::ZERO)
     }
     /// Phone width: back from a section page to the section list.
     fn back_to_sections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -995,7 +968,7 @@ fn nav_row_height(compact: bool, m: &Metrics) -> Pixels {
     row.max(m.min_target)
 }
 
-/// Space kept clear around the window's content: the TV overscan-safe inset,
+/// Space kept clear around the page's content: the TV overscan-safe inset,
 /// and nothing at the other densities (their paddings are the view's own).
 pub(crate) fn overscan(m: &Metrics) -> Inset {
     if m.density == Density::Tv {
@@ -1029,7 +1002,7 @@ fn text(value: impl Into<SharedString>, color: Hsla) -> AnyElement {
         .child(value.into())
         .into_any_element()
 }
-impl Render for SettingsWindow {
+impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.welcome.is_some() {
             return self.welcome_sheet(window, cx);
@@ -1039,38 +1012,26 @@ impl Render for SettingsWindow {
         let _ = self.subscriptions.len(); // Own all subscriptions for the view lifetime.
         let compact = theme::layout::window_class(window).is_compact();
         let list_only = compact && !self.page_open;
-        let back = compact && self.page_open;
         let wheel = self.wheel.listener(&self.scroll, Axis::Y, window, cx);
         let probe = self.wheel.probe(&self.scroll);
         let corners = window_frame::frame_corners(window, cx);
-        let titlebar = window_frame::frame_kind(window, cx).header_is_titlebar();
-        let back_button = |id: &'static str, cx: &mut Context<Self>| {
-            Button::icon_button(id, IconName::ChevronLeft, "Back to Settings")
-                .on_click(cx.listener(|this, _, window, cx| this.back_to_sections(window, cx)))
-        };
         let mut body = div()
-            .key_context("KinemaSettings")
-            .on_action(|_: &NextFocus, window, cx| window.focus_next(cx))
-            .on_action(|_: &PreviousFocus, window, cx| window.focus_prev(cx))
-            .flex_1()
-            .min_h_0()
-            .w_full()
+            .size_full()
             .flex()
             .text_color(p.ink_1)
             .font_family(typography::UI_FAMILY)
             .text_at(TextRole::Body, &m);
         let safe = overscan(&m);
-        if !back {
+        if list_only || !compact {
             let sections = self.sections(compact, window, cx);
             body = body.child(
                 sections
                     .when(!list_only, |el| {
                         el.w(theme::layout::settings::SIDEBAR_WIDTH + safe.x)
                             .pl(s::S8.max(safe.x))
-                            .py(s::S8.max(safe.y))
+                            .pb(s::S8.max(safe.y))
                             .bg(p.surface_1)
                             .rounded_bl(corners.bottom_left)
-                            .when(!titlebar, |el| el.rounded_tl(corners.top_left))
                     })
                     .when(list_only, |el| el.flex_1().px(s::S12.max(safe.x))),
             );
@@ -1119,16 +1080,8 @@ impl Render for SettingsWindow {
                 .child(probe)
                 .px(page_pad)
                 .pr(page_pad.max(safe.x))
-                .pt(if compact { s::S16 } else { s::S24 }.max(safe.y))
+                .pt(if compact { s::S16 } else { s::S24 })
                 .pb(theme::layout::settings::PAGE_PAD_BOTTOM)
-                // Without a title bar row, Back leads the page itself.
-                .when(back && !titlebar, |el| {
-                    el.child(
-                        div()
-                            .mb(s::S8)
-                            .child(back_button("settings-back-inline", cx)),
-                    )
-                })
                 .child(
                     div()
                         .w_full()
@@ -1156,43 +1109,7 @@ impl Render for SettingsWindow {
                     }),
             );
         }
-        // With client decorations the title bar is a header row of its own:
-        // the window name (or Back and the section on phones), the drag
-        // region and the window controls.
-        let header = titlebar.then(|| {
-            let title = if back {
-                self.section.label()
-            } else {
-                "Settings"
-            };
-            let leading = div()
-                .flex()
-                .items_center()
-                .gap(s::S8)
-                .when(back, |el| el.child(back_button("settings-back", cx)))
-                .child(
-                    div()
-                        .text_at(TextRole::Title, &m)
-                        .weight(Weight::Semibold)
-                        .child(title),
-                );
-            div().relative().flex_none().h(m.toolbar_height()).child(
-                Toolbar::new()
-                    .leading(leading)
-                    .window_controls(WindowControls::new()),
-            )
-        });
-        WindowFrame::new()
-            .child(
-                window_frame::rounded_to_frame(div(), corners)
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .bg(p.canvas)
-                    .children(header)
-                    .child(body),
-            )
-            .into_any_element()
+        body.into_any_element()
     }
 }
 
@@ -1211,7 +1128,7 @@ pub enum FixtureServices {
 }
 
 #[cfg(feature = "ui-probe")]
-impl SettingsWindow {
+impl SettingsView {
     /// Offline seam: coordinator must also be a fixture; no secure store access.
     pub fn fixture(
         coordinator: Entity<AppCoordinator>,
@@ -1226,6 +1143,15 @@ impl SettingsWindow {
         view.fixture_players();
         view.fixture_services(FixtureServices::Ready, cx);
         view
+    }
+    #[cfg(all(test, feature = "ui-probe-test"))]
+    pub(crate) fn focus_secret(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.secret.read(cx).focus_handle(cx);
+        focus.focus(window, cx);
+    }
+    #[cfg(all(test, feature = "ui-probe-test"))]
+    pub(crate) fn connect_open(&self) -> bool {
+        self.connect.is_some()
     }
     /// Deterministic discovery; fixtures never probe the filesystem.
     fn fixture_players(&mut self) {

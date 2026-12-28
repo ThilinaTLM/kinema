@@ -30,7 +30,7 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
    - Title bar: Xvfb gets server decorations; start with `KINEMA_LAB_FRAME=client` in the environment to see the client-drawn header and window controls.
    - Streams states: `KINEMA_LAB_STREAMS=account|checking|loading|none|failed` with a `*-streams` scene seeds account presence or a list state.
 4. **Observe:** `$D tree -i` lists interactive elements as `e12 button 'Settings' [x, y, w, h] [states]`. Drop `-i` to see containers too.
-5. **Act** on a ref from the last `tree`/`find`, a selector, or `X,Y`. Actions wait for the UI to settle. When an action opens or closes a window (Settings, for example), the output says so with a `note:` line.
+5. **Act** on a ref from the last `tree`/`find`, a selector, or `X,Y`. Actions wait for the UI to settle. When an action opens or closes a window (a player, for example), the output says so with a `note:` line.
 6. **Verify** with a fresh `tree`, `find`, `wait`, `shot` or `diff`. Look at screenshots yourself. Exit 0 only means the input was sent.
 7. **Stop** the session: `$D stop`. It kills all processes and deletes the temporary HOME.
 
@@ -39,7 +39,7 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
 | Goal | Command |
 | --- | --- |
 | Accessibility tree | `tree [-i]`, `find SELECTOR`, add `--json` for machine output |
-| Windows | `windows` lists them (`*` = active), `window Settings` / `window main` switches |
+| Windows | `windows` lists them (`*` = active), `window <id or title>` / `window main` switches |
 | Click, hover | `click TARGET [--button 3] [--count 2] [--nth N]`, `hover TARGET` |
 | Keyboard | `key Tab shift+Tab Return Escape ctrl+k` (xdotool key names), `type "text"` |
 | Drag | `drag SOURCE TARGET [--hold S]` |
@@ -55,7 +55,7 @@ The tree comes from GPUI's AccessKit output: only elements with an `.id(..)` **a
 
 **Targets:** a ref (`e12`), a selector, or `X,Y` in window pixels. Selectors: `role`, `role:text` (case-insensitive substring of the name), `role=Exact name`, `role~regex`; an empty role matches any (`:Settings`). Roles are AT-SPI names: `button`, `toggle button`, `entry`, `page tab`, `page tab list`, `list item`, `check box`, `radio button`, `combo box`, `menu item`, `dialog`, `scroll pane`. A ref is re-found by its role/name path, so after the UI changes a ref may report as stale. Run `tree` again then.
 
-**Windows:** every command works on the *active* window: `tree`, input, `shot`, `record`, `audit` and `sweep`, with coordinates relative to that window. A session starts on the main window. A window that opens (Settings is a separate window) stays inactive until you run `window`. If the active window closes, the driver falls back to the main window and says so.
+**Windows:** every command works on the *active* window: `tree`, input, `shot`, `record`, `audit` and `sweep`, with coordinates relative to that window. A session starts on the main window. A window that opens (only players do; Settings is a page in the main window) stays inactive until you run `window`. If the active window closes, the driver falls back to the main window and says so.
 
 **Recordings** are for motion (transitions, hover feedback, spinners); a screenshot is cheaper for a static state. You cannot watch an MP4, so read the PNG from `record stop --strip` or `frames`; raise `--fps` and add `--crop` for a short transition on one element. A recording keeps the window and size it had at `record start`, so resize and switch windows first. The active window is X-focused, so it renders at up to 60 fps (GPUI caps unfocused windows at 30): check smoothness with `record start --fps 60` and `frames --rate --crop` on the animating element, at 1024×640 or smaller, since larger windows can be limited by Xvfb presentation (about 30 fps at 1440×900).
 

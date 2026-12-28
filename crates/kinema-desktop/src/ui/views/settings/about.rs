@@ -30,7 +30,7 @@ const LICENSES: [(&str, &str); 5] = [
     ("GPUI", "Apache License 2.0"),
 ];
 
-impl SettingsWindow {
+impl SettingsView {
     pub(super) fn about(&self, body: Div, p: theme::Palette, cx: &Context<Self>) -> Div {
         let m = theme::metrics(cx);
         let version = version_line();

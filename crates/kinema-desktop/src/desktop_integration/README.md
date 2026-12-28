@@ -97,7 +97,7 @@ Hide shares close-to-background's fresh tray-health, matching native restorer,
 and Main-only hider checks. Failed/unsupported Hide leaves Main visible (it does
 not quit an idle application). It never hides the application or independent
 players. Show and host-loss restoration retain the existing lifecycle path;
-Settings opens the independent Settings window and Quit uses confirmation.
+Settings restores Main and opens its Settings page; Quit uses confirmation.
 
 ### Commands and generations
 

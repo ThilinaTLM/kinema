@@ -1,14 +1,14 @@
 # Settings page, first run and the player on single-window platforms
 
-**Status:** Accepted (direction, 2026-12-28) · Wireframes approved · **Area:** UI / platform
+**Status:** Accepted (direction, 2026-12-28) · Step 1 shipped · **Area:** UI / platform
 
 [wireframes.html](wireframes.html) shows every Settings section and welcome
 step. Switch the state, size and theme at the top.
 
 ## Problem
 
-- Settings and the embedded player open in windows of their own. Phones,
-  tablets and TVs have one window per app.
+- The embedded player opens in a window of its own (as Settings did before
+  step 1). Phones, tablets and TVs have one window per app.
 - New users find Settings hard to follow:
   - **Required and optional look the same.** A fresh install shows four equal
     **Connect** buttons, but only a debrid account is needed to play streams.
@@ -66,20 +66,6 @@ matching dot.
 list with a summary under each name ("Real-Debrid connected"), then one section
 at a time.
 
-**Navigation**
-
-- Settings opens over the current page. Back or Esc closes an open menu or
-  connect panel first, then (on phones) returns to the section list, then
-  restores the previous page with its scroll and focus. The page underneath is
-  kept, not rebuilt.
-- Opening Settings from the tray or a player window brings the main window
-  forward, or recreates it. A full-screen player leaves full screen. Playback
-  is not paused.
-- Anything that opens a title or stream list, such as a player's **Choose
-  stream**, leaves Settings.
-- Leaving drops a half-typed token. A save already sent still completes.
-- Typing does not start a Browse search while Settings is open.
-
 Settings keys, stored credentials and `SettingsDestination` callers keep
 working. No data migration is needed.
 
@@ -135,9 +121,8 @@ which is tied to a native window today:
 
 ## Steps
 
-1. **Settings as a page.** Move the current view into a main-window route,
-   remove the window, and cover Back, focus, tray and player entry points with
-   interaction tests.
+1. **Settings as a page: shipped.** The rules are in
+   [ui.md](../../architecture/ui.md#transfers-settings-quit).
 2. **New sections and rows**, including the setup card.
 3. **Welcome page.**
 4. **Player host**, with the Android work.

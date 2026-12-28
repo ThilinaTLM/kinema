@@ -2553,7 +2553,7 @@ fn open_settings_fixture(
         controllers::coordinator::AppCoordinator,
         settings::{MotionChoice, Settings, ThemeChoice},
     };
-    use settings::{Section, SettingsWindow};
+    use settings::{Section, SettingsView};
     let section = match scene {
         "settings-playback" | "settings-playback-subtitles" | "settings-playback-custom" => {
             Section::Playback
@@ -2636,7 +2636,7 @@ fn open_settings_fixture(
             let missing = scene == "welcome-playback-missing";
             let keyring = scene == "welcome-keyring-unavailable";
             let welcome = cx.new(|cx| {
-                let mut view = SettingsWindow::welcome_fixture(coordinator, step, window, cx);
+                let mut view = SettingsView::welcome_fixture(coordinator, step, window, cx);
                 if missing {
                     view.fixture_environment(Err(kinema_mpv::PlaybackFailure::LibmpvUnavailable));
                 }
@@ -2662,21 +2662,31 @@ fn open_settings_fixture(
             "settings-services-connect-os" => Some(("os", false)),
             _ => None,
         };
+        settings::install(&coordinator, cx);
         let view = cx.new(|cx| {
-            let mut view = SettingsWindow::fixture(coordinator, section, window, cx);
+            let mut view = SettingsView::fixture(coordinator.clone(), section, window, cx);
             view.fixture_services(services, cx);
             if let Some((service, rejected)) = connect {
                 view.fixture_connect(service, rejected, cx);
             }
             view
         });
-        cx.new(|_| LabHost(view.into()))
+        // Reading sign-ins has no worker here; its notice would cover the page.
+        coordinator.update(cx, |c, _| c.notice = None);
+        // The production host: the main window's header, Back and shortcuts.
+        let main = cx.new(|cx| {
+            let mut main =
+                ui::views::main_window::MainWindow::with_coordinator(coordinator, window, cx);
+            main.show_settings_fixture(view, cx);
+            main
+        });
+        cx.new(|_| LabHost(main.into()))
     }) {
         eprintln!("Could not open production settings fixture: {error}");
         cx.quit();
     }
 }
-/// Lab canvas for Settings fixtures; behind the welcome sheet it stands in for the main window.
+/// Lab canvas for Settings fixtures; behind the welcome sheet it stands in for the page.
 struct LabHost(AnyView);
 impl Render for LabHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

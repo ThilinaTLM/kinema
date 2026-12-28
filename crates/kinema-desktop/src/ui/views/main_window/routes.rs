@@ -9,6 +9,7 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         title.log_navigation("detail");
+        self.discard_settings();
         if matches!(self.route, Route::Browse) {
             self.browse
                 .update(cx, |b, cx| b.remember_context(window, cx));
@@ -58,7 +59,7 @@ impl MainWindow {
                 .update(cx, |c, cx| c.close_stream_picker(cx));
             return;
         };
-        crate::controllers::lifecycle::show_main(cx);
+        crate::controllers::lifecycle::restore_current(window, cx);
         self.open_title(BrowseTitle::Cinemeta(catalog_title), window, cx);
         if let Route::Detail(detail) = &self.route {
             detail.update(cx, |d, cx| d.open_window_picker(cx));
@@ -493,7 +494,7 @@ impl MainWindow {
         let quit = self.coordinator.clone();
         let mut items = Vec::new();
         let fit = self.header_fit(window, cx);
-        if fit.phone || (fit.folded && matches!(self.route, Route::Browse)) {
+        if fit.phone || (fit.folded && self.on_browse()) {
             let coordinator = self.coordinator.read(cx);
             let transfers = TransferStatus::new(
                 coordinator.transfer_summary(),
@@ -526,19 +527,34 @@ impl MainWindow {
                     IconName::Bell,
                     open(&self.notifications_popover),
                 ),
-                menu_item_icon("Settings", IconName::Settings, move |_, cx| {
-                    settings.update(cx, |c, cx| c.open_settings(cx))
-                }),
-                MenuItem::Separator,
             ]);
+            if self.settings.is_none() {
+                items.push(menu_item_icon(
+                    "Settings",
+                    IconName::Settings,
+                    move |_, cx| settings.update(cx, |c, cx| c.open_settings(cx)),
+                ));
+            }
+            items.push(MenuItem::Separator);
+        }
+        items.push(menu_item_icon(
+            "Open local file",
+            IconName::Folder,
+            move |w, cx| {
+                let _ = local.update(cx, |s, cx| s.open_local(w, cx));
+            },
+        ));
+        // Settings has nothing to refresh.
+        if self.settings.is_none() {
+            items.push(menu_item_icon(
+                "Refresh",
+                IconName::Refresh,
+                move |_, cx| {
+                    let _ = refresh.update(cx, |s, cx| s.refresh(cx));
+                },
+            ));
         }
         items.extend([
-            menu_item_icon("Open local file", IconName::Folder, move |w, cx| {
-                let _ = local.update(cx, |s, cx| s.open_local(w, cx));
-            }),
-            menu_item_icon("Refresh", IconName::Refresh, move |_, cx| {
-                let _ = refresh.update(cx, |s, cx| s.refresh(cx));
-            }),
             menu_item_icon("About Kinema", IconName::Info, move |_, cx| {
                 let _ = weak.update(cx, |s, cx| {
                     s.coordinator.update(cx, |c, cx| c.about(cx));
@@ -551,6 +567,10 @@ impl MainWindow {
         items
     }
     pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
+        // Settings has nothing to refresh; never reload a page out of sight.
+        if self.settings.is_some() {
+            return;
+        }
         match &self.route {
             Route::Browse if self.browse.read(cx).scope() == Scope::MyKinema => {
                 self.browse.update(cx, |b, cx| b.reload_library(cx));
@@ -565,9 +585,15 @@ impl MainWindow {
             Route::Detail(detail) => detail.update(cx, |d, cx| d.refresh(cx)),
         }
     }
-    /// Back one step: Streams page -> detail page -> Browse.
+    /// Back one step: out of Settings, or Streams page -> detail page -> Browse.
     pub(super) fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         tracing::debug!("UI back requested");
+        if let Some(settings) = self.settings.clone() {
+            if !settings.update(cx, |s, cx| s.go_back(window, cx)) {
+                self.close_settings(window, cx);
+            }
+            return;
+        }
         if let Route::Detail(detail) = &self.route
             && detail.clone().update(cx, |d, cx| d.go_back(cx))
         {

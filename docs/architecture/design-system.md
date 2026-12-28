@@ -372,7 +372,7 @@ are not allowed. Write derived values as arithmetic of other tokens, for example
 | `layout::detail` | Page max width, hero, facts, episodes, seasons, similar, cast, and Streams page metrics |
 | `layout::browse` | Search widths, search groups |
 | `layout::header`, `layout::window_frame` | Title-bar header: logo, unread dot, count badge, slot gaps, the rule before the window controls (`CONTROLS_RULE`), the scroll-edge ramp; frame inset and macOS traffic lights |
-| `layout::settings`, `layout::transfers` | Window and popover sizes; Settings form control and list widths |
+| `layout::settings`, `layout::transfers` | Page and popover sizes; Settings form control and list widths |
 | `layout::player` | Window, dock, top bar, timeline, volume, help and diagnostics metrics |
 | `layout::controls` | Primitive metrics that are not component sizes (choice tile, carousel slop, scrollbar, menu min width, indicator, toast width, accent, visible and log limits, count badge, switch track, notification list height) |
 | `layout::overlay` | Overlay placement: `MARGIN` 8 (window edge clearance), `GAP` 6 (every trigger to its popover, menu or select), `SHEET_TOP_CLEARANCE` 48 |

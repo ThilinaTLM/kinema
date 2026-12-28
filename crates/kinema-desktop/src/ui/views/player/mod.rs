@@ -68,6 +68,7 @@ use diagnostics::*;
 use probe::*;
 #[cfg(feature = "ui-probe")]
 pub use probe::{LabDisplay, SubtitleScene, run_probe, run_probe_mode, run_subtitle_probe};
+pub(crate) use registry::leave_active_fullscreen;
 #[cfg(all(test, feature = "ui-probe-test"))]
 pub(crate) use registry::open_fixture;
 use registry::*;

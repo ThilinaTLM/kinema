@@ -166,7 +166,7 @@ pub fn show_main(cx: &mut App) {
     let _ = main.update(cx, |_, window, cx| restore_current(window, cx));
 }
 
-/// Tray Settings reuses the existing independent Settings-window route.
+/// Tray Settings opens the page in Main, which restores itself first.
 pub fn show_settings(cx: &mut App) {
     if !cx.has_global::<Lifecycle>() {
         return;

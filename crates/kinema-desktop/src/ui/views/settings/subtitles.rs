@@ -51,7 +51,7 @@ const LANGUAGES_TIP: &str =
     "The first available language is picked automatically. Drag to change the order.";
 const ROW_KEYS: &str = "Alt+Up or Alt+Down moves it.";
 
-impl SettingsWindow {
+impl SettingsView {
     /// Opens the add menu below its button.
     fn open_language_menu(&mut self, pointer: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.language_menu.is_some() {

@@ -506,7 +506,7 @@ impl OpenSubtitlesPresence {
         }
     }
 }
-impl SettingsWindow {
+impl SettingsView {
     /// The coordinator's snapshot (or this view's, for OpenSubtitles) and the
     /// cached check of `target`.
     fn presence(&self, target: CredentialTarget, cx: &App) -> Presence {
@@ -1382,7 +1382,7 @@ pub(super) fn clear_secret(input: &mut TextInput, cx: &mut Context<TextInput>) {
     input.set_text(String::new(), cx);
 }
 
-impl SettingsWindow {
+impl SettingsView {
     /// Offline (fixture) views get generations no worker would issue.
     fn fixture_generation(&mut self) -> u64 {
         self.fixture_commands += 1;

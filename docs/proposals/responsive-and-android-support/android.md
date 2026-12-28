@@ -27,8 +27,8 @@ flowchart TB
 
 **D4.** Android has one window per activity, so everything is a page in Main:
 
-- **Settings, About and the welcome** become pages on every platform, before the
-  Android work.
+- **Settings and About** are a page on every platform already; the welcome
+  becomes one before the Android work.
 - **Player:** a full-screen page over Main, one at a time. Desktop keeps player
   windows. Separating the player from its native window is part of this phase.
 

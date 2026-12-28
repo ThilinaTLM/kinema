@@ -93,7 +93,7 @@ pub(super) fn picked_player(path: &Path, macos: bool) -> Result<PlayerChoice, Pl
 const KINEMA_TIP: &str = "Plays inside Kinema, with Resume, subtitle search and Up next.";
 const OTHER_TIP: &str = "Pick any player program. Kinema opens the stream with it.";
 
-impl SettingsWindow {
+impl SettingsView {
     /// Re-runs discovery off the UI thread. Called when Settings opens and from
     /// the look-again button; never from render. Dropping the task cancels a
     /// superseded scan.

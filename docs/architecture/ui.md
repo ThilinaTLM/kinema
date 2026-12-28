@@ -23,7 +23,8 @@ order:
    a 4 px rhythm). Surfaces separate by tone and light, never by 1 px boxes;
    titles over artwork are set in condensed display capitals. Hover,
    right-click, Menu or Shift+F10, and the keyboard work everywhere. Settings
-   and About share one separate window (single instance).
+   and About are a page in the main window on every platform; only players have
+   windows of their own.
 5. **Respond first, then move.** Feedback lands in the first frame; movement
    uses short, interruptible springs and shows where things come from and where
    they go. Posters never move on hover. Nothing animates decoratively, and
@@ -42,6 +43,7 @@ flowchart LR
   S -->|"Back / Esc"| D
   D -->|"Back"| B
   S -->|"Play"| P["Player window"]
+  B & D & S <-->|"Settings / Back"| G["Settings"]
   B -. "toolbar ⇅" .-> T["Transfers popover"]
 ```
 
@@ -55,8 +57,8 @@ bottom edge and the frame's top corners. Pages are laid out **below** it and
 never scroll under it; there is no scrim or translucency. Once the page has
 scrolled, the bottom edge firms up toward `rim_strong`
 (`toolbar::scroll_edge`, read at paint time). Header controls are
-`toolbar_control()` high (`ControlSize::Md`). The Settings window uses the same
-`Toolbar` as its title row.
+`toolbar_control()` high (`ControlSize::Md`). Settings has the Detail header with
+its title beside Back, and drops the Settings button.
 
 | Slot | Home | Detail / Streams |
 | --- | --- | --- |
@@ -85,7 +87,7 @@ metrics, frame)`; as room runs out it takes these steps in order:
 4. **Phone** (below 600 px). Page and kind are chips that open menus, and
    Close is the only window control drawn.
 
-Detail and Streams keep the global tools until phone width. Every control keeps
+Detail, Streams and Settings keep the global tools until phone width. Every control keeps
 its accessible name in every form. There is no bottom bar.
 
 ### Form factors
@@ -110,7 +112,7 @@ beyond tap and scroll are not designed; see
 
 ### Window frame
 
-Main, Settings and Player windows ask for **client-side decorations**
+Main and Player windows ask for **client-side decorations**
 (`window_frame::client_decorated`), and the header row becomes the title bar.
 The `ui::blocks::window_frame` block owns all of it; views only place
 `WindowFrame`, `DragRegion` and `WindowControls`.
@@ -140,8 +142,6 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   (`header_corners`) and a page below it only the bottom ones
   (`page_corners`), so nothing under the header is rounded, and layout measures `content_size`, not the
   viewport, because the surface includes the inset.
-- **Settings** gets its own title row ("Settings") when the frame is a title
-  bar; the embedded welcome sheet does not.
 
 ### Discover
 
@@ -396,10 +396,22 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   kill the player. Cleanup reports freed and protected bytes. At TV density
   selecting a session row plays it again, because a remote has no secondary
   click.
-- The **Settings window** has a sidebar with an icon per section: Services
+- **Settings covers the current page** (`main_window/settings.rs`). The route
+  underneath stays mounted, so leaving returns to the same page with its scroll
+  and focus.
+  - **Back** and Esc close one thing at a time: an open menu or connect panel,
+    then on phones the section (back to the list), then Settings.
+  - A request from the tray or a player brings the main window forward. The
+    player the user is in leaves full screen and keeps playing; a full-screen
+    player elsewhere is left alone.
+  - Opening a title, a stream list or search (`Ctrl+K`) leaves Settings. A
+    half-typed token is dropped; a save already sent still completes.
+  - Type-to-search and Refresh do nothing while it is open. It does not open
+    over a sheet (welcome, collection name, quit).
+- The **Settings page** has a sidebar with an icon per section: Services
   (default), Playback, Storage, Appearance, Shortcuts and About. At phone width
-  the sidebar is a full-width list and a section opens full width with Back
-  (in the title row). Opened from the menu it shows Services (the list on
+  the sidebar is a full-width list and a section opens full width, with its name
+  in the header. Opened from the menu it shows Services (the list on
   phones); a destination (`SettingsDestination`) opens its section.
   At TV density Right moves from the sidebar into the page and Left back; pages
   without controls (Shortcuts, About) are one focusable region that scrolls with
@@ -532,7 +544,7 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   logo and notice), **Debrid** (the Real-Debrid and AllDebrid rows; the first
   connected becomes the one in use), **Playback** (the player cards and the
   libmpv check) and **Storage** (the Limit and Folder rows and usage).
-- **One implementation.** The sheet is a `SettingsWindow` in welcome mode: each
+- **One implementation.** The sheet is a `SettingsView` in welcome mode: each
   step renders the Settings pieces (Services rows with their connect panel and
   ⋯ menu, player cards, libmpv line, limit and folder rows) and uses the same
   actions, so keys still go only to the OS keyring. Do not add wizard-only

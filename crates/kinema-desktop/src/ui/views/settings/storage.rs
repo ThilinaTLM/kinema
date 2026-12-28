@@ -84,7 +84,7 @@ impl Usage {
     }
 }
 
-impl SettingsWindow {
+impl SettingsView {
     pub(super) fn storage(&self, body: Div, p: theme::Palette, cx: &Context<Self>) -> Div {
         body.child(self.usage_card(&p, cx))
             .child(div().mt(s::S12).child(rows::list(

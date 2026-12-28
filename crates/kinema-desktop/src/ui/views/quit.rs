@@ -231,19 +231,15 @@ mod interaction_tests {
         })
     }
 
-    fn open_settings(main: WindowHandle<MainWindow>, cx: &mut TestAppContext) -> AnyWindowHandle {
-        cx.simulate_keystrokes(main.into(), "secondary-,");
-        cx.run_until_parked();
-        cx.windows()
-            .into_iter()
-            .find(|window| window.window_id() != main.window_id())
-            .unwrap()
+    /// A second window of the app, as a player is.
+    fn open_other(cx: &mut TestAppContext) -> AnyWindowHandle {
+        cx.add_window(|_, _| gpui::Empty).into()
     }
 
     #[gpui::test]
-    fn closing_main_without_sessions_quits_even_with_settings_open(cx: &mut TestAppContext) {
+    fn closing_main_without_sessions_quits_even_with_another_window_open(cx: &mut TestAppContext) {
         let (main, coordinator) = setup(cx);
-        let _settings = open_settings(main, cx);
+        let _other = open_other(cx);
         let mut visual = VisualTestContext::from_window(main.into(), cx);
         // Native removal is vetoed: the application quit operation closes all
         // windows on real platforms, not just the window requesting closure.
@@ -257,13 +253,13 @@ mod interaction_tests {
     }
 
     #[gpui::test]
-    fn quit_shortcut_from_settings_routes_through_main(cx: &mut TestAppContext) {
+    fn quit_shortcut_from_another_window_routes_through_main(cx: &mut TestAppContext) {
         let (main, coordinator) = setup(cx);
-        let settings = open_settings(main, cx);
-        settings
+        let other = open_other(cx);
+        other
             .update(cx, |_, window, _| window.activate_window())
             .unwrap();
-        cx.simulate_keystrokes(settings, "secondary-q");
+        cx.simulate_keystrokes(other, "secondary-q");
         cx.run_until_parked();
         cx.background_executor
             .advance_clock(std::time::Duration::from_millis(1));
@@ -296,14 +292,14 @@ mod interaction_tests {
     fn closing_main_with_pending_launch_keeps_main_and_focuses_cancel(cx: &mut TestAppContext) {
         let (main, coordinator) = setup(cx);
         coordinator.update(cx, |c, cx| c.fixture_pending_launch(cx));
-        let settings = open_settings(main, cx);
-        settings
+        let other = open_other(cx);
+        other
             .update(cx, |_, window, _| window.activate_window())
             .unwrap();
         let mut visual = VisualTestContext::from_window(main.into(), cx);
         assert!(!visual.simulate_close());
         assert_pending_confirmation(main, &coordinator, cx);
-        assert!(settings.update(cx, |_, _, _| ()).is_ok());
+        assert!(other.update(cx, |_, _, _| ()).is_ok());
         cx.simulate_keystrokes(main.into(), "escape");
         cx.run_until_parked();
         assert!(!coordinator.read_with(cx, |c, _| c.quit_requested));
@@ -312,18 +308,18 @@ mod interaction_tests {
     }
 
     #[gpui::test]
-    fn quit_from_settings_with_pending_launch_activates_main_and_focuses_cancel(
+    fn quit_from_another_window_with_pending_launch_activates_main_and_focuses_cancel(
         cx: &mut TestAppContext,
     ) {
         let (main, coordinator) = setup(cx);
         coordinator.update(cx, |c, cx| c.fixture_pending_launch(cx));
-        let settings = open_settings(main, cx);
-        settings
+        let other = open_other(cx);
+        other
             .update(cx, |_, window, _| window.activate_window())
             .unwrap();
-        cx.simulate_keystrokes(settings, "secondary-q");
+        cx.simulate_keystrokes(other, "secondary-q");
         assert_pending_confirmation(main, &coordinator, cx);
-        assert!(settings.update(cx, |_, _, _| ()).is_ok());
+        assert!(other.update(cx, |_, _, _| ()).is_ok());
         cx.simulate_keystrokes(main.into(), "escape");
         cx.run_until_parked();
         assert!(!coordinator.read_with(cx, |c, _| c.quit_requested));
@@ -455,10 +451,10 @@ mod interaction_tests {
     }
 
     #[gpui::test]
-    fn closing_settings_leaves_main_and_coordinator_alive(cx: &mut TestAppContext) {
+    fn closing_another_window_leaves_main_and_coordinator_alive(cx: &mut TestAppContext) {
         let (main, coordinator) = setup(cx);
-        let settings = open_settings(main, cx);
-        settings
+        let other = open_other(cx);
+        other
             .update(cx, |_, window, _| window.remove_window())
             .unwrap();
         cx.run_until_parked();
@@ -510,7 +506,7 @@ mod interaction_tests {
     #[gpui::test]
     fn programmatic_main_removal_also_requests_application_exit(cx: &mut TestAppContext) {
         let (main, _) = setup(cx);
-        let _settings = open_settings(main, cx);
+        let _other = open_other(cx);
         main.update(cx, |_, window, _| window.remove_window())
             .unwrap();
         cx.run_until_parked();

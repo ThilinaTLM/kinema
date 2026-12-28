@@ -95,7 +95,7 @@ pub(super) fn input_hint(input: InputChoice) -> &'static str {
     }
 }
 
-impl SettingsWindow {
+impl SettingsView {
     pub(super) fn appearance(
         &self,
         body: Div,

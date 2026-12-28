@@ -56,7 +56,7 @@ fn keycaps(entry: &ShortcutEntry, p: &theme::Palette) -> AnyElement {
     }
 }
 
-impl SettingsWindow {
+impl SettingsView {
     pub(super) fn shortcuts(&self, body: Div, compact: bool, p: &theme::Palette) -> Div {
         let cards = crate::player_shortcuts::reference_groups()
             .iter()
