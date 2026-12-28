@@ -30,7 +30,7 @@ const LICENSES: [(&str, &str); 5] = [
     ("GPUI", "Apache License 2.0"),
 ];
 
-impl SettingsWindow {
+impl SettingsView {
     pub(super) fn about(&self, body: Div, p: theme::Palette, cx: &Context<Self>) -> Div {
         let m = theme::metrics(cx);
         let version = version_line();
@@ -91,7 +91,7 @@ impl SettingsWindow {
                     }),
             );
         let setup = SettingRow::new("about-setup", "Setup guide")
-            .tip("Walks through services, playback and storage again.")
+            .help("Connect an account step by step.")
             .action(
                 Button::new("welcome-reopen", "Run again")
                     .size(crate::ui::primitives::button::ButtonSize::Md)
@@ -101,6 +101,7 @@ impl SettingsWindow {
             );
         let open = self.licenses_open;
         let licenses = SettingRow::new("about-licenses", "Licenses")
+            .help("Fonts, icons and libraries Kinema uses.")
             .action(
                 Button::new("about-licenses-toggle", if open { "Hide" } else { "View" })
                     .variant(ButtonVariant::Ghost)
@@ -147,7 +148,7 @@ impl SettingsWindow {
 }
 
 /// The one-line TMDB notice required by TMDB's terms, with its logo.
-fn tmdb_line(p: &theme::Palette) -> Div {
+pub(super) fn tmdb_line(p: &theme::Palette) -> Div {
     div()
         .flex()
         .items_center()
@@ -159,31 +160,14 @@ fn tmdb_line(p: &theme::Palette) -> Div {
                 .h(theme::layout::settings::TMDB_LOGO_HEIGHT)
                 .object_fit(ObjectFit::Contain),
         )
-        .child(rows::Stepped(
-            TextRole::BodySm,
-            div()
-                .text_color(p.ink_3)
-                .child("Uses the TMDB API but is not endorsed or certified by TMDB."),
-        ))
-}
-
-/// The TMDB logo and notice required by TMDB's terms (the welcome sheet).
-pub(super) fn tmdb_attribution(p: theme::Palette) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .gap(s::S8)
         .child(
-            img("kinema/tmdb-logo.svg")
-                .w(s::S48 * 3.)
-                .h(s::S32)
-                .object_fit(ObjectFit::Contain),
+            div().flex_1().min_w_0().child(rows::Stepped(
+                TextRole::BodySm,
+                div()
+                    .text_color(p.ink_3)
+                    .child("Uses the TMDB API but is not endorsed or certified by TMDB."),
+            )),
         )
-        .child(text(
-            "This product uses the TMDB API but is not endorsed or certified by TMDB.",
-            p.ink_2,
-        ))
-        .into_any_element()
 }
 
 #[cfg(test)]

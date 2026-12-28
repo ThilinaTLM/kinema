@@ -51,6 +51,7 @@ use gpui::{prelude::*, *};
 
 use crate::{
     ui::motion::{
+        focus_reveal,
         interaction::{StateFill, focus_halo, focus_visible, lerp_shadows, mix, state_spring},
         transition::{FEEDBACK, Transition},
     },
@@ -402,6 +403,9 @@ impl RenderOnce for Pressable {
         };
         let ring =
             self.halo && (self.show_ring || (focusable && focus_visible(&focus, window, cx)));
+        let mark = focusable
+            .then(|| focus_reveal::mark(&focus, window, cx))
+            .flatten();
         let rem = window.rem_size();
         let style = self.base.style();
         let radius = style
@@ -495,6 +499,7 @@ impl RenderOnce for Pressable {
                 el.child(long_press_listener(handler))
             })
             .children(self.children)
+            .children(mark)
             .when(halo_rings, |el| el.child(focus_halo(&p, radius)));
         let with_halo = move |mut shadows: Vec<BoxShadow>, halo: &[BoxShadow]| {
             shadows.extend_from_slice(halo);

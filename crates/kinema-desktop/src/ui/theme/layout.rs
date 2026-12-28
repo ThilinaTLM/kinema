@@ -283,32 +283,32 @@ pub mod window_frame {
 
 pub mod settings {
     use gpui::{Pixels, px};
-    pub const WINDOW_WIDTH: Pixels = px(920.);
-    pub const WINDOW_HEIGHT: Pixels = px(640.);
-    /// Narrow enough for the phone layout (sidebar as a list, Back).
-    pub const MIN_WIDTH: Pixels = px(360.);
-    pub const MIN_HEIGHT: Pixels = px(480.);
     /// Section sidebar width (desktop and tablet).
     pub const SIDEBAR_WIDTH: Pixels = px(200.);
     /// Sidebar entry height: pointer, and the phone list.
     pub const NAV_ROW: Pixels = px(38.);
-    pub const NAV_ROW_COMPACT: Pixels = px(48.);
+    /// The phone list has a summary under each name.
+    pub const NAV_ROW_COMPACT: Pixels = px(60.);
     /// Sidebar glyph.
     pub const NAV_ICON: Pixels = px(18.);
     /// Widest the page content grows (TV, wide desktop windows).
     pub const PAGE_MAX_WIDTH: Pixels = px(760.);
+    /// Widest the welcome page's column grows.
+    pub const WELCOME_MAX_WIDTH: Pixels = px(560.);
     /// Page padding below the content.
     pub const PAGE_PAD_BOTTOM: Pixels = px(40.);
-    /// Row grid: the leading logo/icon slot, the glyph inside it, and the
-    /// fixed name column that makes every status start at the same x.
+    /// The leading logo/icon slot of a row, and the glyph inside it.
     pub const LEAD_SLOT: Pixels = px(32.);
     pub const LEAD_ICON: Pixels = px(20.);
-    pub const NAME_COLUMN: Pixels = px(170.);
+    /// A banner's text wraps its action below it when narrower than this.
+    pub const BANNER_TEXT_MIN: Pixels = px(200.);
+    /// The connect panel's numbered steps.
+    pub const STEP_BADGE: Pixels = px(22.);
     /// Gap between the grid columns.
     pub const COLUMN_GAP: Pixels = px(14.);
     /// Row padding before a leading slot (after the action: `space::S12`).
     pub const ROW_PAD_LEAD: Pixels = px(14.);
-    /// The connect panel under a service row starts at the name column
+    /// The connect panel under a service row starts at the names
     /// (`ROW_PAD_LEAD + LEAD_SLOT + COLUMN_GAP`); on phones at the row padding.
     pub const PANEL_INDENT: Pixels = px(60.);
     /// Space under the connect panel's last line.
@@ -327,16 +327,6 @@ pub mod settings {
     pub const GROUP_BOTTOM: Pixels = px(10.);
     /// Accent edge of a selected choice card.
     pub const CARD_RING: Pixels = px(1.5);
-    /// Theme card preview: height, its sidebar strip and inner tiles.
-    pub const THEME_PREVIEW_HEIGHT: Pixels = px(76.);
-    pub const THEME_PREVIEW_SIDEBAR: Pixels = px(24.);
-    pub const THEME_PREVIEW_TILE_GAP: Pixels = px(5.);
-    /// Poster-size preview strip height, and the scale from a poster's
-    /// preferred width to its preview width.
-    pub const POSTER_STRIP_HEIGHT: Pixels = px(118.);
-    pub const POSTER_PREVIEW_SCALE: f32 = 0.45;
-    /// Posters drawn in the preview strip (the strip clips the rest).
-    pub const POSTER_PREVIEW_COUNT: usize = 12;
     /// Storage usage meter.
     pub const METER_HEIGHT: Pixels = px(10.);
     /// Fill strength of the reserved (not yet downloaded) part of the meter.

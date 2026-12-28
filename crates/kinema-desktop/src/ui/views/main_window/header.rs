@@ -322,12 +322,15 @@ impl MainWindow {
                     .trigger_with(move |open| NotificationBell::new(unread, open))
                     .content_with(move |_, _, cx| super::super::notifications::panel(host, cx))
             })
-            .child(
-                Button::icon_button("settings", IconName::Settings, "Settings").on_click({
-                    let coordinator = self.coordinator.clone();
-                    move |_, _, cx| coordinator.update(cx, |c, cx| c.open_settings(cx))
-                }),
-            )
+            // Not on the page it opens.
+            .when(self.settings.is_none(), |group| {
+                let coordinator = self.coordinator.clone();
+                group.child(
+                    Button::icon_button("settings", IconName::Settings, "Settings").on_click(
+                        move |_, _, cx| coordinator.update(cx, |c, cx| c.open_settings(cx)),
+                    ),
+                )
+            })
             .child(
                 // The app menu hangs off its button, end-aligned, like the
                 // Transfers and notification panels beside it.

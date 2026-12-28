@@ -29,7 +29,7 @@ use crate::{
     ui::primitives::segmented::Segmented,
     ui::primitives::text_input::TextInputEvent,
     ui::primitives::toast::{ToastHost, ToastSpec},
-    ui::theme::typography::{TextRole, TypeExt},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{self, space as s},
 };
 mod collections;
@@ -38,6 +38,10 @@ mod header_fit;
 use header::scope_face;
 use header_fit::{Chrome, HeaderFit, header_fit};
 mod routes;
+mod settings;
+#[cfg(all(test, feature = "ui-probe-test"))]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod settings_tests;
 #[cfg(all(test, feature = "ui-probe-test"))]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
@@ -121,9 +125,16 @@ pub struct MainWindow {
     cancel_focus: FocusHandle,
     focus: FocusHandle,
     observed_query: String,
-    /// The welcome sheet's host view, while it is open.
-    welcome: Option<Entity<super::settings::SettingsWindow>>,
+    /// The Settings page, while it covers the route. The route stays as it is
+    /// underneath, so Back returns to it unchanged.
+    settings: Option<Entity<super::settings::SettingsView>>,
+    /// What had focus on the route when Settings opened.
+    settings_return: Option<FocusHandle>,
+    /// The welcome page, while it is open.
+    welcome: Option<Entity<super::settings::SettingsView>>,
     welcome_subscription: Option<Subscription>,
+    /// What had focus before the welcome opened.
+    welcome_return: Option<FocusHandle>,
     /// The automatic first-run check ran (once per start).
     welcome_checked: bool,
     /// Names a collection, while it is open.
@@ -161,7 +172,7 @@ impl MainWindow {
         let subscriptions = vec![
             cx.observe(&toasts, |_, _, cx| cx.notify()),
             cx.observe_window_activation(window, |this, window, cx| {
-                if window.is_window_active() && matches!(this.route, Route::Browse) {
+                if window.is_window_active() && this.on_browse() {
                     this.browse
                         .update(cx, |b, cx| b.window_activated(window, cx));
                 }
@@ -176,6 +187,11 @@ impl MainWindow {
                     this.welcome_event(event, window, cx);
                     match event {
                         CoordinatorEvent::NameCollection => this.open_naming(window, cx),
+                        CoordinatorEvent::OpenSettings => this.open_settings(None, window, cx),
+                        CoordinatorEvent::OpenSettingsAt(destination) => {
+                            this.open_settings(Some(*destination), window, cx)
+                        }
+                        CoordinatorEvent::About => this.open_about(window, cx),
                         CoordinatorEvent::Landed(page) => this.land(*page, window, cx),
                         _ => {}
                     }
@@ -316,8 +332,11 @@ impl MainWindow {
             menu_subscription: None,
             chooser: None,
             cancel_focus: cx.focus_handle().tab_stop(true),
+            settings: None,
+            settings_return: None,
             welcome: None,
             welcome_subscription: None,
+            welcome_return: None,
             welcome_checked: false,
             naming: None,
             naming_subscription: None,
@@ -401,7 +420,7 @@ impl Render for MainWindow {
         let m = theme::metrics(cx);
         let scope = self.browse.read(cx).scope();
         self.sync_toasts(cx);
-        let in_detail = matches!(self.route, Route::Detail(_));
+        let in_detail = self.settings.is_none() && matches!(self.route, Route::Detail(_));
         let inset = if in_detail {
             super::detail::page_inset(
                 crate::ui::blocks::window_frame::content_size(window, cx).width,
@@ -418,9 +437,9 @@ impl Render for MainWindow {
             inset
         };
         let compact = !fit.labels;
-        // Detail's header holds only Back beside the tools, so they fold at
-        // phone width alone.
-        let tools = if fit.phone || (fit.folded && !in_detail) {
+        // Detail's and Settings' headers hold only Back beside the tools, so
+        // they fold at phone width alone.
+        let tools = if fit.phone || (fit.folded && self.on_browse()) {
             self.folded_group(cx)
         } else {
             self.global_group(compact, cx)
@@ -428,7 +447,25 @@ impl Render for MainWindow {
         let controls = self.window_controls().close_only(fit.phone);
         let search_shown =
             fit.search_button && (self.search_open || !self.search.read(cx).text(cx).is_empty());
-        let toolbar = if in_detail {
+        let toolbar = if let Some(welcome) = &self.welcome {
+            Toolbar::new()
+                .inset(header_inset)
+                .leading(LogoMark)
+                .leading(
+                    div()
+                        .text_at(TextRole::Title, &m)
+                        .weight(Weight::Semibold)
+                        .child("Kinema"),
+                )
+                .trailing(Self::skip_welcome_button(welcome))
+                .window_controls(controls)
+        } else if let Some(settings) = &self.settings {
+            Toolbar::new()
+                .inset(header_inset)
+                .leading(self.settings_heading(settings.read(cx).title(window), window, cx))
+                .trailing(tools)
+                .window_controls(controls)
+        } else if in_detail {
             let on_streams =
                 matches!(&self.route, Route::Detail(d) if d.read(cx).on_streams_page());
             let (back_name, back_label) = if on_streams {
@@ -491,20 +528,27 @@ impl Render for MainWindow {
                 .trailing(tools)
                 .window_controls(controls)
         };
-        let scrolled: ScrollProbe = match &self.route {
-            Route::Browse => {
+        // The welcome is a `SettingsView` too, and covers both.
+        let settings_view = self.welcome.as_ref().or(self.settings.as_ref());
+        let scrolled: ScrollProbe = match (settings_view, &self.route) {
+            (Some(settings), _) => {
+                let settings = settings.clone();
+                Rc::new(move |cx| settings.read(cx).scrolled_under_header())
+            }
+            (None, Route::Browse) => {
                 let browse = self.browse.clone();
                 Rc::new(move |cx| browse.read(cx).scrolled_under_header())
             }
-            Route::Detail(detail) => {
+            (None, Route::Detail(detail)) => {
                 let detail = detail.clone();
                 Rc::new(move |cx| detail.read(cx).scrolled_under_header())
             }
         };
         let toolbar = toolbar.scrolled(scrolled);
-        let body = match &self.route {
-            Route::Browse => self.browse.clone().into_any_element(),
-            Route::Detail(detail) => detail.clone().into_any_element(),
+        let body = match (settings_view, &self.route) {
+            (Some(settings), _) => settings.clone().into_any_element(),
+            (None, Route::Browse) => self.browse.clone().into_any_element(),
+            (None, Route::Detail(detail)) => detail.clone().into_any_element(),
         };
         let confirmation = self.coordinator.read(cx).quit_requested
             && self.coordinator.read(cx).needs_quit_confirmation();
@@ -517,6 +561,7 @@ impl Render for MainWindow {
                 if this.modal_open() {
                     return;
                 }
+                this.discard_settings();
                 if !matches!(this.route, Route::Browse) {
                     this.leave_detail(window, cx);
                 }
@@ -548,7 +593,9 @@ impl Render for MainWindow {
                         c.quit_requested = false;
                         cx.notify();
                     });
-                } else if !matches!(this.route, Route::Browse) && !this.modal_open() {
+                } else if let Some(welcome) = this.welcome.clone() {
+                    welcome.update(cx, |view, cx| view.welcome_back(cx));
+                } else if !this.on_browse() && !this.modal_open() {
                     this.back(window, cx);
                 }
             }))
@@ -556,7 +603,7 @@ impl Render for MainWindow {
             .on_action(|_: &V3PreviousFocus, window, cx| window.focus_prev(cx))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let modifiers = event.keystroke.modifiers;
-                if matches!(this.route, Route::Browse)
+                if this.on_browse()
                     && !this.modal_open()
                     && !modifiers.control
                     && !modifiers.platform
@@ -608,7 +655,6 @@ impl Render for MainWindow {
                     .child(self.toasts.clone())
             })
             .when_some(self.naming.clone(), |el, naming| el.child(naming))
-            .when_some(self.welcome.clone(), |el, welcome| el.child(welcome))
             .when(confirmation, |el| {
                 el.child(super::quit::confirmation_for_close(
                     self.coordinator.clone(),

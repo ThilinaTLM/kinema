@@ -327,7 +327,7 @@ application worker (`app/credential_ops.rs`), never on the UI thread:
   generation. Checks of one target coalesce; they are not playback pipeline
   work.
 - **Check cache.** `AppCoordinator::check_credential(target, force, cx)` owns the
-  checks the Services page starts: at most one running per target, and without
+  checks the Settings page starts: at most one running per target, and without
   `force` none when a result is cached for the current generation, so present
   credentials are checked at most once per process per generation.
   `AppCoordinator::credential_check(target)` returns `Checking`,
@@ -341,10 +341,10 @@ application worker (`app/credential_ops.rs`), never on the UI thread:
   saving a debrid token while the service in use has none switches
   `Settings::debrid` to it.
 - Status never claims "connected" for a credential that was not verified.
-- **Services UI rules** (see [ui](ui.md#transfers-settings-quit)): a pasted
-  credential is saved with **Connect** (`verify: true`) or **Save without
-  checking** (`verify: false`); a refused or unreachable paste stays in the field
-  and nothing is stored. Present credentials are checked when Services shows
+- **Settings rules for services** (see [ui](ui.md#transfers-settings-quit)): a pasted
+  credential is saved with **Connect** (`verify: true`) or, after the service could not be
+  asked, **Save without checking** (`verify: false`); a refused or unreachable paste stays in the field
+  and nothing is stored. Present credentials are checked when Settings shows them
   (cached per generation; **Check again** forces). Each provider's key page is
   linked from the row (TMDB `themoviedb.org/settings/api`, Real-Debrid
   `real-debrid.com/apitoken`, AllDebrid `alldebrid.com/apikeys/`,

@@ -198,6 +198,21 @@ pub(crate) fn show_player(target: PlayerTarget, cx: &mut App) -> bool {
         })
         .unwrap_or(false)
 }
+/// A full-screen player the user is in would cover the page they asked for in
+/// the main window. Players on another screen keep their state.
+pub(crate) fn leave_active_fullscreen(cx: &mut App) {
+    let handles: Vec<_> = cx
+        .try_global::<PlayerWindows>()
+        .map(|registry| registry.entries.values().map(|e| e.handle).collect())
+        .unwrap_or_default();
+    for handle in handles {
+        let _ = handle.update(cx, |_, window, _| {
+            if window.is_window_active() && window.is_fullscreen() {
+                window.toggle_fullscreen();
+            }
+        });
+    }
+}
 pub(super) fn record_player_focus(generation: u64, cx: &mut App) {
     if cx.has_global::<PlayerWindows>() {
         let registry = cx.global_mut::<PlayerWindows>();

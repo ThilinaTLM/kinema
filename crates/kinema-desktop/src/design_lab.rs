@@ -2515,32 +2515,37 @@ impl Render for Lab {
 }
 
 // ── P4 Settings: append-only production fixture scene registrations ──────────
-const SETTINGS_SCENES: [&str; 21] = [
-    // First-run welcome sheet over a plain canvas, one scene per step.
-    "welcome-metadata",
-    "welcome-debrid",
-    "welcome-playback",
-    "welcome-playback-missing",
-    "welcome-storage",
-    "welcome-keyring-unavailable",
-    // Services in the mockup's states: all set (account details), fresh,
-    // a rejected token, keyring unavailable, the connect panel open (and
-    // after a rejected paste, and for OpenSubtitles), and the phone layout.
-    "settings-services",
-    "settings-services-fresh",
-    "settings-services-rejected",
-    "settings-services-keyring",
-    "settings-services-connect",
-    "settings-services-connect-error",
-    "settings-services-connect-os",
-    "settings-services-phone",
+const SETTINGS_SCENES: [&str; 25] = [
+    // The first-run welcome page in the main window: every step, and the
+    // connect step after a rejected paste and without a keyring.
+    "welcome-choose",
+    "welcome-connect",
+    "welcome-connect-error",
+    "welcome-connect-keyring",
+    "welcome-player",
+    "welcome-extras",
+    "welcome-extras-browse",
+    // Streaming in every state: all set (account details), fresh, a rejected
+    // token, keyring unavailable, the connect panel open (and after a
+    // rejected paste), and the phone layout.
+    "settings-streaming",
+    "settings-streaming-fresh",
+    "settings-streaming-rejected",
+    "settings-streaming-keyring",
+    "settings-streaming-connect",
+    "settings-streaming-connect-error",
+    "settings-streaming-phone",
+    "settings-catalog",
+    "settings-catalog-fresh",
     "settings-playback",
-    "settings-playback-subtitles",
     "settings-playback-custom",
-    "settings-shortcuts",
+    "settings-playback-shortcuts",
+    "settings-subtitles",
+    "settings-subtitles-connect",
     "settings-storage",
     "settings-appearance",
     "settings-about",
+    "settings-list-phone",
 ];
 fn open_settings_fixture(
     scene: &str,
@@ -2553,31 +2558,24 @@ fn open_settings_fixture(
         controllers::coordinator::AppCoordinator,
         settings::{MotionChoice, Settings, ThemeChoice},
     };
-    use settings::{Section, SettingsWindow};
+    use settings::{Section, SettingsView};
     let section = match scene {
-        "settings-playback" | "settings-playback-subtitles" | "settings-playback-custom" => {
+        "settings-catalog" | "settings-catalog-fresh" => Section::Catalog,
+        "settings-playback" | "settings-playback-custom" | "settings-playback-shortcuts" => {
             Section::Playback
         }
-        "settings-shortcuts" => Section::Shortcuts,
+        "settings-subtitles" | "settings-subtitles-connect" => Section::Subtitles,
         "settings-storage" => Section::Storage,
         "settings-appearance" => Section::Appearance,
         "settings-about" => Section::About,
-        _ => Section::Services,
+        _ => Section::Streaming,
     };
     options.window_bounds = Some(WindowBounds::Windowed(Bounds {
         origin: point(px(0.), px(0.)),
-        // The Services page is taller than the default capture.
-        size: if scene == "settings-services-phone" {
+        size: if scene.ends_with("-phone") {
             size(px(390.), px(760.))
         } else {
-            size(
-                px(920.),
-                px(if section == Section::Services {
-                    900.
-                } else {
-                    640.
-                }),
-            )
+            size(px(920.), px(760.))
         },
     }));
     if scene.starts_with("welcome-") {
@@ -2610,7 +2608,7 @@ fn open_settings_fixture(
                 } else {
                     Default::default()
                 },
-                subtitle_languages: if scene == "settings-playback-subtitles" {
+                subtitle_languages: if section == Section::Subtitles {
                     kinema_core::subtitle_languages::SubtitleLanguages::new(["en", "pt", "es"])
                         .unwrap_or_default()
                 } else {
@@ -2625,58 +2623,91 @@ fn open_settings_fixture(
             });
             state
         });
+        use settings::FixtureServices as Services;
         if let Some(step) = scene.strip_prefix("welcome-") {
+            use kinema_core::sources::DebridKind;
             use settings::WelcomeStep;
-            let step = match step {
-                "debrid" | "keyring-unavailable" => WelcomeStep::Debrid,
-                "playback" | "playback-missing" => WelcomeStep::Playback,
-                "storage" => WelcomeStep::Storage,
-                _ => WelcomeStep::Metadata,
+            let (step, services) = match step {
+                "connect" | "connect-error" => (
+                    WelcomeStep::Connect(DebridKind::RealDebrid),
+                    Services::Fresh,
+                ),
+                "connect-keyring" => (
+                    WelcomeStep::Connect(DebridKind::RealDebrid),
+                    Services::Keyring,
+                ),
+                "player" => (WelcomeStep::Player, Services::Ready),
+                "extras" => (WelcomeStep::Extras, Services::Ready),
+                "extras-browse" => (WelcomeStep::Extras, Services::Fresh),
+                _ => (WelcomeStep::Choose, Services::Fresh),
             };
-            let missing = scene == "welcome-playback-missing";
-            let keyring = scene == "welcome-keyring-unavailable";
             let welcome = cx.new(|cx| {
-                let mut view = SettingsWindow::welcome_fixture(coordinator, step, window, cx);
-                if missing {
+                let mut view = SettingsView::welcome_fixture(coordinator.clone(), step, window, cx);
+                view.fixture_services(services, cx);
+                if step == WelcomeStep::Player {
                     view.fixture_environment(Err(kinema_mpv::PlaybackFailure::LibmpvUnavailable));
                 }
-                if keyring {
-                    view.fixture_services(settings::FixtureServices::Keyring, cx);
+                if scene == "welcome-connect-error" {
+                    view.fixture_connect("rd", true, cx);
                 }
                 view
             });
-            return cx.new(|_| LabHost(welcome.into()));
+            coordinator.update(cx, |c, _| c.notice = None);
+            let main = cx.new(|cx| {
+                let mut main =
+                    ui::views::main_window::MainWindow::with_coordinator(coordinator, window, cx);
+                main.mount_welcome(welcome, window, cx);
+                main
+            });
+            return cx.new(|_| LabHost(main.into()));
         }
         let services = match scene {
-            "settings-services-fresh"
-            | "settings-services-connect"
-            | "settings-services-connect-error"
-            | "settings-services-connect-os" => settings::FixtureServices::Fresh,
-            "settings-services-rejected" => settings::FixtureServices::Rejected,
-            "settings-services-keyring" => settings::FixtureServices::Keyring,
-            _ => settings::FixtureServices::Ready,
+            "settings-streaming-fresh"
+            | "settings-streaming-connect"
+            | "settings-streaming-connect-error"
+            | "settings-catalog-fresh"
+            | "settings-subtitles-connect" => Services::Fresh,
+            "settings-streaming-rejected" => Services::Rejected,
+            "settings-streaming-keyring" => Services::Keyring,
+            _ => Services::Ready,
         };
         let connect = match scene {
-            "settings-services-connect" => Some(("rd", false)),
-            "settings-services-connect-error" => Some(("rd", true)),
-            "settings-services-connect-os" => Some(("os", false)),
+            "settings-streaming-connect" => Some(("rd", false)),
+            "settings-streaming-connect-error" => Some(("rd", true)),
+            "settings-subtitles-connect" => Some(("os", false)),
             _ => None,
         };
+        settings::install(&coordinator, cx);
         let view = cx.new(|cx| {
-            let mut view = SettingsWindow::fixture(coordinator, section, window, cx);
+            let mut view = SettingsView::fixture(coordinator.clone(), section, window, cx);
             view.fixture_services(services, cx);
             if let Some((service, rejected)) = connect {
                 view.fixture_connect(service, rejected, cx);
             }
+            if scene == "settings-playback-shortcuts" {
+                view.fixture_shortcuts();
+            }
+            if scene == "settings-list-phone" {
+                view.show_home(window, cx);
+            }
             view
         });
-        cx.new(|_| LabHost(view.into()))
+        // Reading sign-ins has no worker here; its notice would cover the page.
+        coordinator.update(cx, |c, _| c.notice = None);
+        // The production host: the main window's header, Back and shortcuts.
+        let main = cx.new(|cx| {
+            let mut main =
+                ui::views::main_window::MainWindow::with_coordinator(coordinator, window, cx);
+            main.show_settings_fixture(view, cx);
+            main
+        });
+        cx.new(|_| LabHost(main.into()))
     }) {
         eprintln!("Could not open production settings fixture: {error}");
         cx.quit();
     }
 }
-/// Lab canvas for Settings fixtures; behind the welcome sheet it stands in for the main window.
+/// Lab canvas for Settings and welcome fixtures.
 struct LabHost(AnyView);
 impl Render for LabHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

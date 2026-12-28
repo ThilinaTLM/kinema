@@ -25,20 +25,15 @@ flowchart TB
 
 ## Windows become routes
 
-**D4.** Android has one window per activity. Two of Kinema's three window
-kinds become **in-window routes** there:
+**D4.** Android has one window per activity, so everything is a page in Main:
 
-- **Settings and About:** a full-screen route with its own Back target. The
-  welcome sheet is already an overlay in Main.
-- **Player:** a full-screen route over Main. It keeps one player per
-  session, but Android shows only one at a time.
+- **Settings, About and the welcome** are pages on every platform already.
+- **Player:** a full-screen page over Main, one at a time. Desktop keeps player
+  windows. Separating the player from its native window is part of this phase.
 
-Desktop keeps separate windows. The views are already `Render` entities, so
-the host changes, not the view. The window-specific behavior (the tray,
-close-to-background with `hide_window`, the single Settings instance) stays
-desktop-only. This changes the UI rule "Settings and About share one separate
-window", which needs an update in [ui.md](../../architecture/ui.md) when it
-ships.
+The design is in
+[settings and first run](../settings-and-first-run/README.md#player-host). The
+tray and close-to-background with `hide_window` stay desktop-only.
 
 ## Backend location
 

@@ -1,9 +1,9 @@
-//! Shortcuts section: one card of keycaps per group of player shortcuts.
+//! Playback › Player shortcuts: keycaps, one group per kind of action.
 use super::*;
 use crate::player_shortcuts::ShortcutEntry;
 use crate::ui::primitives::kbd::Kbd;
 
-/// The headline's ⓘ.
+/// The row's help.
 pub(super) const INTRO: &str = "These work in the Kinema player. mpv and VLC use their own.";
 
 /// How one reference entry is drawn: alternatives of key combinations
@@ -56,55 +56,49 @@ fn keycaps(entry: &ShortcutEntry, p: &theme::Palette) -> AnyElement {
     }
 }
 
-impl SettingsWindow {
-    pub(super) fn shortcuts(&self, body: Div, compact: bool, p: &theme::Palette) -> Div {
-        let cards = crate::player_shortcuts::reference_groups()
-            .iter()
-            .enumerate()
-            .map(|(index, group)| {
-                div()
-                    .id(("shortcut-group", index))
-                    .role(Role::List)
-                    .aria_label(group.title)
-                    .flex()
-                    .flex_col()
-                    .px(s::S16)
-                    .pt(s::S12)
-                    .pb(s::S12)
-                    .rounded(theme::radius::POPOVER)
-                    .bg(p.surface_1)
-                    .shadow(theme::lighting::rim(p))
-                    .child(rows::Stepped(
-                        TextRole::Overline,
-                        div()
-                            .mb(s::S6)
-                            .text_color(p.ink_3)
-                            .child(typography::caps(group.title)),
-                    ))
-                    .children(group.entries.iter().map(|entry| {
-                        div()
-                            .id(SharedString::from(format!("shortcut-{}", entry.label)))
-                            .role(Role::ListItem)
-                            .aria_label(SharedString::from(format!(
-                                "{}: {}",
-                                entry.label, entry.keys
-                            )))
-                            .min_h(theme::layout::settings::SHORTCUT_ROW)
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(s::S12)
-                            .text_color(p.ink_2)
-                            .child(div().min_w_0().child(entry.label))
-                            .child(div().flex_none().child(keycaps(entry, p)))
-                    }))
-            });
-        body.child(
+pub(super) fn shortcuts(compact: bool, p: &theme::Palette) -> Div {
+    let groups = crate::player_shortcuts::reference_groups()
+        .iter()
+        .enumerate()
+        .map(|(index, group)| {
             div()
-                .grid()
-                .grid_cols(if compact { 1 } else { 2 })
-                .gap(s::S12)
-                .children(cards),
-        )
-    }
+                .id(("shortcut-group", index))
+                .role(Role::List)
+                .aria_label(group.title)
+                .flex()
+                .flex_col()
+                .child(rows::Stepped(
+                    TextRole::Overline,
+                    div()
+                        .mb(s::S6)
+                        .text_color(p.ink_3)
+                        .child(typography::caps(group.title)),
+                ))
+                .children(group.entries.iter().map(|entry| {
+                    div()
+                        .id(SharedString::from(format!("shortcut-{}", entry.label)))
+                        .role(Role::ListItem)
+                        .aria_label(SharedString::from(format!(
+                            "{}: {}",
+                            entry.label, entry.keys
+                        )))
+                        .min_h(theme::layout::settings::SHORTCUT_ROW)
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(s::S12)
+                        .text_color(p.ink_2)
+                        .child(div().min_w_0().child(entry.label))
+                        .child(div().flex_none().child(keycaps(entry, p)))
+                }))
+        });
+    div()
+        .px(s::S16)
+        .pt(s::S8)
+        .pb(s::S16)
+        .grid()
+        .grid_cols(if compact { 1 } else { 2 })
+        .gap_x(s::S32)
+        .gap_y(s::S20)
+        .children(groups)
 }

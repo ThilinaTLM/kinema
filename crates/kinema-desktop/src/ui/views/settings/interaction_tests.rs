@@ -12,7 +12,7 @@ fn failed_save_reconciles_preview_without_a_settings_view(cx: &mut TestAppContex
     });
     cx.update(|cx| {
         install(&coordinator, cx);
-        cx.global_mut::<SettingsWindows>().pending_save = Some(17);
+        cx.global_mut::<SettingsState>().pending_save = Some(17);
         theme::apply_preferences(
             ThemeChoice::Light,
             MotionChoice::Always,
@@ -32,45 +32,11 @@ fn failed_save_reconciles_preview_without_a_settings_view(cx: &mut TestAppContex
     cx.update(|cx| {
         assert_eq!(theme::theme(cx).mode, theme::Mode::Dark);
         assert!(!theme::theme(cx).reduce_motion);
-        assert_eq!(cx.global::<SettingsWindows>().pending_save, None);
+        assert_eq!(cx.global::<SettingsState>().pending_save, None);
     });
 }
 
-#[gpui::test]
-fn settings_window_is_reused_and_closing_does_not_quit_main(cx: &mut TestAppContext) {
-    cx.update(theme::init);
-    let main = cx.add_window(TextInput::new);
-    let coordinator = cx.new(|cx| AppCoordinator::fixture(Vec::new(), None, cx));
-    cx.update(|cx| {
-        install(&coordinator, cx);
-        open(coordinator.clone(), Section::Services, cx);
-        let first = cx.global::<SettingsWindows>().window.unwrap();
-        open(coordinator.clone(), Section::About, cx);
-        assert_eq!(first, cx.global::<SettingsWindows>().window.unwrap());
-        first
-            .update(cx, |view, window, cx| {
-                assert_eq!(view.section, Section::About);
-                window.remove_window();
-                cx.notify();
-            })
-            .unwrap();
-    });
-    cx.run_until_parked();
-    assert!(main.update(cx, |_, _, _| ()).is_ok());
-    assert!(!coordinator.read_with(cx, |state, _| state.quit_requested));
-    cx.update(|cx| {
-        open(coordinator.clone(), Section::Storage, cx);
-        cx.global::<SettingsWindows>()
-            .window
-            .unwrap()
-            .update(cx, |view, _, _| {
-                assert_eq!(view.section, Section::Storage);
-            })
-            .unwrap();
-    });
-}
-
-fn fixture_window(section: Section, cx: &mut TestAppContext) -> WindowHandle<SettingsWindow> {
+fn fixture_window(section: Section, cx: &mut TestAppContext) -> WindowHandle<SettingsView> {
     cx.update(theme::init);
     let handle = cx.add_window(move |window, cx| {
         let coordinator = cx.new(|cx| {
@@ -78,7 +44,7 @@ fn fixture_window(section: Section, cx: &mut TestAppContext) -> WindowHandle<Set
             state.settings = Some(Settings::default());
             state
         });
-        SettingsWindow::fixture(coordinator, section, window, cx)
+        SettingsView::fixture(coordinator, section, window, cx)
     });
     cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
         .unwrap();
@@ -87,22 +53,15 @@ fn fixture_window(section: Section, cx: &mut TestAppContext) -> WindowHandle<Set
 
 #[gpui::test]
 fn sections_open_and_phone_back_returns_to_the_list(cx: &mut TestAppContext) {
-    let handle = fixture_window(Section::Services, cx);
+    let handle = fixture_window(Section::Streaming, cx);
     handle
         .update(cx, |view, window, cx| {
-            assert_eq!(view.section, Section::Services);
+            assert_eq!(view.section, Section::Streaming);
             view.back_to_sections(window, cx);
             assert!(!view.page_open);
             view.select_section(Section::Storage, cx);
             assert_eq!(view.section, Section::Storage);
             assert!(view.page_open);
-            // Only warn and error mark the sidebar.
-            view.set_services_attention(Some(Tone::Ok), cx);
-            assert_eq!(view.services_attention(), None);
-            view.set_services_attention(Some(Tone::Error), cx);
-            assert_eq!(view.services_attention(), Some(Tone::Error));
-            view.set_services_attention(None, cx);
-            assert_eq!(view.services_attention(), None);
         })
         .unwrap();
     // Every section renders.
@@ -165,7 +124,7 @@ fn a_picked_player_is_stored_only_when_usable(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn subtitle_moves_apply_and_the_list_redraws(cx: &mut TestAppContext) {
-    let handle = fixture_window(Section::Playback, cx);
+    let handle = fixture_window(Section::Subtitles, cx);
     handle
         .update(cx, |view, _, cx| {
             view.change("Subtitles", SettingChange::SubtitleAdd("es"), cx);
@@ -184,11 +143,8 @@ use services::{Presence, ServiceState};
 
 const RD: CredentialTarget = CredentialTarget::Debrid(DebridKind::RealDebrid);
 
-fn services_window(
-    state: FixtureServices,
-    cx: &mut TestAppContext,
-) -> WindowHandle<SettingsWindow> {
-    let handle = fixture_window(Section::Services, cx);
+fn services_window(state: FixtureServices, cx: &mut TestAppContext) -> WindowHandle<SettingsView> {
+    let handle = fixture_window(Section::Streaming, cx);
     handle
         .update(cx, |view, _, cx| view.fixture_services(state, cx))
         .unwrap();
@@ -197,7 +153,7 @@ fn services_window(
     handle
 }
 /// Opens Real-Debrid's panel with a pasted value and a save "in flight".
-fn pending_connect(view: &mut SettingsWindow, generation: u64, cx: &mut Context<SettingsWindow>) {
+fn pending_connect(view: &mut SettingsView, generation: u64, cx: &mut Context<SettingsView>) {
     view.open_connect(Service::RealDebrid, None, cx);
     view.secret
         .update(cx, |input, cx| input.set_text("fixture-token", cx));
@@ -212,7 +168,7 @@ fn pending_connect(view: &mut SettingsWindow, generation: u64, cx: &mut Context<
         panel.pending = Some((generation, RD));
     }
 }
-fn debrid_presence(view: &SettingsWindow, cx: &App) -> Presence {
+fn debrid_presence(view: &SettingsView, cx: &App) -> Presence {
     let state = view.coordinator.read(cx);
     Presence::of(
         state
@@ -230,12 +186,12 @@ fn a_rejected_or_unreachable_paste_keeps_the_field_and_saves_nothing(cx: &mut Te
         (
             7,
             CredentialFailure::Rejected(RD),
-            "Real-Debrid didn't accept this API token.",
+            "Real-Debrid didn't accept this API token. Copy it again and check that nothing is missing.",
         ),
         (
             8,
             CredentialFailure::Unreachable,
-            "Couldn't reach Real-Debrid.",
+            "Couldn't reach Real-Debrid. Check your connection, then try again.",
         ),
     ] {
         handle
@@ -254,6 +210,11 @@ fn a_rejected_or_unreachable_paste_keeps_the_field_and_saves_nothing(cx: &mut Te
                 let panel = view.connect.clone().expect("the panel stays open");
                 assert_eq!(panel.error.as_deref(), Some(line));
                 assert_eq!(panel.pending, None);
+                // Saving unchecked is offered only when nothing was learned.
+                assert_eq!(
+                    panel.offer_unchecked,
+                    failure == CredentialFailure::Unreachable
+                );
                 assert_eq!(view.secret.read(cx).text(), "fixture-token");
                 assert_eq!(debrid_presence(view, cx), Presence::Missing);
                 assert_eq!(
@@ -291,7 +252,7 @@ fn connect_and_save_without_checking_clear_the_field_and_set_the_status(cx: &mut
     let handle = services_window(FixtureServices::Fresh, cx);
     handle
         .update(cx, |view, _, cx| {
-            assert_eq!(view.services_attention(), Some(Tone::Warn));
+            assert_eq!(view.attention(Section::Streaming, cx), Some(Tone::Warn));
             view.open_connect(Service::RealDebrid, None, cx);
             view.submit_connect(true, cx);
             // Nothing pasted: an error line, nothing sent.
@@ -314,7 +275,11 @@ fn connect_and_save_without_checking_clear_the_field_and_set_the_status(cx: &mut
                 view.service_state(Service::RealDebrid, cx),
                 ServiceState::Connected(Some("tlm".into()))
             );
-            assert_eq!(view.services_attention(), None, "a debrid is connected");
+            assert_eq!(
+                view.attention(Section::Streaming, cx),
+                None,
+                "a debrid is connected"
+            );
             view.open_connect(Service::Tmdb, None, cx);
             view.secret
                 .update(cx, |input, cx| input.set_text("fixture-token", cx));
@@ -396,7 +361,7 @@ fn use_for_streams_disconnect_and_banners(cx: &mut TestAppContext) {
     let handle = services_window(FixtureServices::Ready, cx);
     handle
         .update(cx, |view, _, cx| {
-            assert_eq!(view.services_attention(), None);
+            assert_eq!(view.attention(Section::Streaming, cx), None);
             assert_eq!(view.settings.debrid, DebridKind::RealDebrid);
             view.use_for_streams(Service::AllDebrid, cx);
             assert_eq!(view.settings.debrid, DebridKind::AllDebrid);
@@ -411,15 +376,15 @@ fn use_for_streams_disconnect_and_banners(cx: &mut TestAppContext) {
     handle
         .update(cx, |view, _, cx| {
             assert_eq!(debrid_presence(view, cx), Presence::Missing);
-            assert_eq!(view.services_attention(), Some(Tone::Warn));
+            assert_eq!(view.attention(Section::Streaming, cx), Some(Tone::Warn));
             view.fixture_services(FixtureServices::Rejected, cx);
-            assert_eq!(view.services_attention(), Some(Tone::Error));
+            assert_eq!(view.attention(Section::Streaming, cx), Some(Tone::Error));
             assert_eq!(
                 view.service_state(Service::RealDebrid, cx),
                 ServiceState::Rejected(RD)
             );
             view.fixture_services(FixtureServices::Keyring, cx);
-            assert_eq!(view.services_attention(), Some(Tone::Error));
+            assert_eq!(view.attention(Section::Streaming, cx), Some(Tone::Error));
         })
         .unwrap();
     cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
@@ -440,205 +405,271 @@ fn search_with_changes_the_primary_provider(cx: &mut TestAppContext) {
         .unwrap();
 }
 
-// ── Welcome sheet ────────────────────────────────────────────────────────────
+// ── Welcome page ────────────────────────────────────────────────────────────
 use crate::settings::WelcomeState;
 use std::{cell::RefCell, rc::Rc};
 
-actions!(welcome_test, [HostEscape, HostTab]);
-/// Stands in for the main window: host bindings that the sheet must outrank.
+/// Stands in for the main window.
 struct WelcomeHost {
-    welcome: Entity<SettingsWindow>,
-    host_actions: Rc<RefCell<u32>>,
+    welcome: Entity<SettingsView>,
     _subscription: Subscription,
 }
 impl Render for WelcomeHost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let (escape, tab) = (self.host_actions.clone(), self.host_actions.clone());
-        div()
-            .key_context("WelcomeTestHost")
-            .on_action(move |_: &HostEscape, _, _| *escape.borrow_mut() += 1)
-            .on_action(move |_: &HostTab, _, _| *tab.borrow_mut() += 1)
-            .size_full()
-            .relative()
-            .child(self.welcome.clone())
+        div().size_full().child(self.welcome.clone())
     }
 }
 fn welcome_host(
-    step: WelcomeStep,
+    services: FixtureServices,
     cx: &mut TestAppContext,
-) -> (
-    WindowHandle<WelcomeHost>,
-    Rc<RefCell<Vec<WelcomeState>>>,
-    Rc<RefCell<u32>>,
-) {
+) -> (Entity<SettingsView>, VisualTestContext, Closed) {
     cx.update(|cx| {
         theme::init(cx);
-        cx.bind_keys([
-            KeyBinding::new("escape", HostEscape, Some("WelcomeTestHost")),
-            KeyBinding::new("tab", HostTab, Some("WelcomeTestHost")),
-        ]);
+        crate::ui::primitives::text_input::bind_keys(cx);
     });
-    let closed = Rc::new(RefCell::new(Vec::new()));
-    let host_actions = Rc::new(RefCell::new(0));
-    let handle = cx.add_window({
-        let (closed, host_actions) = (closed.clone(), host_actions.clone());
-        move |window, cx| {
-            let coordinator = cx.new(|cx| {
-                let mut state = AppCoordinator::fixture(Vec::new(), None, cx);
-                state.settings = Some(Settings::default());
-                state
-            });
-            let welcome =
-                cx.new(|cx| SettingsWindow::welcome_fixture(coordinator, step, window, cx));
-            let sink = closed;
-            let subscription = cx.subscribe(&welcome, move |_, _, event: &WelcomeClosed, _| {
-                sink.borrow_mut().push(event.0)
-            });
-            WelcomeHost {
-                welcome,
-                host_actions,
-                _subscription: subscription,
-            }
+    let closed = Closed::default();
+    let sink = closed.clone();
+    let handle = cx.add_window(move |window, cx| {
+        let coordinator = cx.new(|cx| {
+            let mut state = AppCoordinator::fixture(Vec::new(), None, cx);
+            state.settings = Some(Settings::default());
+            state
+        });
+        let welcome = cx.new(|cx| {
+            let mut view =
+                SettingsView::welcome_fixture(coordinator, WelcomeStep::Choose, window, cx);
+            view.fixture_services(services, cx);
+            view
+        });
+        let subscription = cx.subscribe(&welcome, move |_, _, event: &WelcomeClosed, _| {
+            sink.borrow_mut().push(event.0)
+        });
+        WelcomeHost {
+            welcome,
+            _subscription: subscription,
         }
     });
-    cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
-        .unwrap();
-    cx.run_until_parked();
-    (handle, closed, host_actions)
-}
-fn key(handle: WindowHandle<WelcomeHost>, keystroke: &str, cx: &mut TestAppContext) {
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
-        window.dispatch_event(
-            KeyDownEvent {
-                keystroke: Keystroke::parse(keystroke).unwrap(),
-                is_held: false,
-                prefer_character_input: false,
-            }
-            .to_platform_input(),
-            cx,
-        );
-        window.draw(cx).clear(cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-}
-fn welcome_of(
-    handle: WindowHandle<WelcomeHost>,
-    cx: &mut TestAppContext,
-) -> Entity<SettingsWindow> {
-    handle
+    let welcome = handle
         .read_with(cx, |host, _| host.welcome.clone())
-        .unwrap()
+        .unwrap();
+    let visual = VisualTestContext::from_window(handle.into(), cx);
+    visual.run_until_parked();
+    (welcome, visual, closed)
+}
+type Closed = Rc<RefCell<Vec<WelcomeState>>>;
+const CONNECT_RD: WelcomeStep = WelcomeStep::Connect(DebridKind::RealDebrid);
+const CONNECT_AD: WelcomeStep = WelcomeStep::Connect(DebridKind::AllDebrid);
+
+/// A key press and its release: buttons act on the release.
+fn press(keystroke: &str, cx: &mut VisualTestContext) {
+    let keystroke = Keystroke::parse(keystroke).unwrap();
+    cx.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(KeyUpEvent { keystroke });
+}
+fn step(welcome: &Entity<SettingsView>, cx: &VisualTestContext) -> WelcomeStep {
+    welcome.read_with(cx, |view, _| view.welcome_step().unwrap())
+}
+fn title(welcome: &Entity<SettingsView>, cx: &VisualTestContext) -> String {
+    welcome.read_with(cx, |view, cx| {
+        view.welcome_heading(view.welcome_step().unwrap(), cx)
+            .0
+            .to_string()
+    })
+}
+/// Pastes a token into the open panel and submits it.
+fn paste(welcome: &Entity<SettingsView>, verify: bool, cx: &mut VisualTestContext) {
+    welcome.update(cx, |view, cx| {
+        view.secret
+            .update(cx, |input, cx| input.set_text("fixture-token", cx));
+        view.submit_connect(verify, cx);
+    });
+    cx.run_until_parked();
 }
 
 #[gpui::test]
-fn welcome_walks_the_steps_and_done_records_completed(cx: &mut TestAppContext) {
-    let (handle, closed, _) = welcome_host(WelcomeStep::Metadata, cx);
-    let welcome = welcome_of(handle, cx);
+fn welcome_connects_the_chosen_service_and_uses_it_for_streams(cx: &mut TestAppContext) {
+    let (welcome, mut cx, closed) = welcome_host(FixtureServices::Fresh, cx);
+    let cx = &mut cx;
+    assert_eq!(title(&welcome, cx), "How do you want to watch?");
+    // By keyboard: the first answer has focus, down moves to the second.
+    press("down", cx);
+    press("enter", cx);
+    assert_eq!(step(&welcome, cx), CONNECT_AD);
+    cx.update(|window, cx| {
+        let secret = welcome.read(cx).secret.read(cx).focus_handle(cx);
+        assert!(secret.is_focused(window), "ready to paste");
+    });
+    paste(&welcome, true, cx);
+    assert_eq!(step(&welcome, cx), WelcomeStep::Extras);
+    assert_eq!(title(&welcome, cx), "You're ready to watch");
     welcome.update(cx, |view, cx| {
-        assert_eq!(view.welcome_step(), Some(WelcomeStep::Metadata));
-        // The Debrid step drives the same setting change as Settings › Accounts.
-        view.welcome_go(WelcomeStep::Debrid, cx);
-        view.change("Debrid", SettingChange::Debrid(DebridKind::AllDebrid), cx);
-        view.welcome_go(WelcomeStep::Storage, cx);
-        view.limit.update(cx, |input, cx| input.set_text("35", cx));
+        assert_eq!(view.settings.debrid, DebridKind::AllDebrid);
+        assert_eq!(view.secret.read(cx).text(), "");
         view.finish_welcome(WelcomeState::Completed, cx);
         assert_eq!(view.settings.welcome, WelcomeState::Completed);
-        assert_eq!(view.settings.debrid, DebridKind::AllDebrid);
-        assert_eq!(view.settings.media_limit_bytes, 35 * 1024 * 1024 * 1024);
     });
     assert_eq!(*closed.borrow(), [WelcomeState::Completed]);
 }
 
 #[gpui::test]
-fn welcome_done_with_an_invalid_limit_stays_open_and_skip_still_closes(cx: &mut TestAppContext) {
-    let (handle, closed, _) = welcome_host(WelcomeStep::Storage, cx);
-    let welcome = welcome_of(handle, cx);
+fn welcome_asks_about_the_player_only_when_it_cannot_start(cx: &mut TestAppContext) {
+    let (welcome, mut cx, _) = welcome_host(FixtureServices::Fresh, cx);
+    let cx = &mut cx;
+    let missing = Err(kinema_mpv::PlaybackFailure::LibmpvUnavailable);
     welcome.update(cx, |view, cx| {
-        view.limit.update(cx, |input, cx| input.set_text("0", cx));
-        view.finish_welcome(WelcomeState::Completed, cx);
-        assert!(view.errors.contains_key("Cache limit"));
-        assert_eq!(view.settings.welcome, WelcomeState::Pending);
+        view.fixture_environment(missing);
+        view.welcome_go(CONNECT_RD, cx);
     });
-    assert!(closed.borrow().is_empty());
+    paste(&welcome, true, cx);
+    assert_eq!(step(&welcome, cx), WelcomeStep::Player);
+    assert_eq!(title(&welcome, cx), "One thing is missing");
+    // Going on without a player never claims that watching works.
+    welcome.update(cx, |view, cx| view.welcome_go(WelcomeStep::Extras, cx));
+    assert_eq!(title(&welcome, cx), "Ready to browse");
+    // An installed player instead.
     welcome.update(cx, |view, cx| {
-        view.finish_welcome(WelcomeState::Skipped, cx)
+        view.apply_player(crate::player::ExternalPlayer::Mpv.choice(), cx)
     });
-    assert_eq!(*closed.borrow(), [WelcomeState::Skipped]);
-    welcome.read_with(cx, |view, _| {
-        assert_eq!(view.settings.welcome, WelcomeState::Skipped);
-        assert_eq!(
-            view.settings.media_limit_bytes,
-            Settings::default().media_limit_bytes
-        );
+    assert_eq!(title(&welcome, cx), "You're ready to watch");
+    welcome.update(cx, |view, cx| {
+        view.apply_player(crate::player::ExternalPlayer::Vlc.choice(), cx)
     });
+    assert_eq!(title(&welcome, cx), "Ready to browse", "VLC was not found");
 }
 
 #[gpui::test]
-fn welcome_escape_skips_and_tab_stays_in_the_sheet(cx: &mut TestAppContext) {
-    let (handle, closed, host_actions) = welcome_host(WelcomeStep::Debrid, cx);
-    for _ in 0..4 {
-        key(handle, "tab", cx);
-    }
-    assert!(closed.borrow().is_empty());
-    key(handle, "escape", cx);
-    assert_eq!(*closed.borrow(), [WelcomeState::Skipped]);
-    assert_eq!(
-        *host_actions.borrow(),
-        0,
-        "host Tab/Esc bindings were outranked"
-    );
+fn welcome_does_not_claim_ready_for_an_unchecked_or_missing_account(cx: &mut TestAppContext) {
+    let (welcome, mut cx, _) = welcome_host(FixtureServices::Fresh, cx);
+    let cx = &mut cx;
+    welcome.update(cx, |view, cx| view.welcome_go(WelcomeStep::Extras, cx));
+    assert_eq!(title(&welcome, cx), "Ready to browse", "just browse");
+    welcome.update(cx, |view, cx| view.welcome_go(CONNECT_RD, cx));
+    paste(&welcome, false, cx);
+    assert_eq!(step(&welcome, cx), WelcomeStep::Extras);
+    assert_eq!(title(&welcome, cx), "Ready to browse", "saved unchecked");
 }
 
 #[gpui::test]
-fn welcome_step_change_drops_a_half_typed_secret(cx: &mut TestAppContext) {
-    let (handle, _, _) = welcome_host(WelcomeStep::Metadata, cx);
-    let welcome = welcome_of(handle, cx);
+fn welcome_back_returns_to_the_question_and_never_skips(cx: &mut TestAppContext) {
+    let (welcome, mut cx, closed) = welcome_host(FixtureServices::Fresh, cx);
+    let cx = &mut cx;
     welcome.update(cx, |view, cx| {
-        view.open_connect(Service::Tmdb, None, cx);
+        view.welcome_go(CONNECT_RD, cx);
         view.secret
             .update(cx, |input, cx| input.set_text("fixture-only-value", cx));
-        view.welcome_go(WelcomeStep::Debrid, cx);
+    });
+    cx.run_until_parked();
+    // Esc in the field.
+    press("escape", cx);
+    assert_eq!(step(&welcome, cx), WelcomeStep::Choose);
+    welcome.update(cx, |view, cx| {
         assert!(view.connect.is_none());
-        assert_eq!(view.secret.read(cx).text(), "");
-        assert_eq!(view.service_state(Service::Tmdb, cx), ServiceState::Missing);
+        assert_eq!(view.secret.read(cx).text(), "", "Back drops the paste");
+        view.welcome_back(cx);
+        // An open extra closes before the step is left.
+        view.welcome_go(WelcomeStep::Extras, cx);
+        view.open_connect(Service::Tmdb, None, cx);
+        view.welcome_back(cx);
+        assert!(view.connect.is_none());
+    });
+    assert_eq!(step(&welcome, cx), WelcomeStep::Extras);
+    assert!(closed.borrow().is_empty());
+}
+
+#[gpui::test]
+fn welcome_extras_stay_on_the_page_and_a_connected_service_is_not_asked_again(
+    cx: &mut TestAppContext,
+) {
+    let (welcome, mut cx, _) = welcome_host(FixtureServices::Ready, cx);
+    let cx = &mut cx;
+    press("enter", cx);
+    assert_eq!(step(&welcome, cx), WelcomeStep::Extras);
+    welcome.update(cx, |view, cx| view.open_connect(Service::Tmdb, None, cx));
+    paste(&welcome, true, cx);
+    assert_eq!(step(&welcome, cx), WelcomeStep::Extras);
+}
+
+#[gpui::test]
+fn welcome_offers_a_recheck_when_the_keyring_is_unavailable(cx: &mut TestAppContext) {
+    let (welcome, mut cx, _) = welcome_host(FixtureServices::Keyring, cx);
+    let cx = &mut cx;
+    press("enter", cx);
+    assert_eq!(step(&welcome, cx), CONNECT_RD);
+    cx.update(|window, cx| {
+        let secret = welcome.read(cx).secret.read(cx).focus_handle(cx);
+        assert!(!secret.is_focused(window), "there is nothing to paste into");
     });
 }
 
 #[gpui::test]
-fn welcome_rows_are_the_services_rows(cx: &mut TestAppContext) {
-    let (handle, _, _) = welcome_host(WelcomeStep::Debrid, cx);
-    let welcome = welcome_of(handle, cx);
-    welcome.update(cx, |view, cx| {
-        // Same connect flow as Settings › Services.
-        view.open_connect(Service::AllDebrid, None, cx);
-        view.secret
-            .update(cx, |input, cx| input.set_text("fixture-token", cx));
-        view.submit_connect(false, cx);
-    });
-    cx.run_until_parked();
-    welcome.update(cx, |view, cx| {
-        assert!(view.connect.is_none());
-        assert_eq!(
-            view.service_state(Service::AllDebrid, cx),
-            ServiceState::NotChecked
-        );
-        view.fixture_services(FixtureServices::Keyring, cx);
-        assert_eq!(
-            view.service_state(Service::RealDebrid, cx),
-            ServiceState::Unavailable
-        );
-    });
-    cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+fn each_section_marks_only_its_own_problem(cx: &mut TestAppContext) {
+    let handle = services_window(FixtureServices::Fresh, cx);
+    handle
+        .update(cx, |view, _, cx| {
+            let marked = |view: &SettingsView, cx: &App| -> Vec<_> {
+                Section::ALL
+                    .into_iter()
+                    .filter(|section| view.attention(*section, cx).is_some())
+                    .collect()
+            };
+            // Only a missing debrid account needs anything of a new user.
+            assert_eq!(marked(view, cx), [Section::Streaming]);
+            assert_eq!(
+                view.summary(Section::Streaming, cx),
+                "Connect an account to play"
+            );
+            assert_eq!(view.summary(Section::Catalog, cx), "Cinemeta");
+            view.fixture_services(FixtureServices::Ready, cx);
+            assert!(marked(view, cx).is_empty());
+            view.fixture_services(FixtureServices::Keyring, cx);
+            assert_eq!(
+                marked(view, cx),
+                [Section::Streaming, Section::Catalog, Section::Subtitles]
+            );
+        })
         .unwrap();
 }
 
-/// A remote has arrows only: right enters a page of static rows, the arrows
-/// scroll it, left returns to the sections.
+/// Down walks a page's controls without changing any of them, and the page
+/// follows the focus.
+#[gpui::test]
+fn tv_remote_walks_the_controls_and_the_page_follows(cx: &mut TestAppContext) {
+    let handle = fixture_window(Section::Storage, cx);
+    cx.update(|cx| theme::set_density(theme::Density::Tv, cx));
+    let mut visual = VisualTestContext::from_window(handle.into(), cx);
+    visual.simulate_resize(gpui::size(gpui::px(960.), gpui::px(400.)));
+    let before = handle
+        .update(&mut visual, |view, window, cx| {
+            view.sidebar.focus(window, cx);
+            view.settings.media_limit_bytes
+        })
+        .unwrap();
+    visual.run_until_parked();
+    visual.simulate_keystrokes("right down down down down down down down");
+    visual.run_until_parked();
+    handle
+        .update(&mut visual, |view, _, _| {
+            assert!(view.scroll.offset().y < gpui::Pixels::ZERO);
+            assert_eq!(view.settings.media_limit_bytes, before);
+        })
+        .unwrap();
+}
+
+/// A remote has arrows only: right enters a page of static content, the
+/// arrows scroll it, left returns to the sections.
 #[gpui::test]
 fn tv_remote_scrolls_a_static_page_and_returns(cx: &mut TestAppContext) {
-    let handle = fixture_window(Section::Shortcuts, cx);
+    let handle = fixture_window(Section::Playback, cx);
+    handle
+        .update(cx, |view, _, cx| {
+            view.shortcuts_open = true;
+            cx.notify();
+        })
+        .unwrap();
     cx.update(|cx| theme::set_density(theme::Density::Tv, cx));
     let mut visual = VisualTestContext::from_window(handle.into(), cx);
     visual.simulate_resize(gpui::size(gpui::px(960.), gpui::px(540.)));
@@ -658,7 +689,7 @@ fn tv_remote_scrolls_a_static_page_and_returns(cx: &mut TestAppContext) {
     handle
         .update(&mut visual, |view, _, _| {
             assert!(view.scroll.offset().y < gpui::Pixels::ZERO);
-            assert_eq!(view.section, Section::Shortcuts);
+            assert_eq!(view.section, Section::Playback);
         })
         .unwrap();
     visual.simulate_keystrokes("left");

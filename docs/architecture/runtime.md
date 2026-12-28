@@ -14,8 +14,7 @@ flowchart TB
   App --> Progress["Progress writer"]
   App --> Desk["Desktop integration<br/>(tray, OS media session, inhibitor)"]
   Coord --> CW["Catalog worker<br/>kinema-catalog + kinema-fetch-N"]
-  Main["Main window (a view)"] -. entities / events .-> Coord
-  Settings["Settings window"] -. entities / events .-> Coord
+  Main["Main window (a view),<br/>with Settings as a page"] -. entities / events .-> Coord
   Players["Player windows"] -. leases .-> MediaSvc
 ```
 

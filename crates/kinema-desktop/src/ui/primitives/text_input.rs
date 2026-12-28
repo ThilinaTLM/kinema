@@ -10,6 +10,7 @@
 // Element painting and IME integration adapted from gpui-pre 0.3.9 examples/input.rs
 // (Zed Industries contributors, Apache-2.0).
 use crate::{
+    ui::motion::focus_reveal,
     ui::primitives::field::{FieldState, field_chrome},
     ui::theme::layout::controls::FIELD_PAD_X,
     ui::theme::typography::{TextRole, TypeExt},
@@ -938,6 +939,7 @@ impl Render for TextInput {
                     .overflow_hidden()
                     .child(TextElement { input: cx.entity() }),
             )
+            .children(focus_reveal::mark(&focus, window, cx))
     }
 }
 

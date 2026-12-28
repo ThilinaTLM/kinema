@@ -14,20 +14,20 @@ The screens and Settings sections are described in [UI](../architecture/ui.md),
 and the tokens and motion rules in the
 [design system](../architecture/design-system.md).
 
+The Settings redesign has its own proposal:
+[settings and first run](settings-and-first-run/README.md).
+
 ## Options
 
 These are independent candidates, not alternatives:
 
-1. **Settings redesign.** Make Settings easier to navigate, with search, clearer
-   grouping, and inline guidance for credentials. Keep it a single-instance
-   window that applies changes immediately.
-2. **Integrated titlebar on Windows and Linux.** Client-side decorations so the
+1. **Integrated titlebar on Windows and Linux.** Client-side decorations so the
    floating toolbar reaches the top edge, as it already does on macOS. Needs
    native drag regions and window controls, and must work on Wayland.
-3. **Clearer busy and toggle affordances.** Check that the busy markers on
+2. **Clearer busy and toggle affordances.** Check that the busy markers on
    `Button` read clearly at 1×, and that `Switch` and checkbox-like toggles
    look different from each other.
-4. **Player chrome polish** to match the latest design-system refinements.
+3. **Player chrome polish** to match the latest design-system refinements.
 
 ## Open questions
 

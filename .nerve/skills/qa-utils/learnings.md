@@ -14,10 +14,6 @@ that no longer matches what you see.
 - **Clicking or typing into a window that `note:` said opened does nothing to
   it:** the new window stays inactive. Run `window <id or title>` first.
   (confirmed 2026-12-16)
-- **Escape does not close the Settings window**, and it stays the active window.
-  Later selectors for main-window elements then fail with `no element
-  matches`. Run `window main`. (confirmed 2026-12-16)
-
 - **Measuring frame cost:** start with `KINEMA_LAB_FRAMES=1` in the
   environment (the driver passes it through) and the lab prints
   `lab-frames: N frames in 2.0 s, cpu median/p95/max` to stderr every two
@@ -65,13 +61,13 @@ that no longer matches what you see.
   metadata is offline, and these scenes show no toasts (the main window owns
   them), so a refresh failure is not visible here. (confirmed 2026-12-17)
 
-## Settings window
+## Settings
 
-- **The `settings-*` scenes open their own 920×640 window** (Services scenes
-  920×900, `settings-services-phone` 390×760), so `--profile` and `--size` at
-  `start` do not size it; run `resize 360x780` (etc.) after `start`. Services
+- **The `settings-*` and `welcome-*` scenes show the main window at 920×760 and
+  1100×760** (`*-phone` 390×760), so `--profile` and `--size` at
+  `start` do not size it; run `resize 360x780` (etc.) after `start`. Service
   fixtures connect, disconnect and Save without checking offline (the status
-  updates); Check again does nothing. At phone width the page has a `button 'Back to Settings'` that
-  returns to the section list (`page tab:Storage` opens a section). Reorder subtitle
+  updates); Check again does nothing. At phone width the header has a `button 'Back to Settings'` that
+  returns to the section list, where `button=Back` leaves Settings (`page tab:Storage` opens a section). Reorder subtitle
   languages with `drag 'list item:English' 'list item:Spanish'`.
-  (confirmed 2026-12-22)
+  (confirmed 2026-12-28)

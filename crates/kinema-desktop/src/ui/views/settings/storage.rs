@@ -84,19 +84,20 @@ impl Usage {
     }
 }
 
-impl SettingsWindow {
+impl SettingsView {
     pub(super) fn storage(&self, body: Div, p: theme::Palette, cx: &Context<Self>) -> Div {
-        body.child(self.usage_card(&p, cx))
+        body.child(rows::group_label("Downloads", None, false, &p))
+            .child(self.usage_card(&p, cx))
             .child(div().mt(s::S12).child(rows::list(
                 "storage-list",
                 "Storage",
-                [self.limit_setting(&p, cx), self.folder_row(&p)],
+                [self.limit_setting(&p, cx), self.folder_row()],
                 &p,
             )))
-            .child(rows::group_label("My Kinema", false, &p))
+            .child(rows::group_label("Your data", None, false, &p))
             .child(rows::list(
                 "library-list",
-                "My Kinema",
+                "Your data",
                 [self.export_row(cx)],
                 &p,
             ))
@@ -118,7 +119,6 @@ impl SettingsWindow {
         let clean = Button::new("cleanup-unused", "Clean up")
             .size(crate::ui::primitives::button::ButtonSize::Md)
             .busy(cleaning)
-            .tooltip(CLEANUP_TIP)
             .on_click(move |_, _, cx| {
                 let _ = weak.update(cx, |this, cx| this.clean_up(cx));
             });
@@ -142,7 +142,6 @@ impl SettingsWindow {
                         .gap(s::S12)
                         .child(div().flex_1().child(rows::status_line(
                             &Status::new(Tone::Warn, "Storage use is unavailable"),
-                            false,
                             false,
                             p,
                             &theme::metrics(cx),
@@ -235,6 +234,12 @@ impl SettingsWindow {
                             )),
                     ),
             )
+            .child(
+                div()
+                    .text_at(TextRole::BodySm, &m)
+                    .text_color(p.ink_3)
+                    .child(CLEANUP_HELP),
+            )
             .into_any_element()
     }
 
@@ -300,7 +305,7 @@ impl SettingsWindow {
             );
         }
         SettingRow::new("storage-limit-row", "Limit")
-            .info(LIMIT_TIP)
+            .help(LIMIT_HELP)
             .wrap(true)
             .control(chips)
             .into_any_element()
@@ -324,7 +329,7 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    pub(super) fn folder_row(&self, p: &theme::Palette) -> AnyElement {
+    pub(super) fn folder_row(&self) -> AnyElement {
         let (path, folder) = match &self.environment.media_dir {
             Check::Checking => (SharedString::from("Looking…"), None),
             Check::Done(Some(dir)) => (dir.display().to_string().into(), Some(dir.clone())),
@@ -341,25 +346,8 @@ impl SettingsWindow {
                 }
             });
         SettingRow::new("storage-folder", "Folder")
-            .control(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(s::S12)
-                    .child(
-                        div()
-                            .id("storage-folder-path")
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(p.ink_3)
-                            .tooltip(tooltip(path.clone()))
-                            .child(rows::Stepped(TextRole::Mono, div().truncate().child(path))),
-                    )
-                    .child(open),
-            )
+            .help(path)
+            .action(open)
             .into_any_element()
     }
 
@@ -368,7 +356,8 @@ impl SettingsWindow {
         let running = status == Some(ExportStatus::Running);
         let weak = cx.entity().downgrade();
         let mut row = SettingRow::new("library-export", "Export my data")
-            .info(EXPORT_TIP)
+            .help(EXPORT_HELP)
+            .status_below()
             .action(
                 Button::new("settings-export-library", "Export…")
                     .size(crate::ui::primitives::button::ButtonSize::Md)
@@ -423,34 +412,22 @@ impl SettingsWindow {
         );
     }
 
-    // The welcome sheet's Storage step reuses these.
-    pub(super) fn usage_line(&self, p: theme::Palette, cx: &Context<Self>) -> AnyElement {
-        let usage = self
-            .coordinator
+    /// The phone list's line.
+    pub(super) fn usage_summary(&self, cx: &App) -> SharedString {
+        self.coordinator
             .read(cx)
             .usage
             .as_ref()
-            .and_then(Usage::from_snapshot);
-        text(
-            usage
-                .map(|u| {
-                    format!(
-                        "{} of {} used ({} downloaded)",
-                        bytes_label(u.used),
-                        limit_label(u.limit),
-                        bytes_label(u.downloaded)
-                    )
-                })
-                .unwrap_or_else(|| "Storage use is unavailable.".into()),
-            p.ink_2,
-        )
+            .and_then(Usage::from_snapshot)
+            .map_or_else(
+                || "Storage use is unavailable".into(),
+                |u| format!("{} of {} used", bytes_label(u.used), limit_label(u.limit)).into(),
+            )
     }
 }
 
-const CLEANUP_TIP: &str =
-    "Removes downloads that aren't playing. Your own files and anything in use are kept.";
+const CLEANUP_HELP: &str =
+    "Clean up removes downloads that aren't playing. Your own files and anything in use are kept.";
 const RESERVED_TIP: &str = "Space held for files that are still downloading.";
-const LIMIT_TIP: &str =
-    "Downloads stop at the limit. Clean up to make room; nothing is removed on its own.";
-const EXPORT_TIP: &str = "Saves your collections, watch history and resume points as a JSON file. \
-     Keys and file locations are never included.";
+const LIMIT_HELP: &str = "Downloads stop here. Nothing is removed on its own.";
+const EXPORT_HELP: &str = "Collections, history and resume points, as a JSON file. Never sign-ins.";

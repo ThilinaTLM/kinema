@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Kinema · Settings page and first run</title>
+<style>
+@font-face { font-family:"Mona Sans"; src:url("../design-language/assets/fonts/MonaSans.woff2") format("woff2"); font-weight:200 900; font-stretch:75% 125%; }
+@font-face { font-family:"Archivo"; src:url("../design-language/assets/fonts/Archivo.woff2") format("woff2"); font-weight:100 900; font-stretch:62% 125%; }
+:root {
+  --canvas:#07080A; --s1:#0E0F12; --s2:#14151A; --s3:#1B1C22; --s4:#24262D; --s5:#2E3038; --well:rgba(0,0,0,.38);
+  --ink1:#F3F3F5; --ink2:#A9ACB4; --ink3:#81848D; --ink4:#4A4D55;
+  --accent:#FF7A45; --accent-ink:#1C0D06; --accent-text:#FF9B72; --wash:rgba(255,122,69,.12);
+  --ok:#3ED08A; --warn:#F4A62A; --err:#FF5F5F; --warn-wash:rgba(244,166,42,.12); --err-wash:rgba(255,95,95,.12);
+  --sep:rgba(255,255,255,.06); --rim:inset 0 1px 0 rgba(255,255,255,.055);
+  --ui:"Mona Sans",system-ui,sans-serif; --display:"Archivo","Mona Sans",sans-serif;
+}
+.light { --canvas:#F1F1F4; --s1:#F8F8FA; --s2:#FFF; --s3:#ECECF0; --s4:#E2E2E8; --s5:#D6D7DE; --well:rgba(0,0,0,.06);
+  --ink1:#17181C; --ink2:#4B4E57; --ink3:#656872; --ink4:#A9ACB4; --accent-text:#A83D10; --wash:rgba(255,122,69,.16);
+  --ok:#116640; --warn:#8A4C00; --err:#AE2626; --sep:rgba(0,0,0,.09); --rim:0 1px 2px rgba(0,0,0,.08); }
+* { box-sizing:border-box; }
+body { margin:0; background:#2a2b30; color:#eee; font:500 14px/20px var(--ui); }
+button,input { font:inherit; color:inherit; }
+button { border:0; background:none; cursor:pointer; padding:0; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.bar { display:flex; flex-wrap:wrap; gap:10px 18px; padding:12px 20px; background:#17181c; align-items:center; font-size:13px; }
+.bar label { display:flex; gap:7px; align-items:center; color:#aaa; }
+.bar select { background:#2a2b30; color:#eee; border:0; border-radius:6px; padding:5px 8px; font:inherit; }
+.stage { padding:24px; display:flex; justify-content:center; }
+
+.win { background:var(--canvas); color:var(--ink1); display:flex; flex-direction:column; border-radius:14px; overflow:hidden; position:relative; box-shadow:0 20px 70px rgba(0,0,0,.5); --h:32px; --row:60px; }
+.win.desktop { width:1200px; height:780px; }
+.win.phone { width:390px; height:800px; --h:48px; --row:64px; }
+.win.tv { width:1200px; height:675px; --h:48px; --row:70px; font-size:17px; line-height:24px; }
+.head { height:44px; flex:none; background:var(--s1); border-bottom:1px solid var(--sep); display:flex; align-items:center; gap:10px; padding:0 14px; }
+.phone .head, .tv .head { height:56px; } .phone .head { padding:0 6px; }
+.head b { font-weight:650; } .grow { flex:1; }
+.ib { width:var(--h); height:var(--h); border-radius:8px; color:var(--ink2); font-size:18px; } .ib:hover { background:var(--s3); }
+.caps { color:var(--ink3); letter-spacing:12px; } .phone .caps { letter-spacing:0; }
+.body { flex:1; min-height:0; display:flex; }
+
+/* Settings */
+.side { width:200px; flex:none; background:var(--s1); padding:10px 8px; overflow:auto; }
+.tv .side { width:250px; }
+.nav { display:flex; width:100%; align-items:center; gap:10px; min-height:38px; padding:0 12px; border-radius:8px; color:var(--ink2); font-weight:600; text-align:left; }
+.tv .nav { min-height:48px; }
+.nav:hover { background:var(--s2); } .nav.on { background:var(--s3); color:var(--ink1); }
+.nav .sum { display:none; }
+.dot { width:7px; height:7px; border-radius:50%; background:var(--ink4); flex:none; display:inline-block; }
+.dot.ok { background:var(--ok); } .dot.warn { background:var(--warn); } .dot.err { background:var(--err); }
+.nav .dot { margin-left:auto; } .nav > span:first-child { width:20px; text-align:center; flex:none; }
+.page { flex:1; min-width:0; overflow:auto; padding:26px 32px 40px; }
+.phone .page { padding:18px 16px 32px; }
+.col { max-width:760px; }
+h1 { font:700 24px/30px var(--ui); margin:0 0 4px; } h2 { font:650 15px/20px var(--ui); margin:28px 0 10px; }
+.tv h1 { font-size:30px; line-height:36px; } .tv h2 { font-size:18px; }
+.lead { color:var(--ink2); margin:0; max-width:620px; }
+.phone .side { width:100%; background:none; padding:12px 16px; }
+.phone .nav { min-height:64px; border-radius:0; padding:0 4px; color:var(--ink1); border-bottom:1px solid var(--sep); }
+.phone .nav.on { background:none; } .phone .nav .sum { display:block; font-weight:500; font-size:13px; line-height:18px; color:var(--ink3); }
+.phone.list .page, .phone.sect .side { display:none; }
+
+.list { border-radius:12px; background:var(--s1); box-shadow:var(--rim); }
+.win.list { border-radius:14px; background:var(--canvas); }
+.row { display:grid; grid-template-columns:32px minmax(0,1fr) auto; gap:2px 14px; align-items:center; min-height:var(--row); padding:10px 12px 10px 14px; }
+.row + .row, .rowbox + .rowbox, .rowbox + .row { border-top:1px solid var(--sep); }
+.row.nolead { grid-template-columns:minmax(0,1fr) auto; }
+.row img { width:32px; height:32px; object-fit:contain; } .row .gl { font-size:18px; text-align:center; color:var(--ink3); }
+.row .n { font-weight:650; display:flex; gap:8px; align-items:center; flex-wrap:wrap; } .row .d { color:var(--ink3); font-size:13px; line-height:18px; }
+.tv .row .d { font-size:15px; line-height:20px; }
+.row .c { display:flex; gap:12px; align-items:center; justify-content:flex-end; }
+.st { display:inline-flex; gap:7px; align-items:center; color:var(--ink2); } .st.err { color:var(--err); }
+.phone .row .c.wide { grid-column:1/-1; justify-content:flex-start; margin-top:8px; } .phone .row .c.wide .seg, .phone .row .c.wide .chips { width:100%; } .phone .row .c.wide .seg button { flex:1; }
+.phone .svc .c .st { display:none; } .st.under { display:none; } .phone .svc .st.under { display:inline-flex; font-size:13px; }
+.tag { font:700 10px/18px var(--ui); letter-spacing:.05em; text-transform:uppercase; color:var(--accent-text); background:var(--wash); padding:0 6px; border-radius:5px; }
+.btn { min-height:var(--h); padding:0 14px; border-radius:8px; background:var(--s3); font-weight:650; white-space:nowrap; }
+.btn:hover { background:var(--s4); } .btn.p { background:var(--accent); color:var(--accent-ink); } .btn.g { background:none; color:var(--ink2); }
+.btn[disabled] { opacity:.45; cursor:default; }
+.seg { display:inline-flex; background:var(--well); border-radius:9px; padding:3px; } .seg button { min-height:calc(var(--h) - 6px); padding:0 12px; border-radius:7px; color:var(--ink2); font-weight:600; } .seg .on { background:var(--s4); color:var(--ink1); } .seg [disabled] { color:var(--ink4); }
+.chips { display:flex; gap:6px; flex-wrap:wrap; } .chips button { min-height:var(--h); padding:0 12px; border-radius:8px; background:var(--s3); font-weight:600; color:var(--ink2); } .chips .on { background:var(--wash); color:var(--accent-text); }
+.sw { width:36px; height:20px; border-radius:10px; background:var(--accent); position:relative; } .sw::after { content:""; position:absolute; right:3px; top:3px; width:14px; height:14px; border-radius:50%; background:#fff; } .sw.off { background:var(--s5); } .sw.off::after { right:auto; left:3px; }
+.need { margin-top:20px; padding:16px; border-radius:12px; background:var(--warn-wash); display:flex; gap:14px; align-items:center; } .need.err { background:var(--err-wash); } .need div { flex:1; } .need b { display:block; font-weight:650; } .need span { color:var(--ink2); font-size:13px; }
+.phone .need { flex-direction:column; align-items:stretch; }
+.panel { padding:4px 14px 16px 60px; } .phone .panel { padding-left:14px; }
+.rowbox.open { background:var(--s2); } .rowbox.open:first-child { border-radius:12px 12px 0 0; } .rowbox.open:last-child { border-radius:0 0 12px 12px; }
+.phone .page h1 { display:none; } .tv .lead { font-size:17px !important; line-height:24px !important; } .tv .pick span { font-size:15px; } .tv .pick span b { font-size:18px; }
+.steps { margin:0 0 12px; padding:0; list-style:none; display:grid; gap:8px; color:var(--ink2); } .steps li { display:flex; gap:10px; align-items:center; } .steps i { font:700 12px/22px var(--ui); width:22px; height:22px; text-align:center; border-radius:50%; background:var(--s4); color:var(--ink1); flex:none; }
+.link { color:var(--accent-text); font-weight:650; min-height:24px; }
+.field { width:100%; height:calc(var(--h) + 6px); border:0; border-radius:8px; background:var(--well); padding:0 12px; box-shadow:inset 0 0 0 1px var(--sep); } .field.bad { box-shadow:inset 0 0 0 1.5px var(--err); }
+.msg { font-size:13px; margin-top:8px; color:var(--err); }
+.acts { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+.cards { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; } .phone .cards { grid-template-columns:1fr 1fr; }
+.card { text-align:left; padding:14px; border-radius:12px; background:var(--s1); box-shadow:var(--rim); font-weight:650; } .card.on { background:var(--s3); box-shadow:inset 0 0 0 1.5px var(--accent); } .card small { display:flex; align-items:center; gap:7px; font:500 13px/18px var(--ui); color:var(--ink3); margin-top:6px; }
+.meter { height:10px; border-radius:5px; background:var(--s3); overflow:hidden; display:flex; margin:12px 0 8px; } .meter i { background:var(--accent); width:30%; } .meter i + i { width:10%; opacity:.38; }
+
+/* Welcome */
+.wel { flex:1; overflow:auto; display:flex; flex-direction:column; align-items:center; padding:24px; }
+.phone .wel { padding:24px 16px; }
+.wbox { width:100%; max-width:600px; margin:auto; display:flex; flex-direction:column; flex:none; }
+.wbox > h1, .wbox > .lead { text-align:center; } .wbox > .lead { align-self:center; } .wbox > .acts { justify-content:center; }
+.wel h1 { font:800 38px/42px var(--display); font-stretch:80%; margin:0 0 10px; } .phone .wel h1 { font-size:30px; line-height:34px; }
+.wel .lead { font-size:15px; line-height:22px; margin-bottom:22px; }
+.pick { display:grid; grid-template-columns:40px 1fr 16px; gap:14px; align-items:center; width:100%; text-align:left; padding:16px; border-radius:12px; background:var(--s1); box-shadow:var(--rim); margin-bottom:8px; }
+.pick:hover { background:var(--s2); } .pick img { width:36px; height:36px; object-fit:contain; } .pick b { display:block; font-weight:650; } .pick span { color:var(--ink3); font-size:13px; } .pick span b { color:var(--ink1); font-size:15px; } .pick em { color:var(--ink3); font-style:normal; font-size:20px; }
+.wfoot { display:flex; gap:8px; justify-content:space-between; margin-top:24px; }
+.wcard { padding:16px; border-radius:12px; background:var(--s1); box-shadow:var(--rim); }
+.or { color:var(--ink3); margin:12px 0 0; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<div class="stage"><div id="win"></div></div>
+<script>
+const OPT = {
+  screen:['settings','welcome'],
+  section:['streaming','catalog','playback','subtitles','storage','appearance','about'],
+  step:['choose','connect','player','extras'],
+  state:['fresh','ready','connecting','rejected','unreachable','keyring'],
+  size:['desktop','phone','tv'], theme:['dark','light'] };
+const s = { screen:'settings', section:'streaming', step:'choose', state:'fresh', size:'desktop', theme:'dark', open:'', svc:'rd', list:'' };
+new URLSearchParams(location.hash.slice(1)).forEach((v,k) => { if (k in s) s[k] = v; });
+const LOGO = '../../../crates/kinema-desktop/assets/logos/';
+const SVC = {
+  rd:{ n:'Real-Debrid', logo:'rd', d:'Paid account.', site:'real-debrid.com', key:'API token', acct:'demo · Premium to Mar 2027' },
+  ad:{ n:'AllDebrid', logo:'ad', d:'Paid account.', site:'alldebrid.com', key:'API key', acct:'demo · Premium to Mar 2027' },
+  tmdb:{ n:'TMDB', logo:'tmdb-square', d:'Adds cast, artwork, better search and Discover. Free account.', site:'themoviedb.org', key:'API read token', acct:'Connected' },
+  os:{ n:'OpenSubtitles', logo:'os', d:'Finds subtitles while you watch. Free account.', site:'opensubtitles.com', key:'API key', acct:'demo · 18 downloads left today' } };
+const NAV = { streaming:['▷','Streaming'], catalog:['▦','Catalog'], playback:['▣','Playback'], subtitles:['≡','Subtitles'], storage:['◫','Storage'], appearance:['◐','Appearance'], about:['ⓘ','About'] };
+const on = k => s.state === 'ready' || (k === 'tmdb' && s.state !== 'fresh' && s.state !== 'keyring');
+const seg = (name, a, sel=0, dis=-1) => `<span class="seg" role="group" aria-label="${name}">${a.map((x,i)=>`<button class="${i===sel?'on':''}" ${i===dis?'disabled':''}>${x}</button>`).join('')}</span>`;
+const row = (gl,n,d,c,wide) => `<div class="row"><span class="gl">${gl}</span><div><div class="n">${n}</div><div class="d">${d}</div></div><div class="c ${wide?'wide':''}">${c}</div></div>`;
+const plain = (n,d,c,wide) => `<div class="row nolead"><div><div class="n">${n}</div><div class="d">${d}</div></div><div class="c ${wide?'wide':''}">${c}</div></div>`;
+
+function status(k) {
+  if (s.state === 'keyring') return ['','Unavailable'];
+  if (k === 'rd' && s.state === 'rejected') return ['err','Token rejected'];
+  if (k === 'rd' && s.state === 'unreachable') return ['warn',"Couldn't reach Real-Debrid"];
+  if (k === 'rd' && s.state === 'connecting') return ['','Checking…'];
+  return on(k) && k !== 'ad' ? ['ok',SVC[k].acct] : ['','Not connected'];
+}
+function connect(k, welcome) {
+  const v = SVC[k], bad = s.state === 'rejected', un = s.state === 'unreachable', busy = s.state === 'connecting', lock = s.state === 'keyring';
+  return `<ol class="steps"><li><i>1</i><span>Open <button class="link">your ${v.n} ${v.key} page ↗</button> and sign in if asked.</span></li><li><i>2</i><span>Copy the ${v.key}.</span></li><li><i>3</i><span>Paste it here.</span></li></ol>
+  <input class="field ${bad?'bad':''}" type="password" aria-label="${v.n} ${v.key}" placeholder="Paste ${v.key}" value="${bad||un||busy?'xxxxxxxxxxxxxxxx':''}" ${busy||lock?'disabled':''}>
+  ${bad?`<div class="msg">${v.n} didn't accept this ${v.key}. Copy it again and check that nothing is missing.</div>`:''}
+  ${un?`<div class="msg">Couldn't reach ${v.n}. Check your connection, then try again.</div>`:''}
+  ${lock?`<div class="msg">Can't reach your system keyring, where Kinema keeps sign-ins. Unlock it, then check again.</div>`:''}
+  <div class="acts">${lock?'<button class="btn p">Check again</button>':`<button class="btn p" data-ok ${busy?'disabled':''}>${busy?'Checking…':un?'Try again':'Connect'}</button>`}
+  ${un?'<button class="btn">Save without checking</button>':''}${welcome?'':'<button class="btn g" data-open="">Cancel</button>'}</div>`;
+}
+function svc(k) {
+  const v = SVC[k], [t,l] = status(k), open = s.open === k, conn = t === 'ok';
+  const act = open ? '' : s.state === 'keyring' ? '' : t === 'err' ? `<button class="btn p" data-open="${k}">Fix</button>` : conn || t === 'warn' ? `<button class="ib" aria-label="More for ${v.n}">⋯</button>` : `<button class="btn" data-open="${k}">Connect</button>`;
+  const st = c => `<span class="st ${t==='err'?'err':''} ${c}"><i class="dot ${t}"></i>${l}</span>`;
+  return `<div class="rowbox svc ${open?'open':''}"><div class="row"><img src="${LOGO+v.logo}.svg" alt=""><div><div class="n">${v.n}${k==='rd'&&conn?'<span class="tag">In use</span>':''}</div><div class="d">${v.d}</div>${st('under')}</div><div class="c">${st('')}${act}</div></div>${open?`<div class="panel">${connect(k)}</div>`:''}</div>`;
+}
+function need() {
+  if (s.state === 'keyring') return `<div class="need err"><div><b>Can't reach your system keyring</b><span>Kinema keeps sign-ins there. Unlock it, then check again.</span></div><button class="btn">Check again</button></div>`;
+  if (s.state === 'rejected') return `<div class="need err"><div><b>Real-Debrid rejected its token</b><span>Streams won't play until you replace it.</span></div><button class="btn p" data-open="rd">Fix</button></div>`;
+  if (s.state === 'fresh') return `<div class="need"><div><b>Finish setup: connect a debrid account</b><span>You need one to play streams. Choose yours below. Browsing works without it.</span></div></div>`;
+  return '';
+}
+const PAGES = {
+  streaming:() => `<h1>Streaming</h1><p class="lead">Where Kinema finds streams, and the account that plays them.</p>${need()}
+    <h2>Debrid account</h2><p class="lead" style="margin:-4px 0 12px;font-size:13px">A debrid service fetches a release on its own servers and sends it to you. You only need one.</p><div class="list">${svc('rd')}${svc('ad')}</div>
+    <h2>Stream list</h2><div class="list">${row('⌕','Find streams with','No account needed. Try the other one if a title is missing.',seg('Find streams with',['Torrentio','Peerflix']),1)}</div>`,
+  catalog:() => `<h1>Catalog</h1><p class="lead">Titles, artwork and suggestions.</p>
+    <h2>Sources</h2><div class="list"><div class="rowbox"><div class="row"><img src="${LOGO}cinemeta.svg" alt=""><div><div class="n">Cinemeta</div><div class="d">Built-in catalog. No account needed.</div></div><div class="c"><span class="st"><i class="dot ok"></i>Ready</span></div></div></div>${svc('tmdb')}</div>
+    <h2>Browsing</h2><div class="list">${row('⌕','Main catalog',on('tmdb')?'Used for Browse and Search. The other fills in what is missing.':'Connect TMDB to choose it here.',seg('Main catalog',['Cinemeta','TMDB'],0,on('tmdb')?-1:1),1)}${row('✧','Personal picks','Suggests titles from your history. TMDB can see which titles Kinema asks about.','<button class="sw" role="switch" aria-checked="true" aria-label="Personal picks"></button>')}</div>`,
+  playback:() => `<h1>Playback</h1><p class="lead">What opens when you press Play.</p>
+    <h2>Player</h2><div class="cards"><button class="card on">Kinema<small><i class="dot ok"></i>Ready</small></button><button class="card">mpv<small><i class="dot ok"></i>Found</small></button><button class="card" disabled>VLC<small><i class="dot"></i>Not found</small></button><button class="card">Other<small>Choose…</small></button></div>
+    <p class="lead" style="margin-top:10px;font-size:13px">Kinema's player adds resume, subtitle search and Up next.</p>
+    <h2>Keyboard</h2><div class="list">${plain('Player shortcuts','For the Kinema player.','<button class="btn">View</button>')}</div>`,
+  subtitles:() => `<h1>Subtitles</h1><p class="lead">The languages you want, and where to search for more.</p>
+    <h2>Languages</h2><div class="list">${plain('1 &nbsp; English','First choice','<button class="ib" aria-label="Remove English">✕</button>')}${plain('2 &nbsp; Spanish','Used when English is missing','<button class="ib" aria-label="Remove Spanish">✕</button>')}${plain('<button class="link">＋ Add language</button>','Drag to change the order.','')}</div>
+    <h2>Online search</h2><div class="list">${svc('os')}</div>`,
+  storage:() => `<h1>Storage</h1><p class="lead">Kinema downloads a stream while you watch it.</p>
+    <h2>Downloads</h2><div class="list"><div class="row nolead"><div><div class="n">8.0 of 20 GB</div><div class="meter"><i></i><i></i></div><div class="d">6.0 GB downloaded · 2.0 GB reserved</div></div><div class="c"><button class="btn">Clean up</button></div></div>${plain('Limit','Downloads stop here. Nothing is removed on its own.',`<span class="chips">${['10 GB','20 GB','50 GB','100 GB','Custom'].map((x,i)=>`<button class="${i==1?'on':''}">${x}</button>`).join('')}</span>`,1)}${plain('Folder','~/.cache/kinema/media','<button class="btn">Open</button>')}</div>
+    <h2>Your data</h2><div class="list">${plain('Export my data','Collections, history and resume points. Never sign-ins.','<button class="btn">Export</button>')}</div>`,
+  appearance:() => `<h1>Appearance</h1><p class="lead">Changes apply right away.</p>
+    <h2>Look</h2><div class="list">${plain('Theme','',seg('Theme',['Dark','Light','System'],s.theme==='light'?1:0),1)}${plain('Poster size','',seg('Poster size',['Small','Medium','Large'],1),1)}</div>
+    <h2>Controls</h2><div class="list">${plain('Input','Changes the size of buttons and text.',seg('Input',['Mouse','Touch','TV'],{desktop:0,phone:1,tv:2}[s.size]),1)}${plain('Reduce animations','When off, Kinema follows your system.','<button class="sw off" role="switch" aria-checked="false" aria-label="Reduce animations"></button>')}</div>`,
+  about:() => `<h1>About</h1><p class="lead">Kinema 0.1.0 · Linux</p><h2>Help</h2><div class="list">${plain('Setup guide','Connect accounts step by step.','<button class="btn" data-welcome>Run again</button>')}${plain('Licenses','','<button class="btn">View</button>')}</div><p class="lead" style="margin-top:16px;font-size:13px">Uses the TMDB API but is not endorsed or certified by TMDB.</p>`
+};
+function summary(k) { return { streaming:status('rd')[0]==='ok'?'Real-Debrid connected':status('rd')[1]==='Not connected'?'Connect an account to play':status('rd')[1], catalog:on('tmdb')?'Cinemeta and TMDB':'Cinemeta', playback:'Kinema player', subtitles:'English, Spanish', storage:'8.0 of 20 GB used', appearance:s.theme==='light'?'Light theme':'Dark theme', about:'Version, licenses, setup guide' }[k]; }
+function settings() {
+  const phoneList = s.size === 'phone' && s.list;
+  const flag = { fresh:'warn', rejected:'err', keyring:'err' }[s.state];
+  return `<div class="head"><button class="ib" aria-label="Back" data-back>‹</button><b>${s.size==='phone'&&!phoneList?NAV[s.section][1]:'Settings'}</b><span class="grow"></span>${s.size==='desktop'?'<span class="caps">⇅♢⋯│–▢✕</span>':''}</div>
+  <div class="body"><nav class="side" aria-label="Settings sections">${Object.entries(NAV).map(([k,[g,l]])=>`<button class="nav ${s.section===k?'on':''}" data-section="${k}"><span>${g}</span><span>${l}<span class="sum">${summary(k)}</span></span>${k==='streaming'&&flag?`<i class="dot ${flag}"></i>`:''}</button>`).join('')}</nav><main class="page"><div class="col">${PAGES[s.section]()}</div></main></div>`;
+}
+const WEL = {
+  choose:() => `<h1>How do you want to watch?</h1><p class="lead">Kinema plays movies and shows through a debrid service: a paid account that fetches releases and streams them to you. Which one do you have?</p>
+    ${['rd','ad'].map(k=>`<button class="pick" data-svc="${k}"><img src="${LOGO+SVC[k].logo}.svg" alt=""><span><b>${SVC[k].n}</b><span>${SVC[k].site}</span></span><em>›</em></button>`).join('')}
+    <button class="pick" data-step="extras"><span style="text-align:center;font-size:22px">▦</span><span><b>Just browse for now</b><span>Look around and save titles. Connect an account when you want to play.</span></span><em>›</em></button>`,
+  connect:() => `<h1>Connect ${SVC[s.svc].n}</h1><p class="lead">Kinema keeps this in your system keyring and sends it only to ${SVC[s.svc].n}.</p><div class="wcard">${connect(s.svc,true)}</div><div class="wfoot"><button class="btn g" data-step="choose">Back</button><button class="btn g" data-step="extras">Do this later</button></div>`,
+  extras:() => `<h1>${s.state==='ready'?"You're ready to watch":'Ready to browse'}</h1><p class="lead">Two optional extras. You can change them later in Settings.</p><div class="list">${svc('tmdb')}${row('≡','Subtitle language','Picked automatically when available.','<button class="btn">English ▾</button>')}</div><div class="wfoot"><button class="btn g" data-step="choose">Back</button><button class="btn p">Start browsing</button></div>`,
+  player:() => `<h1>One thing is missing</h1><p class="lead">Kinema's player needs mpv's library (libmpv), and it isn't installed. Install mpv and check again, or play in another app.</p><div class="cards"><button class="card on">Kinema<small><i class="dot err"></i>Needs libmpv</small></button><button class="card">mpv<small><i class="dot"></i>Not found</small></button><button class="card">VLC<small><i class="dot ok"></i>Found</small></button><button class="card">Other<small>Choose…</small></button></div><div class="acts"><button class="btn">Check again</button></div><div class="wfoot"><button class="btn g" data-step="choose">Back</button><button class="btn p" data-step="extras">Continue</button></div>`
+};
+function welcome() { return `<div class="head"><b style="padding-left:8px">Kinema</b><span class="grow"></span><button class="btn g">Skip setup</button>${s.size==='desktop'?'<span class="caps">–▢✕</span>':''}</div><main class="wel"><div class="wbox">${WEL[s.step]()}</div></main>`; }
+function render() {
+  document.getElementById('bar').innerHTML = Object.entries(OPT).filter(([k])=>!(k==='section'&&s.screen==='welcome')&&!(k==='step'&&s.screen==='settings')).map(([k,v])=>`<label>${k}<select data-k="${k}">${v.map(x=>`<option ${s[k]===x?'selected':''}>${x}</option>`).join('')}</select></label>`).join('');
+  const w = document.getElementById('win');
+  w.className = `win ${s.size} ${s.theme} ${s.screen==='settings'&&s.size==='phone'?(s.list?'list':'sect'):''}`;
+  w.innerHTML = s.screen === 'settings' ? settings() : welcome();
+  history.replaceState(null,'','#'+new URLSearchParams(Object.fromEntries(Object.entries(s).filter(([,v])=>v))));
+}
+document.addEventListener('change', e => { const k = e.target.dataset.k; if (k) { s[k] = e.target.value; s.open=''; render(); } });
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if ('section' in d) { s.section = d.section; s.list = ''; s.open = ''; }
+  else if ('open' in d) { s.open = d.open; if (d.open) s.section = {tmdb:'catalog',os:'subtitles'}[d.open] || 'streaming'; }
+  else if ('back' in d) { if (s.size === 'phone') s.list = '1'; }
+  else if ('svc' in d) { s.svc = d.svc; s.step = 'connect'; }
+  else if ('step' in d) { s.step = d.step; s.open = ''; }
+  else if ('welcome' in d) { s.screen = 'welcome'; s.step = 'choose'; }
+  else if ('ok' in d) { s.state = 'ready'; s.open = ''; if (s.screen === 'welcome') s.step = 'extras'; }
+  else return;
+  render();
+});
+render();
+</script>
+</body>
+</html>
