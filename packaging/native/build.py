@@ -296,6 +296,7 @@ class Build:
         else:
             library = (self.prefix / "lib/libmpv.2.dylib").resolve()
             run("strip", "-x", library)
+            run("install_name_tool", "-id", "@rpath/libmpv.2.dylib", library)
         return library
 
     def check(self, library: Path) -> None:
@@ -334,7 +335,6 @@ class Build:
         else:
             target = stage / "lib/libmpv.2.dylib"
             shutil.copy(library, target)
-            run("install_name_tool", "-id", "@rpath/libmpv.2.dylib", target)
             run("codesign", "--force", "--sign", "-", "--timestamp=none", target)
         lines = []
         for group in ("libraries", "prebuilt", "tools"):
