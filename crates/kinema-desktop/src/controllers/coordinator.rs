@@ -8,6 +8,7 @@
 //! secrets are passed directly to the worker, never retained here. The entity
 //! owns both workers and its polling task; no blocking work runs on the UI thread.
 //! `needs_quit_confirmation` includes pending launches, not just active sessions.
+mod browse_page;
 mod continuity;
 mod credentials;
 mod discover;
@@ -62,6 +63,7 @@ use kinema_core::{
     MediaKind,
     browse_filters::BrowseFilters,
     catalog::{CatalogTitle, ImdbId, TitleDetails},
+    library::LibraryKind,
     provider::ProviderId,
     sources::{IndexerKind, PlaybackTarget},
 };
@@ -360,7 +362,8 @@ pub struct AppCoordinator {
     pub(crate) details: Resource<TitleDetails>,
     pub(crate) sources: Resource<SourceSet>,
     pub(crate) tmdb_details: Resource<TmdbDetails>,
-    pub kind: MediaKind,
+    /// Kinds Browse shows, in the grid and in search results.
+    pub kind: LibraryKind,
     pub query: String,
     browse_filters: BrowseFilters,
     pub notice: Option<String>,
@@ -371,8 +374,9 @@ pub struct AppCoordinator {
     offset: u32,
     page_start: usize,
     exhausted: bool,
-    request: Option<(Ask, u64)>,
-    tmdb_request: Option<TmdbQuery>,
+    /// The page being loaded, one request per kind.
+    page: browse_page::BrowsePage,
+    page_requests: Vec<(MetadataAction, u64)>,
     /// Browse has to load, but Discover is shown: it loads when it is opened.
     browse_deferred: bool,
     /// Automatic refresh of old Browse pages (see `feed_refresh`).
@@ -487,7 +491,7 @@ impl AppCoordinator {
             details: Resource::default(),
             sources: Resource::default(),
             tmdb_details: Resource::default(),
-            kind: MediaKind::Movie,
+            kind: LibraryKind::All,
             query: String::new(),
             browse_filters: BrowseFilters::default(),
             notice: None,
@@ -497,8 +501,8 @@ impl AppCoordinator {
             offset: 0,
             page_start: 0,
             exhausted: false,
-            request: None,
-            tmdb_request: None,
+            page: Default::default(),
+            page_requests: Vec::new(),
             browse_deferred: false,
             page_refresh: Default::default(),
             detail_request: None,
@@ -591,7 +595,7 @@ impl AppCoordinator {
             details: Resource::default(),
             sources: Resource::default(),
             tmdb_details: Resource::default(),
-            kind: MediaKind::Movie,
+            kind: LibraryKind::All,
             query: String::new(),
             browse_filters: BrowseFilters::default(),
             notice: None,
@@ -601,8 +605,8 @@ impl AppCoordinator {
             offset: 0,
             page_start: 0,
             exhausted: true,
-            request: None,
-            tmdb_request: None,
+            page: Default::default(),
+            page_requests: Vec::new(),
             browse_deferred: false,
             page_refresh: Default::default(),
             detail_request: None,
@@ -642,7 +646,8 @@ impl AppCoordinator {
     }
     pub fn set_browse_filters(&mut self, mut filters: BrowseFilters, cx: &mut Context<Self>) {
         filters.retain_genres_for(self.kind);
-        if !filters.is_valid_for(self.kind) || self.browse_filters == filters {
+        let valid = self.kind.kinds().iter().all(|k| filters.is_valid_for(*k));
+        if !valid || self.browse_filters == filters {
             return;
         }
         self.browse_filters = filters;
@@ -651,16 +656,21 @@ impl AppCoordinator {
         self.reload_collection(cx);
     }
     fn cancel_collection(&mut self) {
-        if let (Ok(worker), Some((ask, generation))) = (&self.worker, self.request.take()) {
-            metadata_bridge::cancel(worker, ask, generation);
-        }
-        if let Ok(worker) = &self.worker
-            && let Some(query) = self.tmdb_request.take()
-        {
-            worker.cancel_metadata(&MetadataAction::Tmdb(query), self.collection.generation());
+        let requests = std::mem::take(&mut self.page_requests);
+        if let Ok(worker) = &self.worker {
+            for (action, generation) in requests {
+                worker.cancel_metadata(&action, generation);
+            }
         }
     }
-    pub fn load(&mut self, kind: MediaKind, query: String, refresh: bool, cx: &mut Context<Self>) {
+    /// Shows `kind` of Browse: a search for `query`, or the grid when it is empty.
+    pub fn load(
+        &mut self,
+        kind: LibraryKind,
+        query: String,
+        refresh: bool,
+        cx: &mut Context<Self>,
+    ) {
         tracing::debug!(
             ?kind,
             refresh,
@@ -683,7 +693,7 @@ impl AppCoordinator {
             }
             self.titles = source
                 .iter()
-                .filter(|t| t.kind() == kind)
+                .filter(|t| kind.accepts(t.kind()))
                 .cloned()
                 .collect();
             self.clear_search();
@@ -706,7 +716,7 @@ impl AppCoordinator {
         }
         let searching = !query.trim().is_empty();
         if searching && !refresh && query == self.query && self.search_is_current(&query) {
-            // Search covers both kinds: a kind switch never re-runs it.
+            // Both kinds are searched: a kind switch only shows other groups.
             self.kind = kind;
             cx.notify();
             return;
@@ -718,6 +728,7 @@ impl AppCoordinator {
         self.query = query;
         self.offset = 0;
         self.exhausted = false;
+        self.page.restart(kind.kinds());
         if replace {
             self.titles.clear();
             self.reset_card_enrichment();
@@ -746,6 +757,7 @@ impl AppCoordinator {
         } else {
             100
         };
+        self.page.advance();
         self.fetch(true, false, cx);
     }
     /// Discards the grid and loads it again from the effective primary provider.
@@ -801,38 +813,39 @@ impl AppCoordinator {
         let generation = self.collection.begin(replace);
         let mode = if refresh { Mode::Refresh } else { Mode::Load };
         self.page_refresh.begin(!refresh);
+        self.page.begin(self.titles.len() > self.page_start);
         let result = (|| {
             let worker = self.worker.as_ref().map_err(Clone::clone)?;
             // Searches run per kind in `search`; this is the browse grid only.
-            if self.provider() == ProviderId::Tmdb {
-                let query = if self.browse_filters.is_default() {
-                    TmdbQuery::Browse {
-                        kind: self.kind,
-                        page: self.offset + 1,
+            let tmdb = self.provider() == ProviderId::Tmdb;
+            self.page_requests.clear();
+            for kind in self.page.kinds() {
+                let action = if !tmdb {
+                    MetadataAction::Browse {
+                        kind,
+                        offset: self.offset,
                     }
+                } else if self.browse_filters.is_default() {
+                    MetadataAction::Tmdb(TmdbQuery::Browse {
+                        kind,
+                        page: self.offset + 1,
+                    })
                 } else {
-                    TmdbQuery::Discover {
-                        kind: self.kind,
+                    MetadataAction::Tmdb(TmdbQuery::Discover {
+                        kind,
                         page: self.offset + 1,
                         filters: self.browse_filters.clone(),
-                    }
+                    })
                 };
-                self.tmdb_request = Some(query.clone());
-                if worker.submit_metadata(MetadataRequest {
+                let submitted = worker.submit_metadata(MetadataRequest {
                     generation,
-                    action: MetadataAction::Tmdb(query),
+                    action: action.clone(),
                     mode,
-                }) == Submit::Closed
-                {
+                });
+                if submitted == Submit::Closed {
                     return Err("Catalog worker stopped".into());
                 }
-            } else {
-                let ask = Ask::Browse {
-                    kind: self.kind,
-                    offset: self.offset,
-                };
-                metadata_bridge::request(worker, ask.clone(), generation, refresh)?;
-                self.request = Some((ask, generation));
+                self.page_requests.push((action, generation));
             }
             Ok::<_, String>(())
         })();
@@ -846,24 +859,36 @@ impl AppCoordinator {
         }
         cx.notify();
     }
-    /// A saved or fetched Browse page. An automatic refresh never moves cards
-    /// the user is looking at: see `feed_refresh`.
-    fn apply_page(&mut self, generation: u64, stage: Stage<Vec<BrowseTitle>>) {
+    /// One kind's saved or fetched part of a Browse page (see `browse_page`). An
+    /// automatic refresh never moves cards the user is looking at: see
+    /// `feed_refresh`.
+    fn apply_page(
+        &mut self,
+        kind: MediaKind,
+        generation: u64,
+        stage: Stage<Vec<BrowseTitle>>,
+        last_page: bool,
+    ) {
         if generation != self.collection.generation() || !self.collection.busy() {
             self.merge_stage(generation, stage);
             return;
         }
-        for step in self.page_refresh.admit(self.page_start == 0, stage) {
-            match step {
-                feed_refresh::Step::Apply(stage) => self.merge_stage(generation, stage),
-                feed_refresh::Step::Keep => {
-                    tracing::debug!(
-                        outcome = "deferred",
-                        "Refreshed page waits for the next visit"
-                    );
-                    self.collection.settle();
+        for stage in self.page.admit(kind, stage, last_page) {
+            for step in self.page_refresh.admit(self.page_start == 0, stage) {
+                match step {
+                    feed_refresh::Step::Apply(stage) => self.merge_stage(generation, stage),
+                    feed_refresh::Step::Keep => {
+                        tracing::debug!(
+                            outcome = "deferred",
+                            "Refreshed page waits for the next visit"
+                        );
+                        self.collection.settle();
+                    }
                 }
             }
+        }
+        if self.page.ended() {
+            self.exhausted = true;
         }
     }
     fn merge_stage(&mut self, generation: u64, stage: Stage<Vec<BrowseTitle>>) {
@@ -924,7 +949,7 @@ impl AppCoordinator {
                     offset,
                     generation,
                     stage,
-                }) if kind == self.kind && offset == self.offset => {
+                }) if offset == self.offset => {
                     let stage = match stage {
                         Stage::CacheHit {
                             value,
@@ -941,7 +966,7 @@ impl AppCoordinator {
                         },
                         Stage::Failed(e) => Stage::Failed(e),
                     };
-                    self.apply_page(generation, stage);
+                    self.apply_page(kind, generation, stage, false);
                 }
                 Polled::Cinemeta(MetaEvent::Details {
                     generation, stage, ..
@@ -1021,13 +1046,14 @@ impl AppCoordinator {
                     self.apply_search_metadata(event);
                 }
                 Polled::Tmdb(event)
-                    if Some(&event.action)
-                        == self
-                            .tmdb_request
-                            .as_ref()
-                            .map(|q| MetadataAction::Tmdb(q.clone()))
-                            .as_ref() =>
+                    if self.page_requests.iter().any(|(a, _)| *a == event.action) =>
                 {
+                    let MetadataAction::Tmdb(
+                        TmdbQuery::Browse { kind, .. } | TmdbQuery::Discover { kind, .. },
+                    ) = event.action
+                    else {
+                        continue;
+                    };
                     let last_page = matches!(&event.result, Ok(MetadataSnapshot::Tmdb(snapshot)) if matches!(&snapshot.data, TmdbData::Page(page) if page.page >= page.total_pages));
                     let stage = match event.result {
                         Ok(MetadataSnapshot::Tmdb(snapshot)) => match snapshot.data {
@@ -1052,10 +1078,7 @@ impl AppCoordinator {
                         Err(e) => Stage::Failed(e),
                         _ => continue,
                     };
-                    self.apply_page(event.generation, stage);
-                    if event.generation == self.collection.generation() && last_page {
-                        self.exhausted = true;
-                    }
+                    self.apply_page(kind, event.generation, stage, last_page);
                 }
                 _ => tracing::debug!(
                     outcome = "rejected_stale",
@@ -4063,6 +4086,7 @@ mod discover_filter_tests {
             };
             c.settings = Some(settings);
             c.tmdb_credential = Some(CredentialState::Present);
+            c.load(LibraryKind::Movies, String::new(), false, cx);
             let old = c.collection.generation();
             let filters = BrowseFilters {
                 sort: BrowseSort::Newest,
@@ -4077,11 +4101,11 @@ mod discover_filter_tests {
             let current = c.collection.generation();
             c.set_browse_filters(filters, cx);
             assert_eq!(c.collection.generation(), current);
-            c.load(MediaKind::Series, " query ".into(), false, cx);
+            c.load(LibraryKind::Series, " query ".into(), false, cx);
             assert!(!c.browse_filters_apply());
             assert_eq!(c.browse_filters().genres, [18].into());
             assert_eq!(c.browse_filters().sort, BrowseSort::Newest);
-            c.load(MediaKind::Series, "  ".into(), false, cx);
+            c.load(LibraryKind::Series, "  ".into(), false, cx);
             assert!(c.browse_filters_apply());
             c.tmdb_credential = Some(CredentialState::Missing);
             assert!(!c.browse_filters_apply());

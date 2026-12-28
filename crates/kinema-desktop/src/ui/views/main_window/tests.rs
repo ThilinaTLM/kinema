@@ -71,7 +71,7 @@ fn similar_pointer_and_keyboard_replace_detail_and_back_restores_browse(cx: &mut
                 },
             );
         }
-        c.load(MediaKind::Movie, "Movie".into(), false, cx);
+        c.load(LibraryKind::Movies, "Movie".into(), false, cx);
         c
     });
     let main =
@@ -173,7 +173,7 @@ fn similar_pointer_and_keyboard_replace_detail_and_back_restores_browse(cx: &mut
         assert_eq!(view.browse, browse);
         assert_eq!(view.browse.read(cx).sort, Sort::Year);
         assert_eq!(view.coordinator.read(cx).query, "Movie");
-        assert_eq!(view.coordinator.read(cx).kind, MediaKind::Movie);
+        assert_eq!(view.coordinator.read(cx).kind, LibraryKind::Movies);
         assert!(view.detail_subscription.is_none());
     })
     .unwrap();
@@ -245,7 +245,7 @@ fn fixture_window(cx: &mut TestAppContext) -> (Entity<AppCoordinator>, WindowHan
             None,
             cx,
         );
-        c.load(MediaKind::Movie, "Provider".into(), false, cx);
+        c.load(LibraryKind::Movies, "Provider".into(), false, cx);
         c
     });
     let main =
@@ -512,7 +512,7 @@ fn header_is_a_title_bar_above_the_scrolling_page(cx: &mut TestAppContext) {
         .collect();
     let coordinator = cx.new(|cx| {
         let mut c = AppCoordinator::fixture(titles, None, cx);
-        c.load(MediaKind::Movie, String::new(), false, cx);
+        c.load(LibraryKind::Movies, String::new(), false, cx);
         c
     });
     let main =
@@ -584,7 +584,7 @@ fn a_wheel_notch_glides_the_browse_grid(cx: &mut TestAppContext) {
         .collect();
     let coordinator = cx.new(|cx| {
         let mut c = AppCoordinator::fixture(titles, None, cx);
-        c.load(MediaKind::Movie, String::new(), false, cx);
+        c.load(LibraryKind::Movies, String::new(), false, cx);
         c
     });
     let main =
@@ -1229,4 +1229,35 @@ fn escape_closes_the_naming_sheet_while_its_field_has_focus(cx: &mut TestAppCont
     cx.simulate_keystrokes(main.into(), "escape");
     draw(main, cx);
     assert!(!main.read_with(cx, |v, _| v.modal_open()).unwrap());
+}
+
+#[gpui::test]
+fn the_kind_control_filters_browse_and_its_search(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        theme::init(cx);
+        theme::set_reduce_motion(true, cx);
+        bind_keys(cx);
+    });
+    let mut show = movie(2, "Dune: Prophecy");
+    show.kind = MediaKind::Series;
+    let titles = vec![BrowseTitle::Tmdb(movie(1, "Dune")), BrowseTitle::Tmdb(show)];
+    let coordinator = cx.new(|cx| AppCoordinator::fixture(titles, None, cx));
+    let main =
+        cx.add_window(|window, cx| MainWindow::with_coordinator(coordinator.clone(), window, cx));
+    draw(main, cx);
+    coordinator.read_with(cx, |c, _| assert_eq!(c.kind, LibraryKind::All));
+    for query in ["", "dune"] {
+        for (kind, expected) in [
+            (LibraryKind::All, &["Movie:tmdb:1", "Series:tmdb:2"][..]),
+            (LibraryKind::Movies, &["Movie:tmdb:1"]),
+            (LibraryKind::Series, &["Series:tmdb:2"]),
+        ] {
+            coordinator.update(cx, |c, cx| c.load(kind, query.into(), false, cx));
+            draw(main, cx);
+            let shown = main
+                .read_with(cx, |m, cx| m.browse.read(cx).card_keys())
+                .unwrap();
+            assert_eq!(shown, expected, "{kind:?} {query:?}");
+        }
+    }
 }

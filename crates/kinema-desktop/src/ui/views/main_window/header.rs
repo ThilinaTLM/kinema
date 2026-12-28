@@ -27,8 +27,8 @@ impl MainWindow {
             .into_any_element()
     }
 
-    /// Movies/Series (Browse) or All/Movies/Series (Discover, My Kinema), always
-    /// visible; glyphs only in a compact header.
+    /// All/Movies/Series, always visible; glyphs only in a compact header. Every
+    /// page keeps its own choice.
     pub(super) fn kind_control(
         &self,
         scope: Scope,
@@ -36,37 +36,31 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let weak = cx.entity().downgrade();
-        if scope != Scope::Browse {
-            let discover = scope == Scope::Discover;
-            let kind = if discover {
+        let (id, kind) = match scope {
+            Scope::Discover => (
+                "discover-kind",
                 match self.coordinator.read(cx).discover.kind {
                     None => LibraryKind::All,
                     Some(MediaKind::Movie) => LibraryKind::Movies,
                     Some(MediaKind::Series) => LibraryKind::Series,
-                }
+                },
+            ),
+            Scope::Browse => ("kind", self.coordinator.read(cx).kind),
+            Scope::MyKinema => ("library-kind", self.browse.read(cx).library_filters().kind),
+        };
+        Segmented::new(id, LibraryFilters::kind_options(), kind)
+            .icons(if compact {
+                vec![IconName::Layers, IconName::Film, IconName::Tv]
             } else {
-                self.browse.read(cx).library_filters().kind
-            };
-            let id = if discover {
-                "discover-kind"
-            } else {
-                "library-kind"
-            };
-            return Segmented::new(id, LibraryFilters::kind_options(), kind)
-                .icons(if compact {
-                    vec![IconName::Layers, IconName::Film, IconName::Tv]
-                } else {
-                    Vec::new()
-                })
-                .icon_only(compact)
-                .label("Kind")
-                .size(crate::ui::theme::ControlSize::Md)
-                .on_change(move |kind: &LibraryKind, _, cx| {
-                    let kind = *kind;
-                    let _ = weak.update(cx, |this, cx| {
-                        if !discover {
-                            return this.update_filters(cx, |f| f.set_kind(kind));
-                        }
+                Vec::new()
+            })
+            .icon_only(compact)
+            .label("Kind")
+            .size(crate::ui::theme::ControlSize::Md)
+            .on_change(move |kind: &LibraryKind, _, cx| {
+                let kind = *kind;
+                let _ = weak.update(cx, |this, cx| match scope {
+                    Scope::Discover => {
                         let kind = match kind {
                             LibraryKind::All => None,
                             LibraryKind::Movies => Some(MediaKind::Movie),
@@ -74,35 +68,16 @@ impl MainWindow {
                         };
                         this.coordinator
                             .update(cx, |c, cx| c.set_discover_kind(kind, cx));
-                    });
-                })
-                .into_any_element();
-        }
-        Segmented::new(
-            "kind",
-            [
-                (MediaKind::Movie, "Movies".into()),
-                (MediaKind::Series, "Series".into()),
-            ],
-            self.coordinator.read(cx).kind,
-        )
-        .icons(if compact {
-            vec![IconName::Film, IconName::Tv]
-        } else {
-            Vec::new()
-        })
-        .icon_only(compact)
-        .label("Kind")
-        .size(crate::ui::theme::ControlSize::Md)
-        .on_change(move |kind, _, cx| {
-            let kind = *kind;
-            let _ = weak.update(cx, |this, cx| {
-                let query = this.search.read(cx).text(cx).to_owned();
-                this.coordinator
-                    .update(cx, |c, cx| c.load(kind, query, false, cx));
-            });
-        })
-        .into_any_element()
+                    }
+                    Scope::Browse => {
+                        let query = this.search.read(cx).text(cx).to_owned();
+                        this.coordinator
+                            .update(cx, |c, cx| c.load(kind, query, false, cx));
+                    }
+                    Scope::MyKinema => this.update_filters(cx, |f| f.set_kind(kind)),
+                });
+            })
+            .into_any_element()
     }
 
     /// One Filters chip per filterable scope; its popover holds every advanced option.

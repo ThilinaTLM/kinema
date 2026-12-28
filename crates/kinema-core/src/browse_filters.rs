@@ -1,7 +1,7 @@
 //! Pure Browse facets. Genre IDs are TMDB's stable movie/TV catalogue IDs.
 use std::collections::BTreeSet;
 
-use crate::MediaKind;
+use crate::{MediaKind, library::LibraryKind};
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum BrowseSort {
@@ -43,9 +43,10 @@ impl BrowseFilters {
             + usize::from(self.years.is_some())
             + usize::from(self.min_rating.is_some())
     }
-    pub fn retain_genres_for(&mut self, kind: MediaKind) {
+    /// Drops genres that `kind` does not offer (see [`genres_offered`]).
+    pub fn retain_genres_for(&mut self, kind: LibraryKind) {
         self.genres
-            .retain(|id| genres_for(kind).iter().any(|genre| genre.id == *id));
+            .retain(|id| genres_offered(kind).any(|genre| genre.id == *id));
     }
     pub fn is_valid_for(&self, kind: MediaKind) -> bool {
         self.years.is_none_or(YearRange::is_valid)
@@ -69,6 +70,19 @@ pub fn genres_for(kind: MediaKind) -> &'static [Genre] {
         MediaKind::Movie => MOVIE_GENRES,
         MediaKind::Series => TV_GENRES,
     }
+}
+
+/// Genres the user can choose for `kind`. All offers only those that both
+/// catalogues know, because one filter then applies to movies and series.
+pub fn genres_offered(kind: LibraryKind) -> impl Iterator<Item = &'static Genre> {
+    let (first, rest) = match kind {
+        LibraryKind::All => (MOVIE_GENRES, Some(TV_GENRES)),
+        LibraryKind::Movies => (MOVIE_GENRES, None),
+        LibraryKind::Series => (TV_GENRES, None),
+    };
+    first
+        .iter()
+        .filter(move |genre| rest.is_none_or(|rest| rest.iter().any(|other| other.id == genre.id)))
 }
 
 const MOVIE_GENRES: &[Genre] = &[
@@ -241,11 +255,23 @@ mod tests {
             genres: [28, 18, 10765].into(),
             ..Default::default()
         };
-        filters.retain_genres_for(MediaKind::Series);
+        filters.retain_genres_for(LibraryKind::Series);
         assert_eq!(filters.genres, [18, 10765].into());
-        filters.retain_genres_for(MediaKind::Movie);
+        filters.retain_genres_for(LibraryKind::Movies);
         assert_eq!(filters.genres, [18].into());
         assert_eq!(filters.sort, BrowseSort::Newest);
+    }
+    #[test]
+    fn all_offers_only_genres_valid_for_both_kinds() {
+        let mut filters = BrowseFilters {
+            genres: genres_offered(LibraryKind::All).map(|g| g.id).collect(),
+            ..Default::default()
+        };
+        assert!(filters.genres.contains(&18));
+        assert!(filters.is_valid_for(MediaKind::Movie) && filters.is_valid_for(MediaKind::Series));
+        filters.genres = [28, 18, 10765].into();
+        filters.retain_genres_for(LibraryKind::All);
+        assert_eq!(filters.genres, [18].into());
     }
     #[test]
     fn rejects_invalid_ranges_ratings_and_genres() {

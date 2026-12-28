@@ -25,10 +25,6 @@ pub(crate) struct SourceSet {
 /// What the UI asks for. `refresh` always fetches remotely (explicit Refresh).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Ask {
-    Browse {
-        kind: MediaKind,
-        offset: u32,
-    },
     Details {
         kind: MediaKind,
         id: ImdbId,
@@ -65,7 +61,6 @@ pub(crate) enum MetaEvent {
 
 fn action_of(ask: Ask) -> MetadataAction {
     match ask {
-        Ask::Browse { kind, offset } => MetadataAction::Browse { kind, offset },
         Ask::Details { kind, id } => MetadataAction::Details { kind, id },
         Ask::Sources { indexer, target } => MetadataAction::Sources {
             indexer,

@@ -88,6 +88,10 @@ impl AppCoordinator {
     /// first page because its titles are old or a refresh was waiting; the
     /// caller then scrolls to the top.
     pub(crate) fn revisit_browse(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.landing() {
+            // The window got focus before the first page was chosen.
+            return false;
+        }
         if std::mem::take(&mut self.browse_deferred) {
             self.load(self.kind, self.query.clone(), false, cx);
             return true;

@@ -12,9 +12,8 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 use kinema_core::{
-    MediaKind,
-    browse_filters::{BrowseFilters, BrowseSort, YearRange, genres_for},
-    library::{LibrarySort, LibrarySource, WatchFilter},
+    browse_filters::{BrowseFilters, BrowseSort, YearRange, genres_offered},
+    library::{LibraryKind, LibrarySort, LibrarySource, WatchFilter},
 };
 use std::rc::Rc;
 
@@ -74,7 +73,7 @@ pub(crate) fn browse_active(mode: FilterMode, filters: &BrowseFilters, local: So
 
 pub(crate) struct BrowsePanel {
     pub mode: FilterMode,
-    pub kind: MediaKind,
+    pub kind: LibraryKind,
     pub filters: BrowseFilters,
     /// Client-side order of loaded results, used when facets are unavailable.
     pub local: Sort,
@@ -142,7 +141,7 @@ impl BrowsePanel {
         }
 
         let mut genres = FilterSection::new("Genres").hint("match all selected");
-        for genre in genres_for(kind) {
+        for genre in genres_offered(kind) {
             let selected = filters.genres.contains(&genre.id);
             let mut next = filters.clone();
             if selected {
