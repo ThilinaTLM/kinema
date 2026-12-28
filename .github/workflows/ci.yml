@@ -2,9 +2,11 @@ name: Rust CI
 
 # Tiers (see docs/architecture/development.md#continuous-integration):
 # - Pull requests: essentials. Formatting, assets, and full lint + tests on
-#   Linux; Windows and macOS lint only (catches cfg-gated compile breaks).
-# - Pushes to main, manual runs and Release: Cut (workflow_call): every check
-#   on all three OSes. Main runs also refresh the caches pull requests read.
+#   Linux; Windows lints only (catches cfg-gated compile breaks).
+# - Pushes to main and manual runs: every check on Linux and Windows. Main runs
+#   also refresh the caches pull requests read.
+# - Release: Cut (workflow_call): every check on Linux, Windows and macOS.
+#   macOS runs only here because hosted macOS runners are short on capacity.
 on:
   pull_request:
     branches: [main]
@@ -87,12 +89,13 @@ jobs:
       # Only main writes compiler and dependency caches. Pull requests read
       # them, so per-PR copies cannot evict main's within the 10 GB limit.
       SCCACHE_GHA_RW_MODE: ${{ github.event_name == 'push' && 'READ_WRITE' || 'READ_ONLY' }}
-      # Linux always tests; Windows and macOS test outside pull requests.
+      # Linux always tests; the other OSes test outside pull requests.
       TESTS: ${{ matrix.os == 'ubuntu-24.04' || github.event_name != 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        # Only Release: Cut passes `ref`; every other trigger skips macOS.
+        os: ${{ fromJSON(inputs.ref && '["ubuntu-24.04", "macos-15", "windows-2025"]' || '["ubuntu-24.04", "windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -155,7 +158,9 @@ jobs:
       - name: Set up compiler cache
         uses: mozilla-actions/sccache-action@v0.0.9
         with:
-          version: v0.19.0
+          # At least v0.20.0: older versions expand Cargo's argument file and
+          # exceed the Windows command-line limit (os error 206).
+          version: v0.23.0
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.event_name == 'push' }}

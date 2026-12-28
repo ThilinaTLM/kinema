@@ -203,29 +203,34 @@ Rules:
 
 ## CI
 
-`.github/workflows/ci.yml` runs in two tiers. Obsolete PR runs are cancelled.
-Changes only under `docs/` start no run.
+`.github/workflows/ci.yml` runs in two tiers, and macOS runs only in
+Release: Cut. Obsolete PR runs are cancelled. Changes only under `docs/` start no run.
 
 | Job | Pull request | Push to `main`, manual run, Release: Cut |
 | --- | --- | --- |
 | `assets` | `packaging/test_assets.py`, `packaging/test_release.py`, UI-driver tests, desktop-file and AppStream validation, release tarball layout (stub binary) | Same |
 | `fmt` | `cargo fmt --check` | Same |
 | `native` (Ubuntu 24.04) | Strict clippy (default and `ui-probe-test`), the workspace tests, one ignored libmpv smoke test (CPU render only) | Same |
-| `native` (macOS 15, Windows 2025) | Both clippy runs only, which catch `cfg`-gated compile breaks | Same as Ubuntu |
+| `native` (Windows 2025) | Both clippy runs only, which catch `cfg`-gated compile breaks | Same as Ubuntu |
+| `native` (macOS 15) | Not run | Release: Cut only (including dry runs): same as Ubuntu |
 
 - **One test build.** `cargo test --workspace --features
   kinema-desktop/ui-probe-test` covers the default-feature tests and the GPUI
   interaction and layout tests. `ui-probe-test` only adds tests and test
   support, so a separate default-feature test build would rerun a subset.
   Don't gate a test on `not(feature = "ui-probe…")`: CI would never run it.
-- **Windows- and macOS-only test failures show up after merge.** A push to
-  `main` runs every test on all three OSes; fix a failure there right away.
-  For risky platform code, run the workflow by hand on the branch
+- **Windows-only test failures show up after merge.** A push to `main` runs
+  every test on Linux and Windows; fix a failure there right away. For risky
+  platform code, run the workflow by hand on the branch
   (`gh workflow run ci.yml --ref BRANCH`) before you merge.
+- **macOS failures, even compile breaks, show up at release cut.** Hosted macOS
+  runners are short on capacity, so no other run uses them. To check macOS
+  earlier, do a [dry-run cut](#releases) on the branch.
 - **Caches.** CI installs libmpv and FFmpeg only where tests run. Windows
   downloads are pinned and checked with SHA-256. Compilation is cached in two
   layers: `rust-cache` (registry dependencies) and `sccache` (also the vendored
-  path crates, which `rust-cache` rebuilds). Only pushes to `main` write either
+  path crates, which `rust-cache` rebuilds). Keep `sccache` at 0.20.0 or later:
+  older versions exceed Windows' command-line limit on `kinema-desktop`. Only pushes to `main` write either
   cache. Other runs read them, so per-PR copies cannot evict main's caches
   under GitHub's 10 GB limit. CI disables incremental builds and debug
   symbols. To reproduce a failure locally, unset those variables.
@@ -241,7 +246,7 @@ the change. CI results never count as qualification.
 
 | Area | Linux | Windows | macOS |
 | --- | --- | --- | --- |
-| Build + unit tests (CI) | ✓ | ✓ | ✓ |
+| Build + unit tests (CI) | ✓ | ✓ | Release cuts only |
 | Hands-on GUI use | ✓ (Wayland/X11) | — | — |
 | Embedded GPU-surface playback | Scoped SDR tests on Intel/Mesa | Compiles only | Compiles only |
 | Client window frame (header as title bar) | Wayland (KDE): Client; X11 with a compositor: Client; X11 without one (Xvfb): falls back to server decorations | Unqualified (caption buttons drawn) | Unqualified (traffic-light origin unverified) |
@@ -367,7 +372,8 @@ One-time setup (already done for `ThilinaTLM/kinema`):
 - **High: vendored patches.** Review the patch hashes, sources, inventory and
   lockfile together.
 - **Medium: toolchain or dependency bumps.** Run every check on all three OSes:
-  run `ci.yml` by hand on the branch, because PRs test only on Linux.
+  do a dry-run cut on the branch, because PRs test only on Linux and `ci.yml`
+  alone never runs macOS.
 - **Medium: release workflows and `packaging/release.py`.** Do a dry-run cut
   on the branch before merging.
 - **Low: CI caching and lab tooling.**

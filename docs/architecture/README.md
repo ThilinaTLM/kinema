@@ -33,8 +33,8 @@ window by default, or external mpv/VLC. My Kinema tracks collections,
 watched state and resume progress.
 
 The project is pre-1.0. Linux is the only platform with hands-on testing. Windows
-and macOS compile and pass unit tests in CI, but their runtime behavior is not
-qualified.
+compiles and passes unit tests in CI, and macOS does so at release cuts, but
+their runtime behavior is not qualified.
 
 ```mermaid
 flowchart TB

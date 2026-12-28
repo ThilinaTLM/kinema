@@ -38,4 +38,4 @@
 **Git**
 
 - Work on a branch in the current checkout; create a worktree (under `./.nerve/worktrees/`) only when asked, or when the checkout has unrelated uncommitted changes or another agent working in it.
-- After opening a PR, watch its checks until they finish (`gh pr checks --watch`) and fix failures. PR checks only lint on Windows and macOS, so for risky platform code also run the full tests with `gh workflow run ci.yml --ref BRANCH`.
+- After opening a PR, watch its checks until they finish (`gh pr checks --watch`) and fix failures. PR checks only lint on Windows and skip macOS, so for risky platform code also run the full Windows tests with `gh workflow run ci.yml --ref BRANCH`, or cover macOS too with a dry-run release cut (`docs/architecture/development.md#releases`).
