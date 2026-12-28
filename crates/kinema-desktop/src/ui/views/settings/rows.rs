@@ -1,26 +1,22 @@
-//! The Settings row grid, shared by every section (and by Services).
+//! The Settings rows, shared by every section and by the welcome page.
 //!
-//! - [`group_label`]: an uppercase overline above a list.
+//! - [`group_label`]: the title of a list, with an optional line of help.
 //! - [`list`]: a raised panel (`surface_1`, rim) with hairlines between rows,
 //!   exposed as `Role::List`.
-//! - [`SettingRow`]: one row of the grid. Columns: a 32 px leading slot (a
-//!   logo image or a 20 px icon), a fixed-width name column (name, optional
-//!   tag and ⓘ), a status column (dot + text) and an action flush right. A
-//!   *setting* row passes a [`SettingRow::control`] instead, which spans the
-//!   status and action columns. Without a leading slot the name starts at
-//!   the row padding (lists that hold no service rows).
-//! - [`OptionCard`]: a radio card (players, themes) with a status line, an
-//!   optional preview and the explanation as tooltip and description.
-//! - [`banner`]: a warn/error line with one action.
+//! - [`SettingRow`]: an optional 32 px leading slot (a logo or a 20 px icon),
+//!   the name with one short line of help under it, a status (dot + text) and
+//!   an action flush right. A *setting* row passes a [`SettingRow::control`]
+//!   in place of the status and action.
+//! - [`OptionCard`]: a radio card (players) with a status line.
+//! - [`banner`]: a problem: what is wrong, what it means, one action.
 //!
-//! Copy rule: a row is a name, a status and at most one action. The
-//! explanation goes in a tooltip (on the name, ⓘ or card), and the same text
-//! is the element's accessible description, so screen readers still read it.
-//! Only the status dot is coloured, except error text.
+//! Copy rule: the help line is always visible, because touch and TV have no
+//! hover. A tooltip or ⓘ may add detail, never something the user needs. The
+//! help is also the row's accessible description. Only the status dot is
+//! coloured, except error text.
 //!
-//! Phone width (`SizeClass::is_compact`): the name column shrinks to its
-//! content, the status shows only its dot (the text stays in the row's
-//! accessible name), and a [`SettingRow::wrap`] control moves under the name.
+//! Phone width (`SizeClass::is_compact`): the status moves under the help
+//! with its words, and a [`SettingRow::wrap`] control moves under the text.
 use crate::ui::primitives::icon::Icon;
 use crate::ui::primitives::pressable::ClickHandler;
 use crate::ui::primitives::spinner::Spinner;
@@ -80,15 +76,9 @@ impl Status {
     }
 }
 
-/// The status column: dot and text; on phones only the dot. `muted` draws
-/// the text in disabled ink (an unavailable option).
-pub(crate) fn status_line(
-    status: &Status,
-    compact: bool,
-    muted: bool,
-    p: &theme::Palette,
-    m: &Metrics,
-) -> Div {
+/// Dot and text. `muted` draws the text in disabled ink (an unavailable
+/// option).
+pub(crate) fn status_line(status: &Status, muted: bool, p: &theme::Palette, m: &Metrics) -> Div {
     div()
         .flex()
         .items_center()
@@ -108,28 +98,36 @@ pub(crate) fn status_line(
                 .bg(status.tone.dot(p))
                 .into_any_element()
         })
-        .when(!compact, |el| {
-            el.child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_at(TextRole::Body, m)
-                    .weight(Weight::Medium)
-                    .text_color(if muted { p.ink_4 } else { status.tone.ink(p) })
-                    .child(status.text.clone()),
-            )
-        })
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_at(TextRole::Body, m)
+                .weight(Weight::Medium)
+                .text_color(if muted { p.ink_4 } else { status.tone.ink(p) })
+                .child(status.text.clone()),
+        )
 }
 
-/// The uppercase label above a list; `first` drops the space above it (the
-/// first group directly under the headline).
-pub(crate) fn group_label(text: &str, first: bool, p: &theme::Palette) -> Stepped {
-    let label = div()
+/// The title above a list. `help` is one line that explains the whole group;
+/// `first` drops the space above it (the first group under the headline).
+pub(crate) fn group_label(
+    text: impl Into<SharedString>,
+    help: Option<&'static str>,
+    first: bool,
+    p: &theme::Palette,
+) -> Div {
+    div()
         .when(!first, |el| el.mt(grid::GROUP_TOP))
         .mb(grid::GROUP_BOTTOM)
-        .text_color(p.ink_3)
-        .child(caps(text));
-    Stepped(TextRole::Overline, label)
+        .flex()
+        .flex_col()
+        .gap(s::S2)
+        .child(Stepped(
+            TextRole::Title,
+            div().text_color(p.ink_1).child(text.into()),
+        ))
+        .children(help.map(|help| Stepped(TextRole::Body, div().text_color(p.ink_3).child(help))))
 }
 
 /// A line whose text role follows the density's type step, for builders that
@@ -202,6 +200,8 @@ pub(crate) enum Leading {
     Icon(IconName),
     /// An asset path (a service logo).
     Image(SharedString),
+    /// A one-colour logo, drawn in the theme's ink so it shows on Light too.
+    Mark(SharedString),
 }
 
 /// One row of the Settings grid. See the module docs.
@@ -211,9 +211,10 @@ pub(crate) struct SettingRow {
     leading: Option<Leading>,
     name: SharedString,
     tag: Option<SharedString>,
-    tip: Option<SharedString>,
+    help: Option<SharedString>,
     info: Option<SharedString>,
     status: Option<Status>,
+    status_below: bool,
     action: Option<AnyElement>,
     control: Option<AnyElement>,
     below: Option<AnyElement>,
@@ -230,9 +231,10 @@ impl SettingRow {
             leading: None,
             name: name.into(),
             tag: None,
-            tip: None,
+            help: None,
             info: None,
             status: None,
+            status_below: false,
             action: None,
             control: None,
             below: None,
@@ -252,19 +254,30 @@ impl SettingRow {
         self.tall = true;
         self
     }
+    /// A one-colour logo (asset path) in the leading slot.
+    pub(crate) fn mark(mut self, path: impl Into<SharedString>) -> Self {
+        self.leading = Some(Leading::Mark(path.into()));
+        self.tall = true;
+        self
+    }
     /// A small accent tag after the name ("In use").
     pub(crate) fn tag(mut self, tag: impl Into<SharedString>) -> Self {
         self.tag = Some(tag.into());
         self
     }
-    /// Explanation as a tooltip on the name (and the row's description).
-    pub(crate) fn tip(mut self, text: impl Into<SharedString>) -> Self {
-        self.tip = Some(text.into());
+    /// The line under the name: what this is, or what choosing it does.
+    pub(crate) fn help(mut self, text: impl Into<SharedString>) -> Self {
+        self.help = Some(text.into());
         self
     }
-    /// Explanation behind an ⓘ after the name (and the row's description).
+    /// More detail behind an ⓘ after the name. Nothing the user needs.
     pub(crate) fn info(mut self, text: impl Into<SharedString>) -> Self {
         self.info = Some(text.into());
+        self
+    }
+    /// Keeps the status under the help at every width (long messages).
+    pub(crate) fn status_below(mut self) -> Self {
+        self.status_below = true;
         self
     }
     pub(crate) fn status(mut self, status: Status) -> Self {
@@ -291,7 +304,7 @@ impl SettingRow {
         self.open = open;
         self
     }
-    /// On phones, put a wide control under the name instead of beside it.
+    /// On phones, put a wide control under the text instead of beside it.
     pub(crate) fn wrap(mut self, wrap: bool) -> Self {
         self.wrap = wrap;
         self
@@ -304,7 +317,6 @@ impl RenderOnce for SettingRow {
         let m = theme::metrics(cx);
         let compact = theme::layout::window_class(window).is_compact();
         let id = self.id;
-        let gridded = self.leading.is_some() && self.control.is_none();
         let wrap = self.wrap && compact;
         let mut label = self.name.to_string();
         if let Some(tag) = &self.tag {
@@ -313,7 +325,8 @@ impl RenderOnce for SettingRow {
         if let Some(status) = &self.status {
             label = format!("{label}, {}", status.text);
         }
-        let description = self.tip.clone().or_else(|| self.info.clone());
+        let description = self.help.clone().or_else(|| self.info.clone());
+        let status_below = self.status_below || compact;
         let leading = self.leading.map(|leading| {
             div()
                 .flex_none()
@@ -330,27 +343,25 @@ impl RenderOnce for SettingRow {
                         .size(grid::LEAD_SLOT)
                         .object_fit(ObjectFit::Contain)
                         .into_any_element(),
+                    Leading::Mark(path) => svg()
+                        .path(path)
+                        .size(grid::LEAD_SLOT)
+                        .text_color(p.ink_1)
+                        .into_any_element(),
                 })
         });
-        let name_text = div()
-            .id((id.clone(), "name"))
-            .flex_none()
-            .text_at(TextRole::Body, &m)
-            .weight(Weight::Semibold)
-            .text_color(p.ink_1)
-            .whitespace_nowrap()
-            .child(self.name.clone())
-            .when_some(self.tip.clone(), |el, tip| el.tooltip(tooltip(tip)));
         let name = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(s::S8)
-            .min_w_0()
-            .when(gridded && !compact, |el| {
-                el.w(grid::NAME_COLUMN).flex_none()
-            })
-            .when(!gridded || compact, |el| el.flex_none())
-            .child(name_text)
+            .child(
+                div()
+                    .text_at(TextRole::Body, &m)
+                    .weight(Weight::Semibold)
+                    .text_color(p.ink_1)
+                    .child(self.name.clone()),
+            )
             .children(self.tag.map(|tag| {
                 div()
                     .flex_none()
@@ -365,12 +376,32 @@ impl RenderOnce for SettingRow {
                 self.info
                     .map(|text| info((id.clone(), "info"), &self.name, text, &p)),
             );
+        let text = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(s::S2)
+            .child(name)
+            .children(self.help.map(|help| {
+                div()
+                    .text_at(TextRole::BodySm, &m)
+                    .text_color(p.ink_3)
+                    .child(help)
+            }))
+            .children(
+                self.status
+                    .as_ref()
+                    .filter(|_| status_below)
+                    .map(|status| status_line(status, false, &p, &m)),
+            );
         let mut row = div()
             .flex()
             .items_center()
-            .when(wrap, |el| el.flex_wrap().py(s::S12))
+            .when(wrap, |el| el.flex_wrap())
             .gap_x(grid::COLUMN_GAP)
-            .gap_y(s::S8)
+            .gap_y(s::S12)
+            .py(s::S8)
             .pl(if leading.is_some() {
                 grid::ROW_PAD_LEAD
             } else {
@@ -383,24 +414,21 @@ impl RenderOnce for SettingRow {
                 grid::ROW_MIN_HEIGHT
             })
             .children(leading)
-            .child(name);
+            .child(text);
         if let Some(control) = self.control {
             row = row.child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .flex_none()
                     .flex()
-                    .when(!wrap, |el| el.justify_end())
-                    .when(wrap, |el| el.w_full().flex_none())
+                    .when(wrap, |el| el.w_full())
                     .child(control),
             );
         } else {
-            row = row.child(
-                div().flex_1().min_w_0().flex().children(
-                    self.status
-                        .as_ref()
-                        .map(|s| status_line(s, compact, false, &p, &m)),
-                ),
+            row = row.children(
+                self.status
+                    .as_ref()
+                    .filter(|_| !status_below)
+                    .map(|status| status_line(status, false, &p, &m)),
             );
         }
         row = row.children(self.action.map(|action| div().flex_none().child(action)));
@@ -417,8 +445,8 @@ impl RenderOnce for SettingRow {
     }
 }
 
-/// A radio card: optional preview, a title with its radio mark, an optional
-/// status line. The explanation is the tooltip and the description.
+/// A radio card: a title with its radio mark and an optional status line.
+/// Extra detail is the tooltip and the description.
 #[derive(IntoElement)]
 pub(crate) struct OptionCard {
     id: ElementId,
@@ -426,7 +454,6 @@ pub(crate) struct OptionCard {
     selected: bool,
     disabled: bool,
     status: Option<Status>,
-    preview: Option<AnyElement>,
     tip: Option<SharedString>,
     on_click: Option<ClickHandler>,
 }
@@ -439,7 +466,6 @@ impl OptionCard {
             selected: false,
             disabled: false,
             status: None,
-            preview: None,
             tip: None,
             on_click: None,
         }
@@ -455,10 +481,6 @@ impl OptionCard {
     }
     pub(crate) fn status(mut self, status: Status) -> Self {
         self.status = Some(status);
-        self
-    }
-    pub(crate) fn preview(mut self, preview: impl IntoElement) -> Self {
-        self.preview = Some(preview.into_any_element());
         self
     }
     pub(crate) fn tip(mut self, text: impl Into<SharedString>) -> Self {
@@ -530,7 +552,6 @@ impl RenderOnce for OptionCard {
             .flex_col()
             .gap(s::S8)
             .rounded(radius::POPOVER)
-            .children(self.preview)
             .child(
                 div()
                     .flex()
@@ -554,23 +575,24 @@ impl RenderOnce for OptionCard {
                 } else {
                     status
                 };
-                status_line(&status, false, self.disabled, &p, &m)
+                status_line(&status, self.disabled, &p, &m)
                     .when(compact, |el| el.text_at(TextRole::BodySm, &m))
             }))
     }
 }
 
-/// A problem line: a warn or error wash, one sentence, one action (the
-/// colour and `Role::Alert` carry the tone).
+/// A problem on a warn or error wash (the colour and `Role::Alert` carry the
+/// tone): what is wrong, what it means, and one action if there is one here.
 pub(crate) fn banner(
     id: impl Into<ElementId>,
     tone: Tone,
     text: impl Into<SharedString>,
-    action: impl IntoElement,
+    detail: impl Into<SharedString>,
+    action: Option<AnyElement>,
     p: &theme::Palette,
     m: &Metrics,
 ) -> Stateful<Div> {
-    let text = text.into();
+    let (text, detail) = (text.into(), detail.into());
     let wash = match tone {
         Tone::Error => p.err_wash,
         _ => p.warn_wash,
@@ -579,22 +601,33 @@ pub(crate) fn banner(
         .id(id)
         .role(Role::Alert)
         .aria_label(text.clone())
+        .aria_description(detail.clone())
         .flex()
+        .flex_wrap()
         .items_center()
         .gap(s::S12)
         .pl(s::S16)
         .pr(s::S12)
-        .py(s::S8)
+        .py(s::S12)
         .rounded(radius::POPOVER)
         .bg(wash)
         .child(
             div()
                 .flex_1()
-                .min_w_0()
-                .text_at(TextRole::Body, m)
-                .weight(Weight::Semibold)
-                .text_color(p.ink_1)
-                .child(text),
+                .min_w(grid::BANNER_TEXT_MIN)
+                .child(
+                    div()
+                        .text_at(TextRole::Body, m)
+                        .weight(Weight::Semibold)
+                        .text_color(p.ink_1)
+                        .child(text),
+                )
+                .child(
+                    div()
+                        .text_at(TextRole::BodySm, m)
+                        .text_color(p.ink_2)
+                        .child(detail),
+                ),
         )
-        .child(div().flex_none().child(action))
+        .children(action.map(|action| div().flex_none().child(action)))
 }

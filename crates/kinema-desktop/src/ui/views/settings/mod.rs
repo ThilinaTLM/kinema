@@ -1,11 +1,11 @@
 //! The Settings page of the main window: a sidebar of sections and one section
-//! at a time (Services, Playback, Storage, Appearance, Shortcuts, About).
+//! at a time, grouped by what the user wants to do (see [`Section`]).
 //! Bootstrap calls `install` once with the shared main-window coordinator; the
 //! main window hosts the page, its header and Back. No worker, keyring or
 //! player is created by this view; filesystem access (player discovery, the
 //! libmpv check, the media folder) runs on the background executor.
 //!
-//! Every list uses the row grid in [`rows`]. At phone width the sidebar is a
+//! Every list uses the rows in [`rows`]. At phone width the sidebar is a
 //! full-width list, and Back leads from a section to that list.
 use crate::controllers::coordinator::{AppCoordinator, CoordinatorEvent};
 use crate::{
@@ -40,7 +40,7 @@ pub use welcome::{WelcomeClosed, WelcomeStep};
 
 use crate::ui::blocks::window_frame;
 use crate::ui::motion::interaction::{focus_ring, focus_visible};
-use crate::ui::motion::{Axis, SmoothWheel, interaction::StateFill};
+use crate::ui::motion::{Axis, FocusReveal, SmoothWheel, interaction::StateFill};
 use gpui::{prelude::*, *};
 use kinema_core::provider::{ProviderId, ProviderPriority};
 use kinema_core::sources::{DebridKind, IndexerKind};
@@ -51,7 +51,7 @@ use storage::bytes_label;
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        // The welcome sheet traps Tab and handles Esc itself; host-window
+        // A sheet traps Tab and handles Esc itself; host-window
         // bindings (main window focus and Back) must not resolve first.
         KeyBinding::new("tab", NoAction, Some("KinemaSheet")),
         KeyBinding::new("shift-tab", NoAction, Some("KinemaSheet")),
@@ -76,41 +76,70 @@ pub(super) struct Environment {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
+    /// Debrid accounts and where the stream list comes from.
     #[default]
-    Services,
+    Streaming,
+    /// Where titles come from: Cinemeta, TMDB, suggestions.
+    Catalog,
+    /// The player and its shortcuts.
     Playback,
+    /// Languages and OpenSubtitles.
+    Subtitles,
     Storage,
     Appearance,
-    Shortcuts,
     About,
 }
 impl Section {
-    pub const ALL: [Self; 6] = [
-        Self::Services,
+    pub const ALL: [Self; 7] = [
+        Self::Streaming,
+        Self::Catalog,
         Self::Playback,
+        Self::Subtitles,
         Self::Storage,
         Self::Appearance,
-        Self::Shortcuts,
         Self::About,
     ];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Services => "Services",
+            Self::Streaming => "Streaming",
+            Self::Catalog => "Catalog",
             Self::Playback => "Playback",
+            Self::Subtitles => "Subtitles",
             Self::Storage => "Storage",
             Self::Appearance => "Appearance",
-            Self::Shortcuts => "Shortcuts",
             Self::About => "About",
         }
     }
     pub fn icon(self) -> IconName {
         match self {
-            Self::Services => IconName::Plugs,
+            Self::Streaming => IconName::Plugs,
+            Self::Catalog => IconName::Film,
             Self::Playback => IconName::MonitorPlay,
+            Self::Subtitles => IconName::Subtitles,
             Self::Storage => IconName::Database,
             Self::Appearance => IconName::Appearance,
-            Self::Shortcuts => IconName::Keyboard,
             Self::About => IconName::Info,
+        }
+    }
+    /// The line under the headline (About starts with the app card instead).
+    fn lead(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Streaming => "Where Kinema finds streams, and the account that plays them.",
+            Self::Catalog => "Titles, artwork and suggestions.",
+            Self::Playback => "What opens when you press Play.",
+            Self::Subtitles => "The languages you want, and where to search for more.",
+            Self::Storage => "Kinema downloads a stream while you watch it.",
+            Self::Appearance => "Changes apply right away.",
+            Self::About => return None,
+        })
+    }
+    /// The services set up in this section; their problems mark its entry.
+    fn services(self) -> &'static [Service] {
+        match self {
+            Self::Streaming => &[Service::RealDebrid, Service::AllDebrid],
+            Self::Catalog => &[Service::Tmdb],
+            Self::Subtitles => &[Service::OpenSubtitles],
+            Self::Playback | Self::Storage | Self::Appearance | Self::About => &[],
         }
     }
     fn navigate(self, key: &str) -> Option<Self> {
@@ -192,10 +221,9 @@ fn destination_section(
 ) -> Section {
     use crate::controllers::coordinator::SettingsDestination;
     match destination {
-        SettingsDestination::General
-        | SettingsDestination::Tmdb
-        | SettingsDestination::Account(_)
-        | SettingsDestination::Subtitles => Section::Services,
+        SettingsDestination::General | SettingsDestination::Account(_) => Section::Streaming,
+        SettingsDestination::Tmdb => Section::Catalog,
+        SettingsDestination::Subtitles => Section::Subtitles,
         SettingsDestination::Storage => Section::Storage,
         SettingsDestination::Playback => Section::Playback,
     }
@@ -222,12 +250,14 @@ enum SettingChange {
     Poster(PosterSize),
     Motion(MotionChoice),
     Input(InputChoice),
-    /// "Search with": this provider goes first in the metadata priority.
+    /// Main catalog: this provider goes first in the metadata priority.
     Primary(ProviderId),
     PersonalPicks(bool),
     Indexer(IndexerKind),
     Debrid(DebridKind),
     SubtitleAdd(&'static str),
+    /// The welcome's one language: listed first, the others stay after it.
+    SubtitleFirst(&'static str),
     SubtitleRemove(&'static str),
     SubtitleUp(&'static str),
     SubtitleDown(&'static str),
@@ -256,6 +286,10 @@ fn apply_change(settings: &mut Settings, change: SettingChange) {
         SettingChange::Debrid(v) => settings.debrid = v,
         SettingChange::SubtitleAdd(code) => {
             settings.subtitle_languages.add(code);
+        }
+        SettingChange::SubtitleFirst(code) => {
+            settings.subtitle_languages.add(code);
+            apply_change(settings, SettingChange::SubtitleMove(code, 0));
         }
         SettingChange::SubtitleRemove(code) => {
             settings.subtitle_languages.remove(code);
@@ -310,7 +344,7 @@ pub struct SettingsView {
     connect: Option<ConnectPanel>,
     /// The open ⋯ menu of a service row.
     service_menu: Option<(Service, Entity<Menu>, Subscription)>,
-    /// OpenSubtitles presence (read when Services opens).
+    /// OpenSubtitles presence (read when Settings opens).
     opensubtitles: OpenSubtitlesPresence,
     players: playback::PlayerScan,
     player_scan_task: Option<Task<()>>,
@@ -319,8 +353,8 @@ pub struct SettingsView {
     /// The open "Add language" menu.
     language_menu: Option<Entity<Menu>>,
     language_menu_subscription: Option<Subscription>,
-    /// Problem marker on the Services sidebar entry (warn or error dot).
-    services_attention: Option<Tone>,
+    /// Playback › Player shortcuts is expanded.
+    shortcuts_open: bool,
     /// About › Licenses is expanded.
     licenses_open: bool,
     errors: HashMap<&'static str, String>,
@@ -332,11 +366,15 @@ pub struct SettingsView {
     subscriptions: Vec<Subscription>,
     scroll: ScrollHandle,
     wheel: SmoothWheel,
+    /// Scrolls a newly focused control into view.
+    focus_reveal: FocusReveal,
     /// The section list scrolls when a short window cannot hold it.
     sidebar_scroll: ScrollHandle,
     /// The page's tab stop where it has static rows to scroll with keys.
     page_focus: FocusHandle,
-    /// Set when this view hosts the welcome sheet instead of the Settings page.
+    /// Takes focus on the next frame (its control is not on screen yet).
+    pending_focus: Option<FocusHandle>,
+    /// Set when this view is the welcome page instead of the Settings page.
     welcome: Option<welcome::Welcome>,
     environment: Environment,
     /// Dropping it cancels a check, so a replaced or closed view never applies it.
@@ -394,10 +432,7 @@ impl SettingsView {
         let subscriptions = vec![
             cx.subscribe(&coordinator, |this, _, event, cx| match event {
                 CoordinatorEvent::App(event) => this.outcome(event, cx),
-                CoordinatorEvent::CredentialCheck(_) => {
-                    this.refresh_attention(cx);
-                    cx.notify();
-                }
+                CoordinatorEvent::CredentialCheck(_) => cx.notify(),
                 _ => {}
             }),
             cx.observe(&coordinator, |this, _, cx| {
@@ -440,7 +475,8 @@ impl SettingsView {
             player_prompt: None,
             language_menu: None,
             language_menu_subscription: None,
-            services_attention: None,
+            shortcuts_open: false,
+            pending_focus: None,
             licenses_open: false,
             errors: HashMap::new(),
             pending: HashMap::new(),
@@ -450,6 +486,7 @@ impl SettingsView {
             subscriptions,
             scroll: ScrollHandle::new(),
             wheel: SmoothWheel::new(),
+            focus_reveal: FocusReveal::default(),
             sidebar_scroll: ScrollHandle::new(),
             page_focus: cx.focus_handle().tab_stop(true),
             welcome: None,
@@ -460,7 +497,7 @@ impl SettingsView {
         this.sync(cx);
         this.check_environment(cx);
         // OpenSubtitles presence is read when Settings opens, never at startup
-        // (the welcome sheet shows no OpenSubtitles row).
+        // (the welcome page shows no OpenSubtitles row).
         if !welcome {
             this.load_opensubtitles(cx);
             this.sidebar.focus(window, cx);
@@ -478,8 +515,10 @@ impl SettingsView {
     ) {
         match event {
             TextInputEvent::Submitted => self.submit_connect(true, cx),
-            // The welcome sheet has its own Esc.
-            TextInputEvent::Cancelled if self.welcome.is_none() => {
+            TextInputEvent::Cancelled if self.welcome.is_some() => {
+                self.welcome_back(cx);
+            }
+            TextInputEvent::Cancelled => {
                 self.go_back(window, cx);
             }
             _ => {}
@@ -541,9 +580,8 @@ impl SettingsView {
                 });
             }
         }
-        self.refresh_attention(cx);
-        // Presence can arrive after Services opened (the first snapshot).
-        if self.section == Section::Services || self.welcome.is_some() {
+        // Presence can arrive after the page opened (the first snapshot).
+        if !self.section.services().is_empty() || self.welcome.is_some() {
             self.check_present(cx);
         }
     }
@@ -604,8 +642,7 @@ impl SettingsView {
         let before = self.opensubtitles;
         self.opensubtitles.apply(&event.outcome);
         if self.opensubtitles != before {
-            self.refresh_attention(cx);
-            if self.section == Section::Services || self.welcome.is_some() {
+            if !self.section.services().is_empty() || self.welcome.is_some() {
                 self.check_present(cx);
             }
             cx.notify();
@@ -660,7 +697,6 @@ impl SettingsView {
                             key: unavailable,
                             login: unavailable,
                         };
-                        self.refresh_attention(cx);
                     } else {
                         self.show_error(Service::OpenSubtitles.name(), message);
                     }
@@ -698,7 +734,7 @@ impl SettingsView {
         self.settings.player = choice;
         self.save("Player", cx);
     }
-    /// Applies the Custom limit field (and the welcome's limit field).
+    /// Applies the Custom limit field.
     fn apply_limit(&mut self, cx: &mut Context<Self>) {
         let Some(bytes) = storage::parse_limit(self.limit.read(cx).text()) else {
             self.show_error("Cache limit", "Enter a whole number of GB above 0.".into());
@@ -713,18 +749,6 @@ impl SettingsView {
         self.settings.media_limit_bytes = bytes;
         self.save("Cache limit", cx);
     }
-    /// The Services sidebar entry shows a dot in this tone (`Warn` or
-    /// `Error`), or none. Services sets it whenever its banner would show.
-    pub(crate) fn set_services_attention(&mut self, tone: Option<Tone>, cx: &mut Context<Self>) {
-        let tone = tone.filter(|tone| matches!(tone, Tone::Warn | Tone::Error));
-        if self.services_attention != tone {
-            self.services_attention = tone;
-            cx.notify();
-        }
-    }
-    pub(crate) fn services_attention(&self) -> Option<Tone> {
-        self.services_attention
-    }
     /// Shows `section` (on phones: opens its page).
     fn select_section(&mut self, section: Section, cx: &mut Context<Self>) {
         if self.section != section {
@@ -732,7 +756,7 @@ impl SettingsView {
         }
         self.section = section;
         self.page_open = true;
-        if section == Section::Services {
+        if !section.services().is_empty() {
             self.check_present(cx);
         }
         cx.notify();
@@ -816,35 +840,31 @@ impl SettingsView {
         let m = theme::metrics(cx);
         let p = *theme::palette(cx);
         let mut body = div().flex().flex_col();
-        if self.section != Section::About {
+        if let Some(lead) = self.section.lead() {
+            // On phones the header already names the section.
+            if !compact {
+                body = body.child(
+                    div()
+                        .mb(s::S4)
+                        .text_at(TextRole::Headline, &m)
+                        .weight(Weight::Bold)
+                        .child(self.section.label()),
+                );
+            }
             body = body.child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(s::S8)
-                    .mb(s::S16)
-                    .child(
-                        div()
-                            .text_at(TextRole::Headline, &m)
-                            .weight(Weight::Bold)
-                            .child(self.section.label()),
-                    )
-                    .when(self.section == Section::Shortcuts, |el| {
-                        el.child(rows::info(
-                            "shortcuts-info",
-                            "shortcuts",
-                            keyboard::INTRO.into(),
-                            &p,
-                        ))
-                    }),
+                    .text_at(TextRole::Body, &m)
+                    .text_color(p.ink_2)
+                    .child(lead),
             );
         }
         body = match self.section {
-            Section::Services => self.services(body, compact, cx),
+            Section::Streaming => self.streaming(body, compact, cx),
+            Section::Catalog => self.catalog(body, compact, cx),
             Section::Playback => self.playback(body, p, compact, cx),
-            Section::Shortcuts => self.shortcuts(body, compact, &p),
+            Section::Subtitles => self.subtitles(body, compact, cx),
             Section::Storage => self.storage(body, p, cx),
-            Section::Appearance => self.appearance(body, p, compact, cx),
+            Section::Appearance => self.appearance(body, p, cx),
             Section::About => self.about(body, p, cx),
         };
         let mut errors: Vec<_> = self.errors.iter().collect();
@@ -863,6 +883,29 @@ impl SettingsView {
         }
         body.into_any_element()
     }
+    /// What `section` is set to, in a few words (the phone list).
+    fn summary(&self, section: Section, cx: &App) -> SharedString {
+        match section {
+            Section::Streaming | Section::Catalog => self.services_summary(section, cx),
+            Section::Playback => self.player_name(),
+            Section::Subtitles => self
+                .settings
+                .subtitle_languages
+                .codes()
+                .iter()
+                .map(|code| kinema_core::subtitle_languages::display_name(code))
+                .collect::<Vec<_>>()
+                .join(", ")
+                .into(),
+            Section::Storage => self.usage_summary(cx),
+            Section::Appearance => match self.settings.theme {
+                ThemeChoice::Dark => "Dark theme".into(),
+                ThemeChoice::Light => "Light theme".into(),
+                ThemeChoice::System => "Follows your system's theme".into(),
+            },
+            Section::About => "Version, licenses, setup guide".into(),
+        }
+    }
     /// The section list: the sidebar, or at phone width the whole page.
     fn sections(&self, compact: bool, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = *theme::palette(cx);
@@ -870,8 +913,8 @@ impl SettingsView {
             crate::ui::motion::interaction::focus_visible(&self.sidebar, window, cx);
         let selected = self.section;
         let tv = theme::metrics(cx).density == Density::Tv;
-        let attention = self.services_attention();
-        let row_height = nav_row_height(compact, &theme::metrics(cx));
+        let m = theme::metrics(cx);
+        let row_height = nav_row_height(compact, &m);
         div()
             .id("settings-sidebar")
             .track_focus(&self.sidebar)
@@ -896,6 +939,8 @@ impl SettingsView {
                     cx.stop_propagation();
                 } else if let Some(section) = this.section.navigate(key) {
                     this.section = section;
+                    this.scroll.set_offset(Point::default());
+                    this.check_present(cx);
                     this.sidebar_scroll.scroll_to_item(section as usize);
                     cx.stop_propagation();
                     cx.notify();
@@ -907,9 +952,8 @@ impl SettingsView {
             .children(Section::ALL.into_iter().map(|section| {
                 // On the phone list nothing is "current": every entry opens a page.
                 let current = section == selected && !compact;
-                let dot = (section == Section::Services)
-                    .then_some(attention)
-                    .flatten();
+                let dot = self.attention(section, cx);
+                let summary = compact.then(|| self.summary(section, cx));
                 let name: SharedString = match dot {
                     Some(Tone::Error) => format!("{}, has a problem", section.label()).into(),
                     Some(_) => format!("{}, needs attention", section.label()).into(),
@@ -920,6 +964,7 @@ impl SettingsView {
                     .selected(section == selected)
                     .tab_stop(false)
                     .show_ring(section == selected && sidebar_focus)
+                    .when_some(summary.clone(), |el, summary| el.aria_description(summary))
                     .fill(if current {
                         StateFill::fixed(p.surface_3)
                     } else {
@@ -940,7 +985,20 @@ impl SettingsView {
                             .size(theme::layout::settings::NAV_ICON)
                             .color(if current { p.ink_1 } else { p.ink_2 }),
                     )
-                    .child(div().flex_1().min_w_0().truncate().child(section.label()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().truncate().child(section.label()))
+                            .children(summary.map(|summary| {
+                                div()
+                                    .truncate()
+                                    .text_at(TextRole::BodySm, &m)
+                                    .weight(Weight::Regular)
+                                    .text_color(p.ink_3)
+                                    .child(summary)
+                            })),
+                    )
                     .children(dot.map(|tone| {
                         div()
                             .flex_none()
@@ -1004,8 +1062,11 @@ fn text(value: impl Into<SharedString>, color: Hsla) -> AnyElement {
 }
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(focus) = self.pending_focus.take() {
+            window.defer(cx, move |window, cx| focus.focus(window, cx));
+        }
         if self.welcome.is_some() {
-            return self.welcome_sheet(window, cx);
+            return self.welcome_page(window, cx);
         }
         let p = *theme::palette(cx);
         let m = theme::metrics(cx);
@@ -1038,9 +1099,10 @@ impl Render for SettingsView {
         }
         if !list_only {
             let page_pad = if compact { s::S16 } else { s::S32 };
-            // Pages of static rows have nothing to focus, so the page itself
+            // Long static content has nothing to focus, so the page itself
             // takes a tab stop and scrolls with the arrows.
-            let keys = matches!(self.section, Section::Shortcuts | Section::About);
+            let keys = self.section == Section::About
+                || (self.section == Section::Playback && self.shortcuts_open);
             let ring = keys && focus_visible(&self.page_focus, window, cx);
             let tv = m.density == Density::Tv;
             let page = div()
@@ -1059,6 +1121,13 @@ impl Render for SettingsView {
                     let key = event.keystroke.key.as_str();
                     if key == "left" && tv && !compact {
                         this.sidebar.focus(window, cx);
+                    } else if tv && !keys && matches!(key, "up" | "down") {
+                        // A remote has no Tab: up and down walk the controls.
+                        if key == "down" {
+                            window.focus_next(cx);
+                        } else {
+                            window.focus_prev(cx);
+                        }
                     } else {
                         let scroll = &this.scroll;
                         let mut offset = scroll.offset();
@@ -1078,6 +1147,7 @@ impl Render for SettingsView {
                     cx.notify();
                 }))
                 .child(probe)
+                .child(self.focus_reveal.start())
                 .px(page_pad)
                 .pr(page_pad.max(safe.x))
                 .pt(if compact { s::S16 } else { s::S24 })
@@ -1087,7 +1157,8 @@ impl Render for SettingsView {
                         .w_full()
                         .max_w(theme::layout::settings::PAGE_MAX_WIDTH)
                         .child(self.content(compact, cx)),
-                );
+                )
+                .child(self.focus_reveal.end(&self.scroll));
             body = body.child(
                 div()
                     .relative()
@@ -1251,7 +1322,6 @@ impl SettingsView {
             }
         });
         self.settings.debrid = DebridKind::RealDebrid;
-        self.refresh_attention(cx);
         cx.notify();
     }
     /// Fixture variant: the connect panel of `service` is open, optionally
@@ -1280,7 +1350,7 @@ impl SettingsView {
         }
         cx.notify();
     }
-    /// Offline welcome host: TMDB not connected, Real-Debrid connected.
+    /// Offline welcome page: TMDB not connected, Real-Debrid connected.
     pub fn welcome_fixture(
         coordinator: Entity<AppCoordinator>,
         step: WelcomeStep,
@@ -1296,10 +1366,12 @@ impl SettingsView {
         view.coordinator.update(cx, |c, _| {
             c.tmdb_credential = Some(crate::app::CredentialState::Missing);
         });
-        if let Some(welcome) = &mut view.welcome {
-            welcome.step = step;
-        }
+        view.welcome_go(step, cx);
         view
+    }
+    /// Fixture variant: Player shortcuts is expanded.
+    pub fn fixture_shortcuts(&mut self) {
+        self.shortcuts_open = true;
     }
     /// Fixture variant: replaces the machine's libmpv result; never probes.
     pub fn fixture_environment(&mut self, libmpv: Result<(), kinema_mpv::PlaybackFailure>) {

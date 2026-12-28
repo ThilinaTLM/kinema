@@ -1,7 +1,7 @@
-//! Subtitle language preference (Playback page): an ordered list (grip, rank,
-//! name, remove) and an "Add language" menu.
+//! Subtitles section: the wanted languages, an ordered list (grip, rank, name,
+//! move up, remove) with an "Add language" menu, and OpenSubtitles.
 //!
-//! Reordering: drag a row onto another row; or, with a row focused,
+//! Reordering: the row's Move up button; drag a row onto another row; with a row focused,
 //! Alt+Up / Alt+Down; or its context menu (right click, Menu key,
 //! Shift+F10) › Move up / Move down / Remove. The row's description names
 //! the keys, so screen readers announce them.
@@ -47,31 +47,100 @@ impl Render for DraggedLanguage {
     }
 }
 
-const LANGUAGES_TIP: &str =
-    "The first available language is picked automatically. Drag to change the order.";
+const LANGUAGES_HELP: &str = "The first one available is picked automatically.";
 const ROW_KEYS: &str = "Alt+Up or Alt+Down moves it.";
 
 impl SettingsView {
-    /// Opens the add menu below its button.
-    fn open_language_menu(&mut self, pointer: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn subtitles(&self, body: Div, compact: bool, cx: &Context<Self>) -> Div {
+        let p = *theme::palette(cx);
+        body.children(self.section_banner(Section::Subtitles, cx))
+            .child(rows::group_label(
+                "Languages",
+                Some(LANGUAGES_HELP),
+                false,
+                &p,
+            ))
+            .child(self.subtitle_languages_block(p, cx))
+            .child(rows::group_label("Online search", None, false, &p))
+            .child(rows::list(
+                "services-subtitles",
+                "Online search",
+                [self.service_row(Service::OpenSubtitles, compact, cx)],
+                &p,
+            ))
+    }
+
+    /// The welcome's subtitle language: one button that opens a menu.
+    pub(super) fn first_language_row(&self, cx: &Context<Self>) -> AnyElement {
+        let first = self.settings.subtitle_languages.codes().first();
+        let name = first.map_or_else(String::new, |code| subtitle_languages::display_name(code));
+        let weak = cx.entity().downgrade();
+        let menu = self.language_menu.clone();
+        rows::SettingRow::new("welcome-language", "Subtitle language")
+            .icon(IconName::Subtitles)
+            .help("Picked automatically when available.")
+            .control(
+                div()
+                    .relative()
+                    .child(
+                        Button::new("welcome-language-choose", name.clone())
+                            .size(crate::ui::primitives::button::ButtonSize::Md)
+                            .name(format!("Subtitle language: {name}"))
+                            .on_click(move |event, window, cx| {
+                                let pointer = !event.is_keyboard();
+                                let _ = weak.update(cx, |this, cx| {
+                                    let choices = subtitle_languages::common_codes()
+                                        .map(|code| (code, subtitle_languages::display_name(code)))
+                                        .collect();
+                                    this.open_language_menu(
+                                        "Subtitle language",
+                                        choices,
+                                        SettingChange::SubtitleFirst,
+                                        pointer,
+                                        window,
+                                        cx,
+                                    )
+                                });
+                            }),
+                    )
+                    .when_some(menu, |el, menu| {
+                        el.child(
+                            Anchored::parent("welcome-language-menu")
+                                .presentation(menu.read(cx).presentation())
+                                .child(menu),
+                        )
+                    }),
+            )
+            .into_any_element()
+    }
+
+    /// Opens a menu of languages below its button; the chosen code goes
+    /// through `change`.
+    fn open_language_menu(
+        &mut self,
+        label: &'static str,
+        choices: Vec<(&'static str, String)>,
+        change: fn(&'static str) -> SettingChange,
+        pointer: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.language_menu.is_some() {
             return;
         }
         let weak = cx.entity().downgrade();
-        let items = add_choices(&self.settings.subtitle_languages)
+        let items = choices
             .into_iter()
             .map(|(code, name)| {
                 let weak = weak.clone();
                 MenuItem::action(name, move |_, cx| {
-                    let _ = weak.update(cx, |this, cx| {
-                        this.change("Subtitles", SettingChange::SubtitleAdd(code), cx)
-                    });
+                    let _ = weak.update(cx, |this, cx| this.change("Subtitles", change(code), cx));
                 })
             })
             .collect();
         let menu = cx.new(|cx| {
             Menu::new(items, window, cx)
-                .label("Add subtitle language")
+                .label(label)
                 .opened_by_pointer(pointer)
         });
         self.language_menu_subscription =
@@ -105,8 +174,16 @@ impl SettingsView {
                     .disabled(add_choices(languages).is_empty())
                     .on_click(move |event, window, cx| {
                         let pointer = !event.is_keyboard();
-                        let _ = weak
-                            .update(cx, |this, cx| this.open_language_menu(pointer, window, cx));
+                        let _ = weak.update(cx, |this, cx| {
+                            this.open_language_menu(
+                                "Add subtitle language",
+                                add_choices(&this.settings.subtitle_languages),
+                                SettingChange::SubtitleAdd,
+                                pointer,
+                                window,
+                                cx,
+                            )
+                        });
                     }),
             )
             .when_some(menu, |el, menu| {
@@ -125,13 +202,6 @@ impl SettingsView {
                 .pr(s::S16)
                 .min_h(theme::layout::settings::ROW_MIN_HEIGHT)
                 .child(add)
-                .child(div().flex_1())
-                .child(rows::info(
-                    "subtitle-languages-info",
-                    "subtitle languages",
-                    LANGUAGES_TIP.into(),
-                    &p,
-                ))
                 .into_any_element(),
         );
         div().child(rows::list(
@@ -156,7 +226,8 @@ impl SettingsView {
         let only_one = count == 1;
         let id = ElementId::Name(format!("subtitle-language-{code}").into());
         let weak = cx.entity().downgrade();
-        let (keys, drop, remove, menu) = (weak.clone(), weak.clone(), weak.clone(), weak);
+        let (keys, drop, remove) = (weak.clone(), weak.clone(), weak.clone());
+        let (raise, menu) = (weak.clone(), weak);
         let dragged = DraggedLanguage {
             code,
             name: name.clone(),
@@ -215,6 +286,20 @@ impl SettingsView {
                     .weight(Weight::Semibold)
                     .child(name.clone()),
             )
+            .when(index > 0, |row| {
+                row.child(
+                    Button::icon_button(
+                        ("subtitle-up", index),
+                        IconName::ArrowUp,
+                        format!("Move {name} up"),
+                    )
+                    .on_click(move |_, _, cx| {
+                        let _ = raise.update(cx, |this, cx| {
+                            this.change("Subtitles", SettingChange::SubtitleUp(code), cx)
+                        });
+                    }),
+                )
+            })
             .child(
                 Button::icon_button(
                     ("subtitle-remove", index),

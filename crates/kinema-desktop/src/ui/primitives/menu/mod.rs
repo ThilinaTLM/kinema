@@ -489,7 +489,6 @@ impl Menu {
             .overflow_y_scroll()
             .track_scroll(scroll)
             .on_scroll_wheel(wheel)
-            .child(probe)
             .occlude()
             .role(Role::Menu)
             .aria_label(self.label.clone())
@@ -682,8 +681,18 @@ impl Menu {
             let row = row.when(selected, |row| row.bg(p.surface_5));
             panel = panel.child(row);
         }
-        panel
+        // Last, so `scroll_to_item` counts only the items.
+        panel.child(probe)
     }
+}
+/// A column as tall as the menu, in which a long list shrinks and scrolls and
+/// a short one keeps its height.
+fn fit(list: Stateful<Div>, sheet: bool) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .when(sheet, |el| el.w_full())
+        .child(list.min_h_0())
 }
 impl Render for Menu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -697,17 +706,19 @@ impl Render for Menu {
             .key_context("KinemaMenu")
             .track_focus(&self.focus)
             .flex()
-            .items_start()
             .when(sheet, |panel| panel.w_full())
+            // The room `Anchored` found beside the trigger; the lists shrink
+            // to it and scroll.
+            .min_h_0()
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down_out(cx.listener(|this, _, window, cx| this.dismiss(window, cx)));
         // A sheet has room for one list: an open submenu replaces its parent.
         if !(sheet && submenu.is_some()) {
-            panel = panel.child(self.panel(&self.items, false, window, cx));
+            panel = panel.child(fit(self.panel(&self.items, false, window, cx), sheet));
         }
         if let Some(items) = submenu {
-            panel = panel.child(self.panel(items, true, window, cx));
+            panel = panel.child(fit(self.panel(items, true, window, cx), sheet));
         }
         self.presence.read(cx).animate(panel, "menu", cx)
     }
@@ -955,6 +966,61 @@ mod interaction_tests {
         cx.run_until_parked();
         assert_eq!(dismissed.get(), 1);
         drop(subscription);
+    }
+
+    /// A long menu under a trigger low in the window.
+    struct LongMenuHost(Option<Entity<Menu>>);
+    impl Render for LongMenuHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(
+                div()
+                    .absolute()
+                    .top(px(250.))
+                    .w(px(80.))
+                    .h(px(30.))
+                    .children(
+                        self.0
+                            .clone()
+                            .map(|menu| overlay::Anchored::parent("long").child(menu)),
+                    ),
+            )
+        }
+    }
+    #[gpui::test]
+    fn a_long_menu_fits_beside_its_trigger_and_scrolls_to_the_choice(cx: &mut TestAppContext) {
+        let handle = cx.add_window(|_, cx| {
+            crate::ui::theme::init(cx);
+            crate::ui::theme::set_reduce_motion(true, cx);
+            LongMenuHost(None)
+        });
+        // A resize dismisses an open menu, so the size comes first.
+        cx.simulate_window_resize(handle.into(), size(px(800.), px(600.)));
+        cx.run_until_parked();
+        let menu = handle
+            .update(cx, |host, window, cx| {
+                let items = (0..60).map(|i| MenuItem::action(format!("Item {i}"), |_, _| {}));
+                let items = items.collect();
+                let menu = cx.new(|cx| Menu::new(items, window, cx).label("Long"));
+                host.0 = Some(menu.clone());
+                cx.notify();
+                menu
+            })
+            .unwrap();
+        let draw = |cx: &mut TestAppContext| {
+            cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+                .unwrap()
+        };
+        draw(cx);
+        cx.simulate_keystrokes(handle.into(), "end");
+        draw(cx);
+        menu.read_with(cx, |menu, _| {
+            let scroll = &menu.scroll;
+            assert!(scroll.bounds().bottom() <= px(600.));
+            assert!(scroll.max_offset().y > Pixels::ZERO);
+            // The last row, up to the list's own padding.
+            let left = scroll.max_offset().y + scroll.offset().y;
+            assert!(left <= controls::MENU_PAD, "{left} below the last row");
+        });
     }
 
     struct MenuHost {

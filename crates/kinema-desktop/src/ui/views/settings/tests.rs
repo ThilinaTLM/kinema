@@ -2,15 +2,17 @@ use super::*;
 use ::core::prelude::v1::test;
 #[test]
 fn section_roving_navigation() {
-    assert_eq!(Section::default(), Section::Services);
-    assert_eq!(Section::Services.navigate("up"), Some(Section::About));
-    assert_eq!(Section::About.navigate("down"), Some(Section::Services));
-    assert_eq!(Section::Storage.navigate("home"), Some(Section::Services));
+    assert_eq!(Section::default(), Section::Streaming);
+    assert_eq!(Section::Streaming.navigate("up"), Some(Section::About));
+    assert_eq!(Section::About.navigate("down"), Some(Section::Streaming));
+    assert_eq!(Section::Storage.navigate("home"), Some(Section::Streaming));
     assert_eq!(Section::Playback.navigate("end"), Some(Section::About));
-    assert_eq!(Section::Playback.navigate("down"), Some(Section::Storage));
-    assert_eq!(Section::Shortcuts.navigate("up"), Some(Section::Appearance));
-    assert_eq!(Section::Shortcuts.label(), "Shortcuts");
-    assert_eq!(Section::ALL.len(), 6);
+    assert_eq!(Section::Playback.navigate("down"), Some(Section::Subtitles));
+    // Every service is set up in exactly one section.
+    let mut services: Vec<_> = Section::ALL.iter().flat_map(|s| s.services()).collect();
+    assert_eq!(services.len(), Service::ALL.len());
+    services.dedup();
+    assert_eq!(services.len(), Service::ALL.len());
     // Every section has its own glyph.
     let icons: std::collections::HashSet<_> = Section::ALL.iter().map(|s| s.icon()).collect();
     assert_eq!(icons.len(), Section::ALL.len());
@@ -26,12 +28,13 @@ fn section_roving_navigation() {
 #[test]
 fn destinations_open_their_sections() {
     use crate::controllers::coordinator::SettingsDestination as D;
-    assert_eq!(destination_section(D::General), Section::Services);
+    assert_eq!(destination_section(D::General), Section::Streaming);
     assert_eq!(
         destination_section(D::Account(DebridKind::AllDebrid)),
-        Section::Services
+        Section::Streaming
     );
-    assert_eq!(destination_section(D::Subtitles), Section::Services);
+    assert_eq!(destination_section(D::Tmdb), Section::Catalog);
+    assert_eq!(destination_section(D::Subtitles), Section::Subtitles);
     assert_eq!(destination_section(D::Storage), Section::Storage);
     assert_eq!(destination_section(D::Playback), Section::Playback);
 }
@@ -300,15 +303,12 @@ mod player_discovery {
 }
 
 #[test]
-fn welcome_steps_go_forward_and_back_in_order() {
-    use WelcomeStep::*;
-    assert_eq!(WelcomeStep::default(), Metadata);
-    assert_eq!(Metadata.next(), Some(Debrid));
-    assert_eq!(Playback.next(), Some(Storage));
-    assert_eq!(Storage.next(), None);
-    assert_eq!(Metadata.previous(), None);
-    assert_eq!(Storage.previous(), Some(Playback));
-    assert_eq!(Debrid.progress(), "Step 2 of 4 · Debrid");
+fn the_welcome_language_goes_first_and_keeps_the_others() {
+    let mut settings = Settings::default();
+    apply_change(&mut settings, SettingChange::SubtitleFirst("es"));
+    assert_eq!(settings.subtitle_languages.codes(), ["es", "en"]);
+    apply_change(&mut settings, SettingChange::SubtitleFirst("en"));
+    assert_eq!(settings.subtitle_languages.codes(), ["en", "es"]);
 }
 
 #[test]
@@ -636,11 +636,14 @@ mod services_policy {
     fn connect_errors_say_what_happened_in_one_line() {
         assert_eq!(
             connect_error(Service::RealDebrid, RD, F::Rejected(RD)).as_deref(),
-            Some("Real-Debrid didn't accept this API token.")
+            Some(
+                "Real-Debrid didn't accept this API token. Copy it again and check that nothing \
+                 is missing."
+            )
         );
         assert_eq!(
             connect_error(Service::Tmdb, T::Tmdb, F::Unreachable).as_deref(),
-            Some("Couldn't reach TMDB.")
+            Some("Couldn't reach TMDB. Check your connection, then try again.")
         );
         assert_eq!(
             connect_error(

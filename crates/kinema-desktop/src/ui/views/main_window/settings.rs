@@ -69,7 +69,7 @@ impl MainWindow {
             self.menu_subscription = None;
         }
         let coordinator = self.coordinator.clone();
-        let settings = cx.new(|cx| SettingsView::new(coordinator, Section::Services, window, cx));
+        let settings = cx.new(|cx| SettingsView::new(coordinator, Section::Streaming, window, cx));
         self.settings = Some(settings.clone());
         cx.notify();
         Some(settings)

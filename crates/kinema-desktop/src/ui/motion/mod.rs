@@ -11,6 +11,7 @@ use std::time::Duration;
 use gpui::App;
 
 pub mod card_hover;
+pub mod focus_reveal;
 pub mod glide;
 pub mod interaction;
 pub mod presence;
@@ -19,6 +20,7 @@ pub mod tween;
 pub mod wheel;
 
 pub use card_hover::{CardHover, CardHoverValues};
+pub use focus_reveal::FocusReveal;
 pub use glide::Glide;
 pub use presence::{Closed, Phase, Presence};
 pub use transition::{AnimateExt, Axis, Effect, Resolved, Transition};

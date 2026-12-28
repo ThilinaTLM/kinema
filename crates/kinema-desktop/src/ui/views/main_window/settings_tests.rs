@@ -127,7 +127,7 @@ fn escape_closes_the_connect_panel_before_the_page(cx: &mut TestAppContext) {
     main.update(cx, |v, window, cx| {
         let coordinator = v.coordinator.clone();
         let view = cx.new(|cx| {
-            let mut view = SettingsView::fixture(coordinator, Section::Services, window, cx);
+            let mut view = SettingsView::fixture(coordinator, Section::Streaming, window, cx);
             view.fixture_services(crate::ui::views::settings::FixtureServices::Fresh, cx);
             view.fixture_connect("rd", false, cx);
             view
@@ -189,7 +189,7 @@ fn a_request_from_elsewhere_restores_a_hidden_main_window(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn settings_waits_while_a_sheet_is_open(cx: &mut TestAppContext) {
+fn settings_waits_while_the_welcome_is_open(cx: &mut TestAppContext) {
     let (coordinator, main) = window(cx);
     coordinator.update(cx, |c, cx| c.open_welcome(cx));
     draw(main, cx);
@@ -197,6 +197,49 @@ fn settings_waits_while_a_sheet_is_open(cx: &mut TestAppContext) {
     draw(main, cx);
     assert!(page(main, cx).is_none());
     assert!(main.read_with(cx, |v, _| v.welcome_open()).unwrap());
+}
+
+#[gpui::test]
+fn the_welcome_covers_settings_and_back_steps_inside_it(cx: &mut TestAppContext) {
+    use crate::settings::WelcomeState;
+    use crate::ui::views::settings::WelcomeStep;
+    use kinema_core::sources::DebridKind;
+    let (coordinator, main) = window(cx);
+    let open = |cx: &mut TestAppContext| {
+        coordinator.update(cx, |c, cx| c.about(cx));
+        draw(main, cx);
+        coordinator.update(cx, |c, cx| c.open_welcome(cx));
+        draw(main, cx);
+        main.read_with(cx, |v, _| v.welcome.clone().unwrap())
+            .unwrap()
+    };
+    let welcome = open(cx);
+    welcome.update(cx, |v, cx| {
+        v.welcome_go(WelcomeStep::Connect(DebridKind::RealDebrid), cx)
+    });
+    draw(main, cx);
+    keys(main, "escape", cx);
+    let step = welcome.read_with(cx, |v, _| v.welcome_step());
+    assert_eq!(step, Some(WelcomeStep::Choose));
+    keys(main, "escape", cx);
+    assert!(main.read_with(cx, |v, _| v.welcome_open()).unwrap());
+    // Skipping returns to Settings; finishing goes to the titles.
+    welcome.update(cx, |v, cx| v.finish_welcome(WelcomeState::Skipped, cx));
+    draw(main, cx);
+    assert!(page(main, cx).is_some());
+    let welcome = open(cx);
+    // Without a worker the save cannot be sent, so the page stays to say so.
+    welcome.update(cx, |v, cx| v.finish_welcome(WelcomeState::Completed, cx));
+    draw(main, cx);
+    assert!(main.read_with(cx, |v, _| v.welcome_open()).unwrap());
+    welcome.update(cx, |_, cx| {
+        cx.emit(crate::ui::views::settings::WelcomeClosed(
+            WelcomeState::Completed,
+        ))
+    });
+    draw(main, cx);
+    assert!(!main.read_with(cx, |v, _| v.welcome_open()).unwrap());
+    assert!(page(main, cx).is_none());
 }
 
 /// Opens a fixture player window and puts it in full screen.

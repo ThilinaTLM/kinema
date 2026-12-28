@@ -10,14 +10,14 @@
 //! stop; their ink brightens on hover. The selected option sits on the raised
 //! thumb in full ink, not colour alone.
 use crate::{
-    ui::motion::interaction::focus_visible,
+    ui::motion::{focus_reveal, interaction::focus_visible},
     ui::primitives::Icon,
     ui::primitives::IconName,
     ui::primitives::Pressable,
     ui::primitives::indicator::{Indicator, gliding_row},
     ui::theme::layout::controls::SEGMENT_PAD_X,
     ui::theme::typography::{TextRole, TypeExt, Weight},
-    ui::theme::{ControlSize, lighting, metrics, palette, radius, space},
+    ui::theme::{ControlSize, Density, lighting, metrics, palette, radius, space},
 };
 use gpui::{prelude::*, *};
 use std::rc::Rc;
@@ -131,6 +131,8 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
             .collect();
         let keyboard_blocked = blocked.clone();
         let inset = space::S2;
+        let tv = m.density == Density::Tv;
+        let mark = focus_reveal::mark(&focus, window, cx);
         // Each segment is at least a full hit target; the track grows around
         // it (touch and TV), so the inset never eats into the target.
         let segment = (m.control(self.size) - inset * 2.).max(m.min_target);
@@ -149,6 +151,10 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
             .role(Role::TabList)
             .when_some(self.label.clone(), |el, label| el.aria_label(label))
             .on_key_down(move |event, window, cx| {
+                // A remote needs up and down to leave the group.
+                if tv && matches!(event.keystroke.key.as_str(), "up" | "down") {
+                    return;
+                }
                 if let Some(index) = navigate(current, options.len(), &event.keystroke.key)
                     .filter(|index| !keyboard_blocked.get(*index).copied().unwrap_or(false))
                 {
@@ -215,7 +221,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                     .into_any_element()
             })
             .collect();
-        track.child(gliding_row(
+        track.children(mark).child(gliding_row(
             (self.id, "thumb"),
             div().relative().flex().h_full(),
             items,

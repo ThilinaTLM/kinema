@@ -407,59 +407,66 @@ The `ui::blocks::window_frame` block owns all of it; views only place
   - Opening a title, a stream list or search (`Ctrl+K`) leaves Settings. A
     half-typed token is dropped; a save already sent still completes.
   - Type-to-search and Refresh do nothing while it is open. It does not open
-    over a sheet (welcome, collection name, quit).
-- The **Settings page** has a sidebar with an icon per section: Services
-  (default), Playback, Storage, Appearance, Shortcuts and About. At phone width
-  the sidebar is a full-width list and a section opens full width, with its name
-  in the header. Opened from the menu it shows Services (the list on
-  phones); a destination (`SettingsDestination`) opens its section.
-  At TV density Right moves from the sidebar into the page and Left back; pages
-  without controls (Shortcuts, About) are one focusable region that scrolls with
-  the arrow keys.
-- **Quiet rows.** Every list uses the row grid in `settings/rows.rs`: a 32 px
-  leading slot, a fixed-width name column, a status column (dot + words) and
-  one action flush right; a setting's control spans status and action. A row
-  is a name, a status and at most one action. Explanations live in tooltips
-  on the name, a card or an ⓘ, and the same text is the element's accessible
-  description. Only the status dot is coloured, except error text. Problems
-  show as a banner with one action and a warn/error dot on the Services
-  sidebar entry (`set_services_attention`); there is no "all fine" message.
-  No page intros, no "GiB", "PATH" or implementation words in the copy.
+    over the welcome page or a sheet (collection name, quit).
+- The **Settings page** has a sidebar with an icon per section, grouped by what
+  the user wants to do: Streaming (default), Catalog, Playback, Subtitles,
+  Storage, Appearance and About. At phone width the sidebar is a full-width list
+  with a summary under each name, and a section opens full width, with its name
+  in the header. Opened from the menu it shows Streaming (the list on phones); a
+  destination (`SettingsDestination`) opens its section and focuses its row.
+  At TV density Right moves from the sidebar into the page and Left back, Up
+  and Down walk its controls, and the page scrolls to the focused one; long
+  static content (About, open Player shortcuts) scrolls with the arrow keys.
+- **Rows** (`settings/rows.rs`). A row is a name, one short line of help, a
+  status (dot + words) and at most one action.
+  - The help line is **always visible**, because touch and TV have no hover. A
+    tooltip or ⓘ may add detail, never something the user needs. The help is also
+    the accessible description.
+  - At phone width the status words move under the help; they are never only a
+    dot. Wide controls move under the text.
+  - Only the status dot is coloured, except error text. Problems show as a banner
+    (what is wrong, what it means, at most one action) at the top of the section
+    that can fix them, with a warn or error dot on its entry
+    (`SettingsView::attention`). There is no "all fine" message.
+  - One plain line under the headline says what the section is for. No "GiB",
+    "PATH" or implementation words in the copy.
+- **Streaming:** Real-Debrid and AllDebrid, and "Find streams with" (segmented
+  Torrentio | Peerflix). The debrid in use (`Settings::debrid`) has an **In use**
+  tag. While none is connected the banner is "Finish setup: connect a debrid
+  account"; it names no service, because the choice is the user's.
+- **Catalog:** Cinemeta (`Ready`), TMDB, "Main catalog" (segmented Cinemeta |
+  TMDB; it puts the choice first in the metadata priority and shows the effective
+  primary; TMDB is disabled until a token is saved) and Personal picks.
 - **Playback:** player cards Kinema, mpv, VLC and Other with a status
   (`Ready`, `Found`, `Not found`, `Choose…`; Kinema says `Needs libmpv` when
-  libmpv does not load, details in the tooltip). Other opens the native file
-  picker and stores the program as the custom player (rules in
+  libmpv does not load). A line under the cards says what the chosen player does
+  or still needs. Other opens the native file picker and stores the program as
+  the custom player (rules in
   [playback](playback.md#external-players); a macOS `.app` bundle stores the
   program inside it). The refresh button looks for players and libmpv again.
-  Subtitle languages are ordered rows (grip, rank, name, remove): drag a row
-  onto another, or Alt+Up/Down on a focused row, or its context menu; the last
-  one cannot be removed; **Add language** offers only unchosen languages.
+  **Player shortcuts** opens the keycap reference in its row.
+- **Subtitles:** the languages, then OpenSubtitles. Languages are ordered rows
+  (grip, rank, name, **Move up**, remove): the button works with touch and a
+  remote; dragging, Alt+Up/Down on a focused row and the context menu also move
+  a row. The last one cannot be removed; **Add language** offers only unchosen
+  languages.
 - **Storage:** a usage card (`8.0 of 20 GB`, a meter of downloaded and
   reserved space, Clean up), Limit presets 10/20/50/100 GB plus Custom (a GB
   field applied on Enter or blur), the media Folder with **Open** (the
-  platform opener, no shell), and **Export library**: a native save prompt,
+  platform opener, no shell), and **Export my data**: a native save prompt,
   then the outcome in the row and as a toast; see
   [data](data.md#portability-export). An unreadable total says so; it is
   never shown as an empty cache.
-- **Appearance:** theme cards with previews (Dark, Light, System), poster size
-  with a live preview strip, [Input](#form-factors), and Reduce animations; with it off, motion follows
-  the OS, and its ⓘ says what the OS currently asks for. All apply live.
-- **Shortcuts:** one keycap card per group of player shortcuts; the ⓘ says
-  they apply only to the Kinema player.
+- **Appearance:** Theme (Dark, Light, System), Poster size, [Input](#form-factors)
+  and Reduce animations; with it off, motion follows the OS, and its help says
+  what the OS currently asks for. All apply live.
 - **About:** the mark, version and OS with **Copy**, Setup guide › **Run
-  again** (reopens the [first-run sheet](#first-run)), Licenses and the TMDB
+  again** (reopens the [first-run page](#first-run)), Licenses and the TMDB
   attribution line with its logo.
-- **Services** (`settings/services.rs`) has three groups. **Titles:** Cinemeta
-  (`Ready`), TMDB, and "Search with" (segmented Cinemeta | TMDB; it puts the
-  choice first in the metadata priority and shows the effective primary; TMDB
-  is disabled with the tooltip "Connect TMDB first." until a token is saved).
-  **Streams:** "Source" (segmented Torrentio | Peerflix), Real-Debrid and
-  AllDebrid; the debrid in use (`Settings::debrid`) has an **In use** tag
-  beside its name (no radios). **Subtitles:** OpenSubtitles.
-  - Service rows use the grid exactly: logo slot, fixed name column, status
-    column at the same x in every row, and only the action flush right; a row
-    without an action leaves no slot. Logos are the full-colour marks in
-    `assets/logos/` drawn with `img(..)`, used only to identify the service.
+- **Service rows** (`settings/services.rs`) are the same in every section.
+  - Logos are the full-colour marks in `assets/logos/` drawn with `img(..)`, used
+    only to identify the service. OpenSubtitles' mark is white, so it is drawn in
+    the theme's ink to show on Light too.
   - **Status** comes from keyring presence (the coordinator's snapshots; for
     OpenSubtitles this view's on-demand read) and the coordinator's cached
     `CredentialCheck` (`services::service_state`): `Ready` (Cinemeta), the
@@ -470,8 +477,8 @@ The `ui::blocks::window_frame` block owns all of it; views only place
     `Unavailable` (keyring). Never `Connected` for a key that was not verified.
     OpenSubtitles is one row: the key decides connected; a saved login's check
     (which proves the key) speaks for it unless the key was refused.
-  - Present credentials are checked when Services (or a welcome credential
-    step) shows, through `check_credential(target, false)`: at most once per
+  - Present credentials are checked when a section with services (or the welcome)
+    shows, through `check_credential(target, false)`: at most once per
     credential generation. **⋯ › Check again** forces it.
   - **Action:** not connected → **Connect**; rejected → **Fix** (primary);
     keyring unavailable → none; otherwise **⋯** with `Use for streams` (debrid
@@ -479,26 +486,25 @@ The `ui::blocks::window_frame` block owns all of it; views only place
     login), `Get <token> ↗` (the provider's key page), `Disconnect`
     (destructive; OpenSubtitles removes the login too).
   - **Connect panel** under the row (the row is raised while open, its action
-    hidden): a masked paste field, `Get token ↗`, **Connect**
-    (`SaveCredential { verify: true }`, status `Checking`), **Save without
-    checking** (`verify: false`, status `Not checked`), Cancel. OpenSubtitles
-    adds optional username and password; the key is saved first, then the
-    login. A refused paste shows one error line under the field and keeps it
-    (nothing is stored); `Couldn't reach <service>.` likewise. Fields clear only
-    when the save succeeds; Cancel, another row or another welcome step drops
-    what was typed. Phone width: the panel spans the row.
-  - **Banner**, only when needed and one at a time: keyring unavailable (error,
-    "Can't reach your system keyring", ⓘ how to fix, **Check again** forces
-    every check), a rejected token (error, "<Service> rejected its token",
-    **Fix**), no debrid connected (warn, **Connect Real-Debrid**). The Services
-    sidebar dot follows it (`set_services_attention`). Phone width: the status
-    is only the coloured dot; the account text stays in the row's name.
-- Lab scenes: `settings-services` (all set), `-services-fresh`,
-  `-services-rejected`, `-services-keyring`, `-services-connect`,
-  `-services-connect-error`, `-services-connect-os`, `-services-phone`,
-  `settings-playback`, `-playback-subtitles`, `-playback-custom`,
-  `settings-storage`, `settings-appearance`, `settings-shortcuts`,
-  `settings-about`.
+    hidden): three numbered steps (a link to the provider's key page, copy,
+    paste), a masked field, **Connect** (`SaveCredential { verify: true }`, status
+    `Checking`) and Cancel. OpenSubtitles adds optional username and password; the
+    key is saved first, then the login. A refused paste shows one error line under
+    the field and keeps it (nothing is stored). When the service could not be asked,
+    the line says so, Connect becomes **Try again** and **Save without checking**
+    (`verify: false`, status `Not checked`) appears. Fields clear only when the save
+    succeeds; Cancel, another row or another welcome step drops what was typed.
+    After a save, focus goes to the row's action.
+  - **Banner**, one at a time per section: keyring unavailable (error, how to fix
+    it, **Check again** forces every check), a rejected token (error,
+    "<Service> rejected its token", **Fix**), no debrid connected (warn).
+- Lab scenes: `settings-streaming` (all set), `-streaming-fresh`,
+  `-streaming-rejected`, `-streaming-keyring`, `-streaming-connect`,
+  `-streaming-connect-error`, `-streaming-phone`, `settings-catalog`,
+  `-catalog-fresh`, `settings-playback`, `-playback-custom`,
+  `-playback-shortcuts`, `settings-subtitles`, `-subtitles-connect`,
+  `settings-storage`, `settings-appearance`, `settings-about`,
+  `settings-list-phone`.
 - The **player window** shrinks to 360×240 with one timeline row and one
   control row. Controls that do not fit fold into a **More** menu, least
   needed first (`player::responsive`, pure and tested); play and both skips
@@ -539,34 +545,42 @@ The `ui::blocks::window_frame` block owns all of it; views only place
 
 ### First run
 
-- A skippable **welcome sheet** (`Sheet` over the main window) walks through
-  four steps: **Metadata** (the Cinemeta and TMDB Services rows, with the TMDB
-  logo and notice), **Debrid** (the Real-Debrid and AllDebrid rows; the first
-  connected becomes the one in use), **Playback** (the player cards and the
-  libmpv check) and **Storage** (the Limit and Folder rows and usage).
-- **One implementation.** The sheet is a `SettingsView` in welcome mode: each
-  step renders the Settings pieces (Services rows with their connect panel and
-  ⋯ menu, player cards, libmpv line, limit and folder rows) and uses the same
-  actions, so keys still go only to the OS keyring. Do not add wizard-only
-  credential or settings logic.
+- The **welcome page** (`settings/welcome.rs`) replaces the main window's header
+  and page. It asks one required question and then only what the answer needs:
+  1. **Choose:** "How do you want to watch?" Real-Debrid, AllDebrid or just
+     browse. A service that is already connected is not asked for again.
+  2. **Connect:** the connect panel for that service, which becomes the one in
+     use. **Do this later** goes to the extras.
+  3. **Player:** only after connecting, and only when the chosen player cannot
+     start: what is missing, the player cards and **Check again**.
+  4. **Extras:** TMDB (with its notice) and the subtitle language; both optional.
+- "You're ready to watch" shows only when the account in use was verified and
+  the player can start. Otherwise the title is "Ready to browse".
+- The column is **centred in the window both ways**, with centred headings and
+  left-aligned rows; content taller than the window scrolls from the top.
+- The storage limit is not asked; the default stays and Storage explains it.
+- **One implementation.** The page is a `SettingsView` in welcome mode and uses
+  the Settings pieces and actions, so keys still go only to the OS keyring. Do
+  not add wizard-only credential or settings logic.
 - It opens **by itself only on a fresh install**: on the first settings
   snapshot of a start, while `welcome` in `settings.toml` is `pending`. Only a
   missing settings file starts pending. An existing file without the key
   predates the welcome and counts as already set up (`completed`), so existing
-  users never see it unasked. Settings saved before the sheet closes keep it
-  `pending`. **Done** stores `completed`, **Skip setup** or Esc stores
+  users never see it unasked. Settings saved before the page closes keep it
+  `pending`. **Start browsing** stores `completed`, **Skip setup** stores
   `skipped`; after that it opens only from Settings › About › Setup guide ›
   **Run again**. The state lives in the TOML settings, never in SQLite.
-- **Done** stays open when the limit is invalid or the save cannot be
-  submitted, with the error on the sheet. Skip always closes. Changing step
-  drops a half-typed secret.
-- When the keyring is unavailable, the Metadata and Debrid rows say
-  `Unavailable` as in Settings; there is no separate trigger.
-- While it is open, the main window's Back, search, open-file, transfers and
-  type-to-search do nothing, and the `KinemaWelcome` key context unbinds the
-  host's Tab and Esc so the sheet's focus trap and dismissal win.
-- Lab scenes: `welcome-metadata`, `-debrid`, `-playback`, `-playback-missing`,
-  `-storage`, `-keyring-unavailable`.
+- Start browsing leaves for the titles, and stays with the error when the save
+  cannot be submitted. Skip always closes and returns to the page underneath.
+- Back and Esc close an open extra, then return to the question; on the question
+  they do nothing, so setup is never skipped by accident. Changing step drops a
+  half-typed secret and focuses the step's main control. Up and Down walk the
+  controls, because a remote has no Tab.
+- When the keyring is unavailable, Connect says so and offers **Check again**
+  instead of the field.
+- While it is open, search, open-file, transfers and type-to-search do nothing.
+- Lab scenes: `welcome-choose`, `-connect`, `-connect-error`,
+  `-connect-keyring`, `-player`, `-extras`, `-extras-browse`.
 
 ## State presentation
 

@@ -1,17 +1,17 @@
-//! Services section: Cinemeta, TMDB, the stream source, Real-Debrid,
-//! AllDebrid and OpenSubtitles on the row grid of [`rows`].
+//! The Streaming and Catalog sections, and the service rows (Real-Debrid,
+//! AllDebrid, TMDB, OpenSubtitles) every section and the welcome page share.
 //!
 //! A service row shows a status computed from two facts: whether its
 //! credential is in the OS keyring (the coordinator's snapshots; for
 //! OpenSubtitles this view's own read) and the coordinator's cached check
-//! ([`CredentialCheck`]). Present credentials are checked when Services
-//! opens (`check_present`); the coordinator runs each check at most once per
+//! ([`CredentialCheck`]). Present credentials are checked when a section
+//! with services opens (`check_present`); the coordinator runs each check at most once per
 //! credential generation. **Connect** expands the row into a paste field
 //! that verifies before saving. Values go straight to the application worker,
 //! which writes only the keyring; this view never keeps a secret after a
 //! successful save, a cancel or a change of row.
 //!
-//! The welcome sheet renders the same rows and panel (`service_row`).
+//! The welcome page renders the same rows and panel.
 use super::rows::{self, SettingRow, Status};
 use super::*;
 use crate::app::{CredentialFailure, CredentialSecret, CredentialTarget, VerifiedAccount};
@@ -54,7 +54,7 @@ impl Service {
             Self::OpenSubtitles => "os",
         }
     }
-    fn logo(self) -> &'static str {
+    pub(super) fn logo(self) -> &'static str {
         match self {
             Self::Tmdb => assets::LOGO_TMDB,
             Self::RealDebrid => assets::LOGO_REAL_DEBRID,
@@ -62,23 +62,21 @@ impl Service {
             Self::OpenSubtitles => assets::LOGO_OPENSUBTITLES,
         }
     }
-    /// The name's tooltip and the row's description.
-    fn tip(self) -> &'static str {
+    /// The line under the name.
+    pub(super) fn help(self) -> &'static str {
         match self {
-            Self::Tmdb => {
-                "Adds artwork, cast and episode details. Needs a free API read token from \
-                 themoviedb.org."
-            }
-            Self::RealDebrid => {
-                "Plays cached releases instantly. Needs an API token from real-debrid.com."
-            }
-            Self::AllDebrid => {
-                "An alternative to Real-Debrid. Needs an API key from alldebrid.com."
-            }
-            Self::OpenSubtitles => {
-                "Search subtitles online from the player. Needs your own API key. Signing in \
-                 raises the daily download limit."
-            }
+            Self::RealDebrid | Self::AllDebrid => "Paid account.",
+            Self::Tmdb => "Adds cast, artwork, better search and Discover. Free account.",
+            Self::OpenSubtitles => "Finds subtitles while you watch. Free account.",
+        }
+    }
+    /// The service's site, as the user knows it.
+    pub(super) fn site(self) -> &'static str {
+        match self {
+            Self::Tmdb => "themoviedb.org",
+            Self::RealDebrid => "real-debrid.com",
+            Self::AllDebrid => "alldebrid.com",
+            Self::OpenSubtitles => "opensubtitles.com",
         }
     }
     /// What the user pastes.
@@ -128,16 +126,10 @@ impl Service {
     }
 }
 
-const CINEMETA_TIP: &str = "Built-in catalog of movies and series. No account needed.";
-const SEARCH_TIP: &str =
-    "Search and browse use this service. The other one fills in anything it's missing.";
-const PICKS_TIP: &str = "Discover suggests titles based on your collections and watch history. \
-     Kinema picks them on this device, but TMDB can see which titles it asks about. Turn this \
-     off to see only trending titles.";
-const SOURCE_TIP: &str = "Public indexes that list releases. Neither needs an account. Try \
-     Peerflix if Torrentio is missing a title.";
-const KEYRING_TIP: &str = "Kinema keeps keys only in the system keyring. Unlock or start it, \
-     then check again. If it still fails, restart Kinema.";
+const DEBRID_HELP: &str =
+    "A debrid service fetches a release on its own servers and sends it to you. You only need one.";
+const PICKS_INFO: &str = "Based on your collections and watch history. Kinema picks them on this \
+     device. Turn this off to see only trending titles.";
 const UNCHECKED_TIP: &str = "Stores it as is. Kinema checks it the next time it's used.";
 
 /// Whether a credential is in the keyring.
@@ -322,7 +314,7 @@ pub(super) fn month_year(secs: u64) -> String {
     format!("{} {year}", MONTHS[(month - 1) as usize])
 }
 
-/// The problem banner at the top of Services.
+/// The problem banner at the top of a section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Banner {
     Keyring,
@@ -338,7 +330,7 @@ impl Banner {
     }
 }
 
-/// The banner Services shows, if any: an unavailable keyring first, then the
+/// The banner for a section's services, if any: an unavailable keyring first, then the
 /// first rejected credential (streams before titles and subtitles), then no
 /// debrid service connected. Nothing while presence is still loading.
 pub(super) fn banner(states: &[(Service, ServiceState)]) -> Option<Banner> {
@@ -414,6 +406,8 @@ pub(super) struct ConnectPanel {
     pub(super) verify: bool,
     /// The one error line under the field.
     pub(super) error: Option<SharedString>,
+    /// The service could not be asked, so saving without checking is offered.
+    pub(super) offer_unchecked: bool,
 }
 
 /// The error line for a failed save; `None` for a cancelled one.
@@ -427,9 +421,16 @@ pub(super) fn connect_error(
             "OpenSubtitles didn't accept this username or password.".into()
         }
         CredentialFailure::Rejected(_) => {
-            format!("{} didn't accept this {}.", service.name(), service.field())
+            format!(
+                "{} didn't accept this {}. Copy it again and check that nothing is missing.",
+                service.name(),
+                service.field()
+            )
         }
-        CredentialFailure::Unreachable => format!("Couldn't reach {}.", service.name()),
+        CredentialFailure::Unreachable => format!(
+            "Couldn't reach {}. Check your connection, then try again.",
+            service.name()
+        ),
         CredentialFailure::Missing if target == CredentialTarget::OpenSubtitlesLogin => {
             "Add the API key first.".into()
         }
@@ -543,11 +544,49 @@ impl SettingsView {
             }
         }
     }
-    fn states(&self, cx: &App) -> Vec<(Service, ServiceState)> {
-        Service::ALL
-            .into_iter()
-            .map(|service| (service, self.service_state(service, cx)))
+    /// The states of `section`'s services.
+    fn states(&self, section: Section, cx: &App) -> Vec<(Service, ServiceState)> {
+        section
+            .services()
+            .iter()
+            .map(|service| (*service, self.service_state(*service, cx)))
             .collect()
+    }
+    /// The problem `section` shows at its top, if any.
+    fn problem(&self, section: Section, cx: &App) -> Option<Banner> {
+        banner(&self.states(section, cx))
+    }
+    /// The dot on `section`'s entry: it follows the section's banner.
+    pub(super) fn attention(&self, section: Section, cx: &App) -> Option<Tone> {
+        self.problem(section, cx).map(Banner::tone)
+    }
+    /// The debrid account streams use was verified.
+    pub(super) fn debrid_verified(&self, cx: &App) -> bool {
+        let service = Service::of_debrid(self.settings.debrid);
+        matches!(self.service_state(service, cx), ServiceState::Connected(_))
+    }
+    /// Streaming and Catalog in the phone list: the problem, or what is set up.
+    pub(super) fn services_summary(&self, section: Section, cx: &App) -> SharedString {
+        match self.problem(section, cx) {
+            Some(Banner::Keyring) => return "Can't reach your system keyring".into(),
+            Some(Banner::Rejected(service)) => {
+                return format!("{} rejected its {}", service.name(), service.field()).into();
+            }
+            Some(Banner::NoDebrid) => return "Connect an account to play".into(),
+            None => {}
+        }
+        let connected: Vec<_> = section
+            .services()
+            .iter()
+            .filter(|service| self.presence(service.target(), cx) == Presence::Present)
+            .map(|service| service.name())
+            .collect();
+        match (section, connected.is_empty()) {
+            (Section::Catalog, true) => "Cinemeta".into(),
+            (Section::Catalog, false) => "Cinemeta and TMDB".into(),
+            (_, true) => "Checking".into(),
+            (_, false) => format!("{} connected", connected.join(" and ")).into(),
+        }
     }
     /// The credential a check of `service` reads: the OpenSubtitles login
     /// when one is saved (it proves the key too), else the main credential.
@@ -580,7 +619,7 @@ impl SettingsView {
     }
     /// Keyring banner › Check again: reread OpenSubtitles and check every
     /// credential that is not known to be missing.
-    fn recheck_all(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn recheck_all(&mut self, cx: &mut Context<Self>) {
         self.load_opensubtitles(cx);
         if self.fixture {
             return;
@@ -595,12 +634,6 @@ impl SettingsView {
             }
         });
     }
-    /// Keeps the Services sidebar dot in step with the banner.
-    pub(super) fn refresh_attention(&mut self, cx: &mut Context<Self>) {
-        let tone = banner(&self.states(cx)).map(Banner::tone);
-        self.set_services_attention(tone, cx);
-    }
-
     /// Reads which OpenSubtitles credentials exist, on demand (never at startup).
     pub(super) fn load_opensubtitles(&mut self, cx: &mut Context<Self>) {
         if self.fixture {
@@ -636,6 +669,7 @@ impl SettingsView {
             pending: None,
             verify: true,
             error: None,
+            offer_unchecked: false,
         });
         if let Some(window) = window {
             self.secret.update(cx, |input, cx| input.focus(window, cx));
@@ -738,6 +772,7 @@ impl SettingsView {
             panel.pending = Some((generation, target));
             panel.verify = verify;
             panel.error = None;
+            panel.offer_unchecked = false;
         }
         self.secret
             .update(cx, |input, cx| input.set_invalid(false, cx));
@@ -792,9 +827,16 @@ impl SettingsView {
                     self.save_credential(service, CredentialTarget::OpenSubtitlesLogin, verify, cx);
                 } else {
                     self.close_connect(cx);
+                    self.connected(service, cx);
                 }
             }
             AppOutcome::CredentialFailed { failure, .. } => {
+                if let Some(panel) = &mut self.connect {
+                    panel.offer_unchecked = matches!(
+                        failure,
+                        CredentialFailure::Unreachable | CredentialFailure::Other
+                    );
+                }
                 match connect_error(service, target, *failure) {
                     Some(error) => {
                         let field = if target == CredentialTarget::OpenSubtitlesLogin {
@@ -821,6 +863,14 @@ impl SettingsView {
             }
         }
         cx.notify();
+    }
+
+    /// A connect panel finished: focus the row it belonged to, or let the
+    /// welcome page go on.
+    fn connected(&mut self, service: Service, cx: &mut Context<Self>) {
+        if !self.welcome_connected(service, cx) {
+            self.pending_focus = self.service_focus.get(&service).cloned();
+        }
     }
 
     // ── Row actions ─────────────────────────────────────────────────────
@@ -955,108 +1005,133 @@ impl SettingsView {
 
     // ── Rendering ───────────────────────────────────────────────────────
 
-    pub(super) fn services(&self, body: Div, compact: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn streaming(&self, body: Div, compact: bool, cx: &Context<Self>) -> Div {
         let p = *theme::palette(cx);
-        let states = self.states(cx);
-        let state = |service: Service| {
-            states
-                .iter()
-                .find(|(s, _)| *s == service)
-                .map(|(_, state)| state.clone())
-                .unwrap_or(ServiceState::Loading)
-        };
-        let banner = banner(&states).map(|banner| self.banner(banner, &p, cx));
-        let tmdb_connected = self.presence(CredentialTarget::Tmdb, cx) == Presence::Present;
-        let titles = [
-            cinemeta_row(),
-            self.service_row(Service::Tmdb, &state(Service::Tmdb), compact, cx),
-            self.search_with_row(tmdb_connected, cx),
-            self.personal_picks_row(cx),
-        ];
-        let streams = [
-            self.source_row(cx),
-            self.service_row(
-                Service::RealDebrid,
-                &state(Service::RealDebrid),
-                compact,
-                cx,
-            ),
-            self.service_row(Service::AllDebrid, &state(Service::AllDebrid), compact, cx),
-        ];
-        let subtitles = [self.service_row(
-            Service::OpenSubtitles,
-            &state(Service::OpenSubtitles),
-            compact,
-            cx,
-        )];
-        body.children(banner.map(|banner| div().mb(s::S20).child(banner)))
-            .child(rows::group_label("Titles", true, &p))
-            .child(rows::list("services-titles", "Titles", titles, &p))
-            .child(rows::group_label("Streams", false, &p))
-            .child(rows::list("services-streams", "Streams", streams, &p))
-            .child(rows::group_label("Subtitles", false, &p))
-            .child(rows::list("services-subtitles", "Subtitles", subtitles, &p))
+        let row = |service| self.service_row(service, compact, cx);
+        body.children(self.section_banner(Section::Streaming, cx))
+            .child(rows::group_label(
+                "Debrid account",
+                Some(DEBRID_HELP),
+                false,
+                &p,
+            ))
+            .child(rows::list(
+                "services-debrid",
+                "Debrid account",
+                [row(Service::RealDebrid), row(Service::AllDebrid)],
+                &p,
+            ))
+            .child(rows::group_label("Stream list", None, false, &p))
+            .child(rows::list(
+                "services-streams",
+                "Stream list",
+                [self.source_row(cx)],
+                &p,
+            ))
     }
 
-    fn banner(&self, banner: Banner, p: &theme::Palette, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn catalog(&self, body: Div, compact: bool, cx: &Context<Self>) -> Div {
+        let p = *theme::palette(cx);
+        let tmdb_connected = self.presence(CredentialTarget::Tmdb, cx) == Presence::Present;
+        body.children(self.section_banner(Section::Catalog, cx))
+            .child(rows::group_label("Sources", None, false, &p))
+            .child(rows::list(
+                "services-titles",
+                "Sources",
+                [cinemeta_row(), self.service_row(Service::Tmdb, compact, cx)],
+                &p,
+            ))
+            .child(rows::group_label("Browsing", None, false, &p))
+            .child(rows::list(
+                "services-browsing",
+                "Browsing",
+                [
+                    self.search_with_row(tmdb_connected, cx),
+                    self.personal_picks_row(cx),
+                ],
+                &p,
+            ))
+    }
+
+    /// The problem at the top of a section, spaced from the headline.
+    pub(super) fn section_banner(&self, section: Section, cx: &Context<Self>) -> Option<Div> {
+        self.problem(section, cx)
+            .map(|problem| div().mt(s::S20).child(self.banner(problem, cx)))
+    }
+
+    pub(super) fn banner(&self, banner: Banner, cx: &Context<Self>) -> AnyElement {
+        let p = theme::palette(cx);
         let weak = cx.entity().downgrade();
-        let (text, action): (String, AnyElement) = match banner {
+        let (text, detail, action): (String, String, Option<AnyElement>) = match banner {
             Banner::Keyring => (
                 "Can't reach your system keyring".into(),
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(s::S8)
-                    .child(rows::info(
-                        "services-keyring-info",
-                        "the system keyring",
-                        KEYRING_TIP.into(),
-                        p,
-                    ))
-                    .child(
-                        Button::new("services-keyring-recheck", "Check again")
+                "Kinema keeps sign-ins there. Unlock it, then check again. If it still fails, \
+                 restart Kinema."
+                    .into(),
+                Some(
+                    Button::new("services-keyring-recheck", "Check again")
+                        .size(ButtonSize::Md)
+                        .on_click(move |_, _, cx| {
+                            let _ = weak.update(cx, |this, cx| this.recheck_all(cx));
+                        })
+                        .into_any_element(),
+                ),
+            ),
+            Banner::Rejected(service) => {
+                let blocks = service.debrid() == Some(self.settings.debrid);
+                (
+                    format!("{} rejected its {}", service.name(), service.field()),
+                    if blocks {
+                        "Streams won't play until you replace it.".into()
+                    } else {
+                        "Paste a new one, or disconnect it.".into()
+                    },
+                    Some(
+                        Button::new("services-banner-fix", "Fix")
+                            .variant(ButtonVariant::Primary)
                             .size(ButtonSize::Md)
-                            .on_click(move |_, _, cx| {
-                                let _ = weak.update(cx, |this, cx| this.recheck_all(cx));
-                            }),
-                    )
-                    .into_any_element(),
-            ),
-            Banner::Rejected(service) => (
-                format!("{} rejected its token", service.name()),
-                Button::new("services-banner-fix", "Fix")
-                    .variant(ButtonVariant::Primary)
-                    .size(ButtonSize::Md)
-                    .name(format!("Fix {}", service.name()))
-                    .on_click(move |_, window, cx| {
-                        let _ = weak
-                            .update(cx, |this, cx| this.open_connect(service, Some(window), cx));
-                    })
-                    .into_any_element(),
-            ),
+                            .name(format!("Fix {}", service.name()))
+                            .on_click(move |_, window, cx| {
+                                let _ = weak.update(cx, |this, cx| {
+                                    this.open_connect(service, Some(window), cx)
+                                });
+                            })
+                            .into_any_element(),
+                    ),
+                )
+            }
+            // The choice is right below: naming one service here would favour it.
             Banner::NoDebrid => (
-                "Connect a debrid service to play streams".into(),
-                Button::new("services-banner-connect", "Connect Real-Debrid")
-                    .variant(ButtonVariant::Primary)
-                    .size(ButtonSize::Md)
-                    .on_click(move |_, window, cx| {
-                        let _ = weak.update(cx, |this, cx| {
-                            this.open_connect(Service::RealDebrid, Some(window), cx)
-                        });
-                    })
-                    .into_any_element(),
+                "Finish setup: connect a debrid account".into(),
+                "You need one to play streams. Choose yours below. Browsing works without it."
+                    .into(),
+                None,
             ),
         };
         let m = theme::metrics(cx);
-        rows::banner("services-banner", banner.tone(), text, action, p, &m).into_any_element()
+        rows::banner(
+            "services-banner",
+            banner.tone(),
+            text,
+            detail,
+            action,
+            p,
+            &m,
+        )
+        .into_any_element()
     }
 
     fn search_with_row(&self, tmdb_connected: bool, cx: &Context<Self>) -> AnyElement {
         let weak = cx.entity().downgrade();
         let current = search_with(&self.settings.metadata_priority, tmdb_connected);
-        SettingRow::new("services-search-with", "Search with")
+        SettingRow::new("services-search-with", "Main catalog")
             .icon(IconName::Search)
-            .info(SEARCH_TIP)
+            .help(if tmdb_connected {
+                "Used for Browse and Search. The other one fills in what is missing."
+            } else {
+                "Used for Browse and Search. Connect TMDB to choose it here."
+            })
+            .wrap(true)
             .control(
                 Segmented::new(
                     "services-search-with-choice",
@@ -1066,7 +1141,7 @@ impl SettingsView {
                     ],
                     current,
                 )
-                .label("Search with")
+                .label("Main catalog")
                 .size(theme::ControlSize::Md)
                 .disabled([
                     None,
@@ -1089,7 +1164,8 @@ impl SettingsView {
         let on = self.settings.personal_picks;
         SettingRow::new("services-personal-picks", "Personal picks")
             .icon(IconName::Compass)
-            .info(PICKS_TIP)
+            .help("Suggests titles from your history. TMDB can see which titles Kinema asks about.")
+            .info(PICKS_INFO)
             .control(
                 Switch::new("services-personal-picks-switch", "Personal picks", on)
                     .label_hidden(true)
@@ -1104,9 +1180,10 @@ impl SettingsView {
 
     fn source_row(&self, cx: &Context<Self>) -> AnyElement {
         let weak = cx.entity().downgrade();
-        SettingRow::new("services-source", "Source")
+        SettingRow::new("services-source", "Find streams with")
             .icon(IconName::Layers)
-            .info(SOURCE_TIP)
+            .help("No account needed. Try the other one if a title is missing.")
+            .wrap(true)
             .control(
                 Segmented::new(
                     "services-source-choice",
@@ -1116,7 +1193,7 @@ impl SettingsView {
                     ],
                     self.settings.indexer,
                 )
-                .label("Stream source")
+                .label("Find streams with")
                 .size(theme::ControlSize::Md)
                 .on_change(move |kind, _, cx| {
                     let kind = *kind;
@@ -1130,15 +1207,14 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// One service row and, when open, its connect panel. Shared with the
-    /// welcome sheet.
+    /// One service row and, when open, its connect panel.
     pub(super) fn service_row(
         &self,
         service: Service,
-        state: &ServiceState,
         compact: bool,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let state = self.service_state(service, cx);
         let p = *theme::palette(cx);
         let panel = self
             .connect
@@ -1224,8 +1300,12 @@ impl SettingsView {
             SharedString::from(format!("services-{key}")),
             service.name(),
         )
-        .logo(service.logo())
-        .tip(service.tip())
+        .map(|row| match service {
+            // Its logo is white: drawn in ink, it shows on Light too.
+            Service::OpenSubtitles => row.mark(service.logo()),
+            _ => row.logo(service.logo()),
+        })
+        .help(service.help())
         .status(status)
         .open(panel.is_some());
         if in_use {
@@ -1235,14 +1315,27 @@ impl SettingsView {
             row = row.action(action);
         }
         if let Some(panel) = panel {
-            row = row.below(self.connect_panel(panel, compact, &p, cx));
+            row = row.below(
+                div()
+                    .pl(if compact {
+                        theme::layout::settings::ROW_PAD_LEAD
+                    } else {
+                        theme::layout::settings::PANEL_INDENT
+                    })
+                    .pr(s::S12)
+                    .pb(theme::layout::settings::PANEL_PAD_BOTTOM)
+                    .child(self.connect_panel(panel, true, compact, &p, cx)),
+            );
         }
         row.into_any_element()
     }
 
-    fn connect_panel(
+    /// The three steps, the paste field and Connect. `cancel` is off on the
+    /// welcome page, whose own Back leaves.
+    pub(super) fn connect_panel(
         &self,
         panel: &ConnectPanel,
+        cancel: bool,
         compact: bool,
         p: &theme::Palette,
         cx: &Context<Self>,
@@ -1252,35 +1345,60 @@ impl SettingsView {
         let key = service.key();
         let busy = panel.pending.is_some();
         let weak = cx.entity().downgrade();
-        let (connect, unchecked, cancel) = (weak.clone(), weak.clone(), weak);
+        let (connect, unchecked, close) = (weak.clone(), weak.clone(), weak);
         let url = service.key_page();
+        let page = format!("your {} {} page", service.name(), service.field());
         let link = Pressable::new(
             SharedString::from(format!("services-{key}-get")),
             Role::Link,
         )
-        .name(format!("{} (opens in your browser)", service.get_label()))
+        .name(format!("Open {page} (in your browser)"))
         .hover_ink(p.accent_text, p.accent)
-        .flex_none()
         .flex()
         .items_center()
         .gap(s::S4)
-        .px(s::S4)
-        .min_h(theme::metrics(cx).min_target)
+        .min_h(m.min_target)
         .text_at(TextRole::Body, &m)
         .weight(Weight::Semibold)
-        .child(service.get_label())
-        .child(
-            Icon::new(IconName::ExternalLink)
-                .size(theme::metrics(cx).icon_sm)
-                .inherit(),
-        )
+        .child(div().min_w_0().child(format!("Open {page}")))
+        .child(Icon::new(IconName::ExternalLink).size(m.icon_sm).inherit())
         .on_click(move |_, _, cx| cx.open_url(url));
-        let field_line = div()
+        let step = |number: usize, content: AnyElement| {
+            div()
+                .flex()
+                .items_center()
+                .gap(s::S12)
+                .child(
+                    div()
+                        .flex_none()
+                        .size(theme::layout::settings::STEP_BADGE)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(theme::radius::PILL)
+                        .bg(p.surface_4)
+                        .text_at(TextRole::Label, &m)
+                        .text_color(p.ink_1)
+                        .child(number.to_string()),
+                )
+                .child(div().flex_1().min_w_0().child(content))
+        };
+        let steps = div()
             .flex()
-            .items_center()
+            .flex_col()
             .gap(s::S8)
-            .child(div().flex_1().min_w_0().child(self.secret.clone()))
-            .child(link);
+            .mb(s::S12)
+            .text_at(TextRole::Body, &m)
+            .text_color(p.ink_2)
+            .child(step(1, link.into_any_element()))
+            .child(step(
+                2,
+                text(
+                    format!("Sign in if asked, then copy the {}.", service.field()),
+                    p.ink_2,
+                ),
+            ))
+            .child(step(3, text("Paste it here.", p.ink_2)));
         let error = panel.error.clone().map(|error| {
             div()
                 .id(SharedString::from(format!("services-{key}-error")))
@@ -1309,7 +1427,11 @@ impl SettingsView {
             .child(
                 Button::new(
                     SharedString::from(format!("services-{key}-submit")),
-                    "Connect",
+                    if panel.offer_unchecked {
+                        "Try again"
+                    } else {
+                        "Connect"
+                    },
                 )
                 .variant(ButtonVariant::Primary)
                 .size(ButtonSize::Md)
@@ -1320,45 +1442,39 @@ impl SettingsView {
                     let _ = connect.update(cx, |this, cx| this.submit_connect(true, cx));
                 }),
             )
-            .child(
-                Button::new(
-                    SharedString::from(format!("services-{key}-unchecked")),
-                    "Save without checking",
+            .when(panel.offer_unchecked, |el| {
+                el.child(
+                    Button::new(
+                        SharedString::from(format!("services-{key}-unchecked")),
+                        "Save without checking",
+                    )
+                    .size(ButtonSize::Md)
+                    .tooltip(UNCHECKED_TIP)
+                    .on_click(move |_, _, cx| {
+                        let _ = unchecked.update(cx, |this, cx| this.submit_connect(false, cx));
+                    }),
                 )
-                .variant(ButtonVariant::Ghost)
-                .size(ButtonSize::Md)
-                .name("Save without checking")
-                .tooltip(UNCHECKED_TIP)
-                .disabled(busy)
-                .on_click(move |_, _, cx| {
-                    let _ = unchecked.update(cx, |this, cx| this.submit_connect(false, cx));
-                }),
-            )
-            .child(div().flex_1())
-            .child(
-                Button::new(
-                    SharedString::from(format!("services-{key}-cancel")),
-                    "Cancel",
+            })
+            .when(cancel, |el| {
+                el.child(
+                    Button::new(
+                        SharedString::from(format!("services-{key}-cancel")),
+                        "Cancel",
+                    )
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Md)
+                    .name(format!("Cancel connecting {}", service.name()))
+                    .on_click(move |_, _, cx| {
+                        let _ = close.update(cx, |this, cx| this.close_connect(cx));
+                    }),
                 )
-                .variant(ButtonVariant::Ghost)
-                .size(ButtonSize::Md)
-                .name(format!("Cancel connecting {}", service.name()))
-                .on_click(move |_, _, cx| {
-                    let _ = cancel.update(cx, |this, cx| this.close_connect(cx));
-                }),
-            );
+            });
         div()
             .id(SharedString::from(format!("services-{key}-panel")))
             .role(Role::Group)
             .aria_label(SharedString::from(format!("Connect {}", service.name())))
-            .pl(if compact {
-                theme::layout::settings::ROW_PAD_LEAD
-            } else {
-                theme::layout::settings::PANEL_INDENT
-            })
-            .pr(s::S12)
-            .pb(theme::layout::settings::PANEL_PAD_BOTTOM)
-            .child(field_line)
+            .child(steps)
+            .child(self.secret.clone())
             .children(error)
             .children(login)
             .child(buttons)
@@ -1370,7 +1486,7 @@ impl SettingsView {
 pub(super) fn cinemeta_row() -> AnyElement {
     SettingRow::new("services-cinemeta", "Cinemeta")
         .logo(assets::LOGO_CINEMETA)
-        .tip(CINEMETA_TIP)
+        .help("Built-in catalog. No account needed.")
         .status(Status::new(Tone::Ok, "Ready"))
         .into_any_element()
 }

@@ -1,4 +1,4 @@
-//! Credential checks for the Services page: at most one check per credential and
+//! Credential checks for the Settings page: at most one check per credential and
 //! credential generation per process. The coordinator owns the running checks
 //! (issued on the application worker) and caches each target's last result until
 //! that credential changes. Results from an older generation or a superseded

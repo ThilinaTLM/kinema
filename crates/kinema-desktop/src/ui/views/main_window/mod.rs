@@ -29,7 +29,7 @@ use crate::{
     ui::primitives::segmented::Segmented,
     ui::primitives::text_input::TextInputEvent,
     ui::primitives::toast::{ToastHost, ToastSpec},
-    ui::theme::typography::{TextRole, TypeExt},
+    ui::theme::typography::{TextRole, TypeExt, Weight},
     ui::theme::{self, space as s},
 };
 mod collections;
@@ -130,9 +130,11 @@ pub struct MainWindow {
     settings: Option<Entity<super::settings::SettingsView>>,
     /// What had focus on the route when Settings opened.
     settings_return: Option<FocusHandle>,
-    /// The welcome sheet's host view, while it is open.
+    /// The welcome page, while it is open.
     welcome: Option<Entity<super::settings::SettingsView>>,
     welcome_subscription: Option<Subscription>,
+    /// What had focus before the welcome opened.
+    welcome_return: Option<FocusHandle>,
     /// The automatic first-run check ran (once per start).
     welcome_checked: bool,
     /// Names a collection, while it is open.
@@ -334,6 +336,7 @@ impl MainWindow {
             settings_return: None,
             welcome: None,
             welcome_subscription: None,
+            welcome_return: None,
             welcome_checked: false,
             naming: None,
             naming_subscription: None,
@@ -444,7 +447,19 @@ impl Render for MainWindow {
         let controls = self.window_controls().close_only(fit.phone);
         let search_shown =
             fit.search_button && (self.search_open || !self.search.read(cx).text(cx).is_empty());
-        let toolbar = if let Some(settings) = &self.settings {
+        let toolbar = if let Some(welcome) = &self.welcome {
+            Toolbar::new()
+                .inset(header_inset)
+                .leading(LogoMark)
+                .leading(
+                    div()
+                        .text_at(TextRole::Title, &m)
+                        .weight(Weight::Semibold)
+                        .child("Kinema"),
+                )
+                .trailing(Self::skip_welcome_button(welcome))
+                .window_controls(controls)
+        } else if let Some(settings) = &self.settings {
             Toolbar::new()
                 .inset(header_inset)
                 .leading(self.settings_heading(settings.read(cx).title(window), window, cx))
@@ -513,7 +528,9 @@ impl Render for MainWindow {
                 .trailing(tools)
                 .window_controls(controls)
         };
-        let scrolled: ScrollProbe = match (&self.settings, &self.route) {
+        // The welcome is a `SettingsView` too, and covers both.
+        let settings_view = self.welcome.as_ref().or(self.settings.as_ref());
+        let scrolled: ScrollProbe = match (settings_view, &self.route) {
             (Some(settings), _) => {
                 let settings = settings.clone();
                 Rc::new(move |cx| settings.read(cx).scrolled_under_header())
@@ -528,7 +545,7 @@ impl Render for MainWindow {
             }
         };
         let toolbar = toolbar.scrolled(scrolled);
-        let body = match (&self.settings, &self.route) {
+        let body = match (settings_view, &self.route) {
             (Some(settings), _) => settings.clone().into_any_element(),
             (None, Route::Browse) => self.browse.clone().into_any_element(),
             (None, Route::Detail(detail)) => detail.clone().into_any_element(),
@@ -576,6 +593,8 @@ impl Render for MainWindow {
                         c.quit_requested = false;
                         cx.notify();
                     });
+                } else if let Some(welcome) = this.welcome.clone() {
+                    welcome.update(cx, |view, cx| view.welcome_back(cx));
                 } else if !this.on_browse() && !this.modal_open() {
                     this.back(window, cx);
                 }
@@ -636,7 +655,6 @@ impl Render for MainWindow {
                     .child(self.toasts.clone())
             })
             .when_some(self.naming.clone(), |el, naming| el.child(naming))
-            .when_some(self.welcome.clone(), |el, welcome| el.child(welcome))
             .when(confirmation, |el| {
                 el.child(super::quit::confirmation_for_close(
                     self.coordinator.clone(),

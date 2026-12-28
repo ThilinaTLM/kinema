@@ -1,6 +1,6 @@
 //! Playback section: the player cards (Kinema, mpv, VLC, Other) and the
-//! subtitle language list (`subtitles.rs`).
-use super::rows::{self, OptionCard, Status};
+//! player shortcuts (`keyboard.rs`).
+use super::rows::{self, OptionCard, SettingRow, Status};
 use super::*;
 use crate::player::{Discovered, ExternalPlayer, PlayerDiscovery, PlayerError};
 use std::path::Path;
@@ -90,7 +90,41 @@ pub(super) fn picked_player(path: &Path, macos: bool) -> Result<PlayerChoice, Pl
     Ok(choice)
 }
 
-const KINEMA_TIP: &str = "Plays inside Kinema, with Resume, subtitle search and Up next.";
+const KINEMA_TIP: &str = "Plays inside Kinema.";
+const KINEMA_HINT: &str = "Kinema's player adds Resume, subtitle search and Up next.";
+const EXTERNAL_HINT: &str = "Opens in its own window, with its own settings. Subtitle search and Up next need Kinema's player.";
+
+/// Why the chosen player cannot start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PlayerMissing {
+    /// This build has no embedded player.
+    NotBuilt,
+    Libmpv(kinema_mpv::PlaybackFailure),
+    /// The chosen external player is not installed.
+    NotFound,
+}
+impl PlayerMissing {
+    /// What is missing and what to do about it.
+    pub(super) fn message(self) -> &'static str {
+        match self {
+            Self::NotBuilt => {
+                "This build of Kinema has no player of its own. Choose another player."
+            }
+            Self::Libmpv(kinema_mpv::PlaybackFailure::LibmpvIncompatible) => {
+                "Kinema's player needs a newer mpv library (libmpv) than the one installed. \
+                 Update mpv and check again, or play in another app."
+            }
+            Self::Libmpv(_) => {
+                "Kinema's player needs mpv's library (libmpv), and it couldn't be loaded. \
+                 Install mpv and check again, or play in another app."
+            }
+            Self::NotFound => {
+                "The player you chose isn't installed. Install it and check again, or choose \
+                 another."
+            }
+        }
+    }
+}
 const OTHER_TIP: &str = "Pick any player program. Kinema opens the stream with it.";
 
 impl SettingsView {
@@ -185,12 +219,109 @@ impl SettingsView {
                 .flex()
                 .items_end()
                 .justify_between()
-                .child(rows::group_label("Player", true, &p))
+                .child(rows::group_label("Player", None, false, &p))
                 .child(div().mb(s::S2).child(look_again)),
         )
         .child(self.player_cards(compact, cx))
-        .child(rows::group_label("Subtitle languages", false, &p))
-        .child(self.subtitle_languages_block(p, cx))
+        .child(self.player_hint(p, cx))
+        .child(rows::group_label("Keyboard", None, false, &p))
+        .child(rows::list(
+            "playback-keyboard",
+            "Keyboard",
+            [self.shortcuts_row(compact, &p, cx)],
+            &p,
+        ))
+    }
+
+    fn shortcuts_row(&self, compact: bool, p: &theme::Palette, cx: &Context<Self>) -> AnyElement {
+        let open = self.shortcuts_open;
+        let weak = cx.entity().downgrade();
+        SettingRow::new("playback-shortcuts", "Player shortcuts")
+            .help(keyboard::INTRO)
+            .action(
+                Button::new(
+                    "playback-shortcuts-toggle",
+                    if open { "Hide" } else { "View" },
+                )
+                .variant(ButtonVariant::Ghost)
+                .size(crate::ui::primitives::button::ButtonSize::Md)
+                .name(if open {
+                    "Hide player shortcuts"
+                } else {
+                    "View player shortcuts"
+                })
+                .toggled(open)
+                .on_click(move |_, _, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.shortcuts_open = !this.shortcuts_open;
+                        cx.notify();
+                    });
+                }),
+            )
+            .when(open, |row| row.below(keyboard::shortcuts(compact, p)))
+            .into_any_element()
+    }
+
+    /// The line under the cards: what the chosen player does, or what it
+    /// still needs.
+    fn player_hint(&self, p: theme::Palette, cx: &Context<Self>) -> Div {
+        let (message, ink): (SharedString, _) = match (&self.settings.player, self.player_missing())
+        {
+            (PlayerChoice::Embedded, Some(PlayerMissing::Libmpv(failure))) => {
+                (libmpv_label(Some(Err(failure))).into(), p.err)
+            }
+            (_, Some(missing)) => (missing.message().into(), p.err),
+            (PlayerChoice::Embedded, None) => (KINEMA_HINT.into(), p.ink_3),
+            (_, None) => (EXTERNAL_HINT.into(), p.ink_3),
+        };
+        div()
+            .mt(s::S8)
+            .text_at(TextRole::BodySm, &theme::metrics(cx))
+            .text_color(ink)
+            .child(message)
+    }
+
+    /// The chosen player in a few words (the phone list).
+    pub(super) fn player_name(&self) -> SharedString {
+        match &self.settings.player {
+            PlayerChoice::Embedded => "Kinema player".into(),
+            PlayerChoice::Custom(path) => path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Other player".into())
+                .into(),
+            choice if *choice == ExternalPlayer::Mpv.choice() => "mpv".into(),
+            _ => "VLC".into(),
+        }
+    }
+
+    /// Why the chosen player cannot start; `None` when it can, or while the
+    /// checks still run.
+    pub(super) fn player_missing(&self) -> Option<PlayerMissing> {
+        let choice = &self.settings.player;
+        if *choice == PlayerChoice::Embedded {
+            if !cfg!(feature = "gpu-surface") {
+                return Some(PlayerMissing::NotBuilt);
+            }
+            return match &self.environment.libmpv {
+                Check::Done(Err(failure)) => Some(PlayerMissing::Libmpv(*failure)),
+                _ => None,
+            };
+        }
+        let external = ExternalPlayer::ALL
+            .into_iter()
+            .find(|external| external.choice() == *choice)?;
+        (self.players.result.is_some() && self.players.found(external).is_none())
+            .then_some(PlayerMissing::NotFound)
+    }
+    /// The chosen player was checked and can start.
+    pub(super) fn player_ready(&self) -> bool {
+        let checked = match &self.settings.player {
+            PlayerChoice::Embedded => self.environment.libmpv != Check::Checking,
+            PlayerChoice::Custom(_) => true,
+            _ => self.players.result.is_some(),
+        };
+        checked && self.player_missing().is_none()
     }
 
     pub(super) fn player_cards(&self, compact: bool, cx: &Context<Self>) -> AnyElement {
@@ -280,29 +411,6 @@ impl SettingsView {
             .grid_cols(if compact { 2 } else { 4 })
             .gap(s::S8)
             .children(cards)
-            .into_any_element()
-    }
-
-    // The welcome sheet's Playback step reuses the cards and this line.
-    /// Whether libmpv loads, and what is missing when it does not, with **Check again**.
-    pub(super) fn libmpv_status(&self, p: theme::Palette, weak: WeakEntity<Self>) -> AnyElement {
-        let (message, ink) = match &self.environment.libmpv {
-            Check::Checking => (libmpv_label(None), p.ink_2),
-            Check::Done(Ok(())) => (libmpv_label(Some(Ok(()))), p.ok),
-            Check::Done(Err(failure)) => (libmpv_label(Some(Err(*failure))), p.err),
-        };
-        div()
-            .flex()
-            .items_start()
-            .gap(s::S12)
-            .child(div().flex_1().min_w_0().child(text(message, ink)))
-            .child(
-                Button::new("libmpv-recheck", "Check again")
-                    .disabled(self.environment.libmpv == Check::Checking)
-                    .on_click(move |_, _, cx| {
-                        let _ = weak.update(cx, |this, cx| this.check_environment(cx));
-                    }),
-            )
             .into_any_element()
     }
 }

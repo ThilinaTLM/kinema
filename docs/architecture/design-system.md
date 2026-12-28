@@ -494,6 +494,10 @@ lists it too).
   Sheet and Tooltip. Its exit timer is keyed by generation, so reopening during
   an exit cancels the stale close. Hosts keep the overlay mounted while
   `is_visible()`.
+- **`FocusReveal`** scrolls a page to a newly focused control. `Pressable`,
+  `Segmented` and `TextInput` mark where they are; the page adds `start()` before
+  its content and `end(&scroll)` after it. Use it on every scrolling page of
+  controls: GPUI moves focus without scrolling.
 - **`interaction`**: `state_spring` (a keyed GPUI spring for rest → hover
   that keeps velocity on reversal),
   `state_spring_free` (unclamped, for `LIVELY` overshoot: the switch knob, the

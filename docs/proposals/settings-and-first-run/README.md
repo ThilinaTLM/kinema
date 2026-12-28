@@ -1,6 +1,6 @@
 # Settings page, first run and the player on single-window platforms
 
-**Status:** Accepted (direction, 2026-12-28) · Step 1 shipped · **Area:** UI / platform
+**Status:** Accepted (direction, 2026-12-28) · Steps 1 to 3 shipped; the player host remains · **Area:** UI / platform
 
 [wireframes.html](wireframes.html) shows every Settings section and welcome
 step. Switch the state, size and theme at the top.
@@ -121,15 +121,15 @@ which is tied to a native window today:
 
 ## Steps
 
-1. **Settings as a page: shipped.** The rules are in
+1. **Settings as a page: shipped.**
+2. **New sections and rows: shipped.** The rules for both are in
    [ui.md](../../architecture/ui.md#transfers-settings-quit).
-2. **New sections and rows**, including the setup card.
-3. **Welcome page.**
+3. **Welcome page: shipped.** See [ui.md](../../architecture/ui.md#first-run).
 4. **Player host**, with the Android work.
 
-Steps 1 to 3 can ship separately. Each updates
-[ui.md](../../architecture/ui.md), [runtime](../../architecture/runtime.md) and
-the lab scenes, and is checked at phone, tablet, desktop and TV sizes.
+Step 4 updates [ui.md](../../architecture/ui.md),
+[runtime](../../architecture/runtime.md) and the lab scenes, and is checked at
+phone, tablet, desktop and TV sizes.
 
 ## Follow-up
 

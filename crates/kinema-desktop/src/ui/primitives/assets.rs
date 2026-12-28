@@ -1,5 +1,5 @@
 //! Embedded assets: the Lamp fonts and icons, the TMDB logo and the service
-//! logos (Settings › Services).
+//! logos (Settings › Streaming, Catalog, Subtitles).
 //!
 //! Install with `application().with_assets(Assets)` and call [`init`] at startup.
 //! Sources, licenses and SHA-256 checksums are recorded in `assets/README.md`.
@@ -114,7 +114,7 @@ glyphs! {
 }
 
 const LOGO: &[u8] = include_bytes!("../../../assets/tmdb-logo.svg");
-/// Service logos for the Services rows, full colour: draw them with `img(..)`,
+/// Service logos for the Settings rows, full colour: draw them with `img(..)`,
 /// which keeps their colours (`svg()` would tint them one colour).
 pub const LOGO_CINEMETA: &str = "kinema/logos/cinemeta.svg";
 pub const LOGO_TMDB: &str = "kinema/logos/tmdb-square.svg";

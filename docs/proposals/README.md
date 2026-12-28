@@ -139,8 +139,8 @@ design. Remove an item once it ships and its rules are in `architecture/`.
 
 **UI**
 
-- [ ] Make Settings a page in the main window with clearer sections, and shorten
-  the first run: [settings and first run](settings-and-first-run/README.md)
+- [ ] Show the player as a page on single-window platforms (Settings and the first
+  run are done): [settings and first run](settings-and-first-run/README.md)
 - [ ] Sign in to debrid services with a short code:
   [debrid sign-in](debrid-sign-in.md)
 - [ ] Polish the player chrome: [UI refinements](ui-refinements.md)

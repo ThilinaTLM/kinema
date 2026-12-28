@@ -63,9 +63,9 @@ that no longer matches what you see.
 
 ## Settings
 
-- **The `settings-*` scenes show the main window on Settings at 920×640** (Services scenes
-  920×900, `settings-services-phone` 390×760), so `--profile` and `--size` at
-  `start` do not size it; run `resize 360x780` (etc.) after `start`. Services
+- **The `settings-*` and `welcome-*` scenes show the main window at 920×760 and
+  1100×760** (`*-phone` 390×760), so `--profile` and `--size` at
+  `start` do not size it; run `resize 360x780` (etc.) after `start`. Service
   fixtures connect, disconnect and Save without checking offline (the status
   updates); Check again does nothing. At phone width the header has a `button 'Back to Settings'` that
   returns to the section list, where `button=Back` leaves Settings (`page tab:Storage` opens a section). Reorder subtitle
