@@ -179,6 +179,7 @@ jobs:
         run: cargo +1.100.1 test --workspace --locked --features kinema-desktop/ui-probe-test
       # Exercises native libmpv loading, decoding, RGBA output, controls and teardown.
       # CPU rendering is intentional: hosted runners do not qualify GPU presentation/HDR.
+      # Runs after a failed test step too, so a UI failure cannot hide a libmpv one.
       - name: Smoke test native embedded libmpv
-        if: env.TESTS == 'true'
+        if: ${{ !cancelled() && env.TESTS == 'true' }}
         run: cargo +1.100.1 test -p kinema-mpv --locked mpv::player::tests::real_mpv_render_and_teardown -- --ignored --exact --nocapture --test-threads=1
