@@ -43,12 +43,12 @@ Building follows [upstream GPUI's requirements](https://github.com/zed-industrie
   ```
 
 - **macOS** needs version 15+, the Xcode Command Line Tools and an unlocked
-  Keychain. Install mpv with `brew install mpv`, and point `MPV_LIBRARY_PATH` at
-  the dylib if the loader can't find it.
+  Keychain. For libmpv, unpack the [release bundle](#bundled-libmpv) or run
+  `brew install mpv`; set `MPV_LIBRARY_PATH` if the loader can't find it.
 - **Windows** needs Windows 10+, MSVC Rust, the VS C++ build tools with a
-  Windows SDK, and CMake on `PATH`. Supply `libmpv-2.dll` through
-  `MPV_LIBRARY_PATH` or the loader, and put ANGLE `libEGL.dll` and
-  `libGLESv2.dll` **next to the executable**.
+  Windows SDK, and CMake on `PATH`. Unpack the
+  [release bundle](#bundled-libmpv) and copy the DLLs in its `lib` folder
+  **next to the executable** (`target/debug` or `target/release`).
 
 Embedded playback requires libmpv (client API 2). An `mpv` executable alone is
 not enough. See [playback](playback.md#native-libmpv).
@@ -226,7 +226,8 @@ Release: Cut. Obsolete PR runs are cancelled. Changes only under `docs/` start n
 - **macOS failures, even compile breaks, show up at release cut.** Hosted macOS
   runners are short on capacity, so no other run uses them. To check macOS
   earlier, do a [dry-run cut](#releases) on the branch.
-- **Caches.** CI installs libmpv and FFmpeg only where tests run. Windows
+- **Caches.** CI installs libmpv and FFmpeg only where tests run. Windows and
+  macOS test the [libmpv that releases bundle](#bundled-libmpv). Windows
   downloads are pinned and checked with SHA-256. Compilation is cached in two
   layers: `rust-cache` (registry dependencies) and `sccache` (also the vendored
   path crates, which `rust-cache` rebuilds). Keep `sccache` at 0.20.0 or later:
@@ -299,8 +300,9 @@ gh workflow run release-publish.yml --ref vX.Y.Z               # after reviewing
    - Release builds (`cargo build -p kinema-desktop --release --locked`) run
      on Ubuntu 24.04, Windows 2025 and macOS 15 **without rust-cache or
      sccache**, because a cache must never reach a published binary.
-   - Each build checks that it doesn't link libmpv, FFmpeg or ANGLE (they are
-     loaded at run time), then packages its archive.
+   - Each build checks that the executable doesn't link libmpv, FFmpeg or ANGLE
+     (they are loaded at run time). Windows and macOS then fetch the pinned
+     [libmpv bundle](#bundled-libmpv), and each build packages its archive.
 4. **Finalize**, only when everything passed and `dry_run` is off. It runs in
    the `release` environment, which allows only `main` and `v*` tags.
    - Writes one `SHA256SUMS` for the three archives and verifies it.
@@ -333,25 +335,68 @@ packaging or workflow changes without releasing.
   It has a `bin/` + `share/` prefix layout: the binary, desktop entry,
   AppStream metadata and hicolor icons, as in
   [`packaging/README.md`](../../packaging/README.md).
-- `kinema-VERSION-windows-x86_64.zip`, holding `kinema-desktop.exe`.
-- `kinema-VERSION-macos-arm64.zip`, holding `Kinema.app`. Its `Info.plist` has
+- `kinema-VERSION-windows-x86_64.zip`, holding `kinema-desktop.exe` with
+  `libmpv-2.dll`, `libEGL.dll` and `libGLESv2.dll` beside it.
+- `kinema-VERSION-macos-arm64.zip`, holding `Kinema.app` with libmpv in
+  `Contents/Frameworks`. Its `Info.plist` has
   bundle ID `dev.tlmtech.kinema`, the ICNS icon and macOS 15 as the minimum
   version, and the bundle is ad-hoc signed.
 - `SHA256SUMS`.
 
-Each archive also contains `LICENSE`, `NOTICE` and a `README.txt`. Archives
+Each archive also contains `LICENSE`, `NOTICE` and a `README.txt`, and the
+Windows and macOS archives a `licenses` folder for the bundled libraries. Archives
 are reproducible: sorted entries and `SOURCE_DATE_EPOCH` timestamps.
 
 Rules:
 
-- **MUST: never bundle libmpv or FFmpeg** until the licensing review in the
-  [desktop releases proposal](../proposals/desktop-releases.md) is done. Each
-  `README.txt` says how to get libmpv, and on Windows the ANGLE DLLs.
+- **MUST: bundle only LGPL builds of libmpv and FFmpeg**, as separate files
+  that users can replace, and publish their complete source. See
+  [bundled libmpv](#bundled-libmpv).
 - **Builds are unsigned.** Gatekeeper and SmartScreen warn on first launch,
   and the macOS README explains how to allow the app.
 - The Linux binary is built against Ubuntu 24.04's glibc (2.39). A release is
   not qualification: it is only as supported as the
   [platform status](#platform-status) says.
+
+### Bundled libmpv
+
+Windows and macOS releases include libmpv, so users install nothing. Windows
+also gets ANGLE. Linux uses the distribution's libmpv.
+
+- **Sources.** `packaging/native/sources.json` pins every library by version and
+  SHA-256. `packaging/native/build.py` links them into one libmpv: Windows is
+  cross-compiled on Linux with a pinned llvm-mingw, macOS is built natively.
+  ANGLE is a pinned third-party build, because building it needs Chromium's
+  toolchain.
+- **Checks.** The build fails if FFmpeg isn't LGPL 2.1, if libmpv imports
+  anything the OS doesn't provide, or if it lacks the GPU decoding interop
+  (`d3d11-egl`, VideoToolbox with OpenGL). *Why:* the player has no software
+  fallback, so without the interop libmpv loads but never plays. mpv's own LGPL
+  Windows build has this gap.
+- **Publishing.** A `native-MPVVERSION-REVISION` tag runs
+  `.github/workflows/native-libs.yml`, which publishes the bundles and their
+  source archives as a prerelease. `packaging/native/bundle.json` pins those
+  files, and CI and Release: Cut download them from there.
+- **MUST: never delete or replace a `native-*` prerelease** that a published
+  Kinema release used. It holds the source that the LGPL requires.
+
+To update a library: change its pin in `sources.json` and raise `revision` (or
+reset it to 1 for a new mpv version). Open a PR, which builds both bundles.
+Push the tag, then put the new tag and hashes in `bundle.json`. Update FFmpeg
+and mpv for security fixes: users no longer get those from their system.
+
+For local use on Windows or macOS (`macos` instead of `windows` there):
+
+```sh
+python packaging/release.py native windows native
+```
+
+**Licensing (decided 2026-12-29).** Kinema stays Apache-2.0. It loads the LGPL
+libraries at run time, users can replace them or set `MPV_LIBRARY_PATH`, and
+each archive carries the license texts and a link to the source. GPL builds are
+not allowed, because they would put the combined download under GPL terms. The
+LGPL does not cover codec patents (H.264, HEVC, AAC and others); the maintainer
+accepted that distributing FFmpeg's decoders carries this risk.
 
 One-time setup (already done for `ThilinaTLM/kinema`):
 

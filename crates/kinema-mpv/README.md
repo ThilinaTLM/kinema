@@ -11,15 +11,16 @@ that prohibition.
 Builds and pure tests do not need libmpv headers or shared libraries. Playback
 needs a trusted architecture-matching libmpv shared library with client API major
 2 and its codec/audio dependencies. An external `mpv` executable is not enough.
-Use `Config.library_path`, then `MPV_LIBRARY_PATH` (a full library filename), or
-normal OS loader discovery: `libmpv.so.2`/`libmpv.so`,
+Use `Config.library_path`, then `MPV_LIBRARY_PATH` (a full library filename),
+then the copy a Kinema release bundles (beside the Windows executable, or in the
+macOS app's `Contents/Frameworks`), or normal OS loader discovery: `libmpv.so.2`/`libmpv.so`,
 `libmpv.2.dylib`/`libmpv.dylib`, or `mpv-2.dll`/`libmpv-2.dll`.
 Typical Linux package: `libmpv2`; typical macOS installation: Homebrew `mpv`.
 Default macOS discovery also checks `/opt/homebrew/lib` and `/usr/local/lib`.
 Windows lookup checks the executable/system directories and absolute `PATH`
 entries without enabling working-directory DLL search. An explicitly selected
 DLL resolves companion dependencies from its own directory.
-Nothing is downloaded or bundled automatically. Loading a library executes native
+This crate downloads nothing. Loading a library executes native
 code; do not accept untrusted library paths.
 
 Default `gpu-surface` (which enables `gpu-render`) uses worker-owned GL and
@@ -40,7 +41,7 @@ the default GPU-surface loader requires trusted architecture-matching ANGLE
 for default `cargo run`, `target/debug/deps/` for test executables). ANGLE must
 support the required device-creation/query and D3D texture extensions and retain
 the supplied D3D11-on-12 device; an arbitrary ANGLE build is not sufficient.
-Nothing downloads or bundles these DLLs automatically. Backend consumers may
+Kinema's Windows release includes them; builds from source must supply them. Backend consumers may
 set `Config.egl_library_path` and `Config.gles_library_path` to trusted library
 filenames instead; these overrides apply to both GPU-surface and readback EGL.
 The desktop default still uses executable-adjacent ANGLE. See the [precise Windows requirements and open

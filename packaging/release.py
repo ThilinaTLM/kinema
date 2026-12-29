@@ -13,8 +13,12 @@ Standard library only, so it runs on every hosted runner without setup.
       GitHub's createCommitOnBranch API (GitHub signs the commit, which the
       main ruleset requires). Needs GITHUB_TOKEN and GITHUB_REPOSITORY; writes
       sha=<oid> to $GITHUB_OUTPUT when set.
-  release.py package {windows,macos} VERSION BINARY OUT_DIR
-      Stage the Windows or macOS release zip around a built kinema-desktop.
+  release.py native {windows,macos} DIR
+      Download the pinned libmpv bundle (packaging/native/bundle.json), check
+      its SHA-256 and unpack it into DIR (lib/ and licenses/).
+  release.py package {windows,macos} VERSION BINARY OUT_DIR NATIVE_DIR
+      Stage the Windows or macOS release zip around a built kinema-desktop and
+      the libraries that `native` unpacked into NATIVE_DIR.
   release.py checksums VERSION DIR
       Write DIR/SHA256SUMS for exactly the release assets of VERSION.
   release.py verify VERSION DIR
@@ -26,6 +30,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import os
 import plistlib
@@ -35,6 +40,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -318,10 +325,61 @@ def verify(version: str, directory: Path) -> None:
             raise ReleaseError(f"checksum mismatch: {name}")
 
 
+# --- bundled native libraries ---------------------------------------------
+
+# What each release must ship, and where it goes in the archive. The app looks
+# for libmpv there (kinema-mpv's library.rs) and for ANGLE beside the EXE.
+NATIVE_LIBRARIES = {
+    "windows": ("libmpv-2.dll", "libEGL.dll", "libGLESv2.dll"),
+    "macos": ("libmpv.2.dylib",),
+}
+
+
+def native_bundle(platform: str) -> tuple[str, str]:
+    """The pinned (URL, SHA-256) of PLATFORM's library bundle."""
+    lock = json.loads((ROOT / "packaging/native/bundle.json").read_text())
+    if platform not in lock["assets"]:
+        raise ReleaseError(f"no native bundle for {platform}")
+    asset = lock["assets"][platform]
+    return f"{REPOSITORY_URL}/releases/download/{lock['tag']}/{asset['name']}", asset["sha256"]
+
+
+def _download(url: str) -> bytes:
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as response:
+                return response.read()
+        except OSError as error:  # includes URLError and timeouts
+            if attempt == 3:
+                raise ReleaseError(f"could not download {url}: {error}") from None
+            time.sleep(5 * (attempt + 1))
+    raise AssertionError("unreachable")
+
+
+def unpack_native(platform: str, data: bytes, sha256: str, directory: Path) -> None:
+    if hashlib.sha256(data).hexdigest() != sha256:
+        raise ReleaseError(f"checksum mismatch in the {platform} native bundle")
+    if directory.exists() and any(directory.iterdir()):
+        raise ReleaseError(f"{directory} is not empty")
+    with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+        bundle.extractall(directory)
+    check_native(platform, directory)
+
+
+def check_native(platform: str, directory: Path) -> None:
+    wanted = [f"lib/{name}" for name in NATIVE_LIBRARIES[platform]]
+    wanted.append("licenses/THIRD-PARTY.txt")
+    missing = [name for name in wanted if not (directory / name).is_file()]
+    if missing:
+        raise ReleaseError(f"{directory} lacks {', '.join(missing)}")
+
+
 # --- Windows and macOS archives -------------------------------------------
 
 README_COMMON = f"""\
-Without libmpv, streams can still open in an external mpv or VLC.
+The licenses folder lists the bundled libraries, their licenses and where to
+get the matching source. libmpv and FFmpeg are used under the GNU LGPL 2.1 or
+later; you may replace them with your own build.
 
 Verify the download with the SHA256SUMS file published next to it.
 
@@ -338,11 +396,9 @@ archive contains kinema-desktop.exe; run it from any folder. Windows 10 or
 newer is required. The executable is not code-signed, so SmartScreen may ask
 for confirmation ("More info" > "Run anyway").
 
-Embedded playback needs native libraries that are NOT included:
-
-  - libmpv (client API 2): put libmpv-2.dll next to kinema-desktop.exe, or
-    set MPV_LIBRARY_PATH to its full path.
-  - ANGLE: put libEGL.dll and libGLESv2.dll next to kinema-desktop.exe.
+Keep the DLLs next to kinema-desktop.exe: the built-in player needs libmpv
+(libmpv-2.dll) and ANGLE (libEGL.dll, libGLESv2.dll). To use another libmpv
+(client API 2), replace libmpv-2.dll or set MPV_LIBRARY_PATH to its full path.
 
 """
 
@@ -358,15 +414,15 @@ Gatekeeper blocks the first launch. After moving Kinema.app to
 
   xattr -dr com.apple.quarantine /Applications/Kinema.app
 
-Embedded playback needs libmpv, which is NOT included:
+The built-in player's libmpv is inside the app. To use another libmpv (client
+API 2), start Kinema with its path:
 
-  brew install mpv
-
-Apps started from Finder do not search Homebrew's library folder; start
-Kinema with the library path set instead:
-
-  MPV_LIBRARY_PATH="$(brew --prefix mpv)/lib/libmpv.2.dylib" \\
+  MPV_LIBRARY_PATH=/path/to/libmpv.2.dylib \\
     /Applications/Kinema.app/Contents/MacOS/kinema-desktop
+
+You can also replace Contents/Frameworks/libmpv.2.dylib and sign the app again:
+
+  codesign --force --deep --sign - /Applications/Kinema.app
 
 """
 
@@ -382,8 +438,6 @@ def _source_date_epoch() -> int:
 
 def _write_zip(stage: Path, archive: Path, epoch: int) -> None:
     """Deterministic zip of STAGE's parent-relative tree: sorted, fixed times."""
-    import time
-
     stamp = time.gmtime(max(epoch, 315532800))[:6]  # zip cannot store pre-1980
     files = sorted(path for path in stage.rglob("*") if path.is_file())
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as output:
@@ -425,8 +479,12 @@ def info_plist(version: str) -> bytes:
     )
 
 
-def package(platform: str, version: str, binary: Path, out_dir: Path, sign=None) -> Path:
+def package(
+    platform: str, version: str, binary: Path, out_dir: Path, native: Path, sign=None
+) -> Path:
     """Stage and zip the release archive for PLATFORM; returns the archive path.
+
+    NATIVE holds the libraries and licenses that `release.py native` unpacked.
 
     SIGN, when given, is called with the staged Kinema.app before zipping (the
     workflow passes an ad-hoc codesign on macOS runners).
@@ -437,6 +495,7 @@ def package(platform: str, version: str, binary: Path, out_dir: Path, sign=None)
     arch = {"windows": "x86_64", "macos": "arm64"}.get(platform)
     if not arch:
         raise ReleaseError(f"unknown platform {platform}")
+    check_native(platform, native)
     name = f"kinema-{version}-{platform}-{arch}"
     out_dir.mkdir(parents=True, exist_ok=True)
     archive = out_dir / f"{name}.zip"
@@ -444,15 +503,22 @@ def package(platform: str, version: str, binary: Path, out_dir: Path, sign=None)
         stage = Path(work) / name
         if platform == "windows":
             _copy(binary, stage / "kinema-desktop.exe", 0o755)
+            libraries = stage
             readme = WINDOWS_README.format(version=version)
         else:
             contents = stage / "Kinema.app" / "Contents"
+            libraries = contents / "Frameworks"
             _copy(binary, contents / "MacOS" / "kinema-desktop", 0o755)
             brand = ROOT / "crates/kinema-desktop/assets/brand"
             _copy(brand / f"{APP_ID}.icns", contents / "Resources" / f"{APP_ID}.icns", 0o644)
             (contents / "Info.plist").write_bytes(info_plist(version))
             (contents / "PkgInfo").write_text("APPL????")
             readme = MACOS_README.format(version=version, minimum=MACOS_MINIMUM)
+        for library in NATIVE_LIBRARIES[platform]:
+            _copy(native / "lib" / library, libraries / library, 0o755)
+        for text in (native / "licenses").rglob("*"):
+            if text.is_file():
+                _copy(text, stage / "licenses" / text.relative_to(native / "licenses"), 0o644)
         for notice in ("LICENSE", "NOTICE"):
             _copy(ROOT / notice, stage / notice, 0o644)
         (stage / "README.txt").write_text(readme + README_COMMON)
@@ -464,11 +530,16 @@ def package(platform: str, version: str, binary: Path, out_dir: Path, sign=None)
 
 def codesign_adhoc(app: Path) -> None:
     # Apple silicon refuses unsigned code; an ad-hoc signature over the whole
-    # bundle (Info.plist and resources included) is the minimum.
+    # bundle (Info.plist and resources included) is the minimum. Nested code is
+    # signed first, because the app's signature seals it.
+    for library in sorted((app / "Contents/Frameworks").glob("*.dylib")):
+        subprocess.run(
+            ["codesign", "--force", "--sign", "-", "--timestamp=none", str(library)], check=True
+        )
     subprocess.run(
         ["codesign", "--force", "--sign", "-", "--timestamp=none", str(app)], check=True
     )
-    subprocess.run(["codesign", "--verify", "--strict", "--verbose=2", str(app)], check=True)
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app)], check=True)
 
 
 # --- command line ---------------------------------------------------------
@@ -486,9 +557,13 @@ def main(argv: list[str]) -> int:
             if os.environ.get("GITHUB_OUTPUT"):
                 with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                     output.write(f"sha={sha}\n")
-        elif command == "package" and len(args) == 4:
+        elif command == "native" and len(args) == 2:
+            url, sha256 = native_bundle(args[0])
+            unpack_native(args[0], _download(url), sha256, Path(args[1]))
+            print(f"Unpacked {url} into {args[1]}")
+        elif command == "package" and len(args) == 5:
             sign = codesign_adhoc if sys.platform == "darwin" else None
-            print(package(args[0], args[1], Path(args[2]), Path(args[3]), sign))
+            print(package(args[0], args[1], Path(args[2]), Path(args[3]), Path(args[4]), sign))
         elif command == "checksums" and len(args) == 2:
             write_checksums(args[0], Path(args[1]))
         elif command == "verify" and len(args) == 2:

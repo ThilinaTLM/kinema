@@ -90,6 +90,10 @@ pub(super) fn picked_player(path: &Path, macos: bool) -> Result<PlayerChoice, Pl
     Ok(choice)
 }
 
+/// Windows and macOS releases ship libmpv, so there a missing library means a
+/// damaged install. Installing mpv is the fix only where the system provides it.
+const LIBMPV_SHIPPED: bool = cfg!(any(target_os = "windows", target_os = "macos"));
+
 const KINEMA_TIP: &str = "Plays inside Kinema.";
 const KINEMA_HINT: &str = "Kinema's player adds Resume, subtitle search and Up next.";
 const EXTERNAL_HINT: &str = "Opens in its own window, with its own settings. Subtitle search and Up next need Kinema's player.";
@@ -113,6 +117,10 @@ impl PlayerMissing {
             Self::Libmpv(kinema_mpv::PlaybackFailure::LibmpvIncompatible) => {
                 "Kinema's player needs a newer mpv library (libmpv) than the one installed. \
                  Update mpv and check again, or play in another app."
+            }
+            Self::Libmpv(_) if LIBMPV_SHIPPED => {
+                "Kinema's player needs its libmpv file, which comes with Kinema, and it \
+                 couldn't be loaded. Download Kinema again, or play in another app."
             }
             Self::Libmpv(_) => {
                 "Kinema's player needs mpv's library (libmpv), and it couldn't be loaded. \
@@ -424,6 +432,11 @@ pub(super) fn libmpv_label(result: Option<Result<(), kinema_mpv::PlaybackFailure
         Some(Err(kinema_mpv::PlaybackFailure::LibmpvIncompatible)) => format!(
             "libmpv was found but is too old or incomplete: Kinema needs libmpv client API 2 \
              ({names}). Install a current mpv/libmpv, or choose External MPV or VLC."
+        ),
+        Some(Err(_)) if LIBMPV_SHIPPED => format!(
+            "libmpv is missing: Kinema could not load {names}. It comes with Kinema, so \
+             download Kinema again and keep its files together, or set MPV_LIBRARY_PATH to \
+             another copy. External MPV or VLC do not need it."
         ),
         Some(Err(_)) => format!(
             "libmpv is missing: Kinema could not load {names}. Install libmpv (it ships with \

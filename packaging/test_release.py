@@ -3,6 +3,8 @@
 """Offline checks for packaging/release.py; standard library only."""
 
 from pathlib import Path
+import hashlib
+import io
 import os
 import plistlib
 import shutil
@@ -136,33 +138,79 @@ class AssetTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir)
         self.binary = self.dir / "kinema-desktop"
         self.binary.write_bytes(b"\x7fstub")
+        self.native = {name: self.stub_native(name) for name in release.NATIVE_LIBRARIES}
         os.environ.setdefault("SOURCE_DATE_EPOCH", "1700000000")
 
+    def stub_native(self, platform):
+        directory = self.dir / f"native-{platform}"
+        files = [f"lib/{name}" for name in release.NATIVE_LIBRARIES[platform]]
+        for name in (*files, "licenses/THIRD-PARTY.txt", "licenses/mpv/LICENSE.LGPL"):
+            (directory / name).parent.mkdir(parents=True, exist_ok=True)
+            (directory / name).write_bytes(name.encode())
+        return directory
+
     def test_windows_zip_layout(self):
-        archive = release.package("windows", "1.2.3", self.binary, self.dir / "out")
+        archive = release.package(
+            "windows", "1.2.3", self.binary, self.dir / "out", self.native["windows"]
+        )
         self.assertEqual(archive.name, "kinema-1.2.3-windows-x86_64.zip")
         with zipfile.ZipFile(archive) as zipped:
             self.assertEqual(
                 sorted(zipped.namelist()),
                 [
                     f"kinema-1.2.3-windows-x86_64/{name}"
-                    for name in ("LICENSE", "NOTICE", "README.txt", "kinema-desktop.exe")
+                    for name in (
+                        "LICENSE", "NOTICE", "README.txt", "kinema-desktop.exe",
+                        "libEGL.dll", "libGLESv2.dll", "libmpv-2.dll",
+                        "licenses/THIRD-PARTY.txt", "licenses/mpv/LICENSE.LGPL",
+                    )
                 ],
             )
             readme = zipped.read("kinema-1.2.3-windows-x86_64/README.txt").decode()
         self.assertIn("libmpv-2.dll", readme)
         self.assertIn("libEGL.dll", readme)
+        self.assertNotIn("NOT included", readme)
+
+    def test_refuses_to_package_without_every_library(self):
+        for platform, libraries in release.NATIVE_LIBRARIES.items():
+            for library in libraries:
+                (self.native[platform] / "lib" / library).unlink()
+                with self.assertRaisesRegex(ReleaseError, library):
+                    release.package(
+                        platform, "1.2.3", self.binary, self.dir / "out", self.native[platform]
+                    )
+
+    def test_native_bundle_is_pinned_and_verified(self):
+        for platform in release.NATIVE_LIBRARIES:
+            url, sha256 = release.native_bundle(platform)
+            self.assertTrue(url.startswith(release.REPOSITORY_URL + "/releases/download/native-"))
+            self.assertRegex(sha256, r"^[0-9a-f]{64}$")
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as bundle:
+            for path in self.native["macos"].rglob("*"):
+                if path.is_file():
+                    bundle.write(path, path.relative_to(self.native["macos"]))
+        data = buffer.getvalue()
+        with self.assertRaisesRegex(ReleaseError, "checksum"):
+            release.unpack_native("macos", data, "0" * 64, self.dir / "bad")
+        self.assertFalse((self.dir / "bad").exists())
+        digest = hashlib.sha256(data).hexdigest()
+        release.unpack_native("macos", data, digest, self.dir / "good")
+        self.assertTrue((self.dir / "good/lib/libmpv.2.dylib").is_file())
+        with self.assertRaisesRegex(ReleaseError, "lacks"):
+            release.unpack_native("windows", data, digest, self.dir / "wrong")
 
     def test_macos_bundle_layout_and_plist(self):
         signed = []
         archive = release.package(
-            "macos", "1.2.3-rc.1", self.binary, self.dir / "out", signed.append
+            "macos", "1.2.3-rc.1", self.binary, self.dir / "out", self.native["macos"], signed.append
         )
         self.assertEqual(len(signed), 1)
         prefix = "kinema-1.2.3-rc.1-macos-arm64/Kinema.app/Contents/"
         with zipfile.ZipFile(archive) as zipped:
             names = set(zipped.namelist())
             for name in ("Info.plist", "PkgInfo", "MacOS/kinema-desktop",
+                         "Frameworks/libmpv.2.dylib",
                          "Resources/dev.tlmtech.kinema.icns"):
                 self.assertIn(prefix + name, names)
             mode = zipped.getinfo(prefix + "MacOS/kinema-desktop").external_attr >> 16
@@ -173,15 +221,17 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(plist["CFBundleShortVersionString"], "1.2.3")
 
     def test_zip_is_reproducible(self):
-        first = release.package("windows", "1.2.3", self.binary, self.dir / "a")
-        second = release.package("windows", "1.2.3", self.binary, self.dir / "b")
+        first = release.package("windows", "1.2.3", self.binary, self.dir / "a", self.native["windows"])
+        second = release.package("windows", "1.2.3", self.binary, self.dir / "b", self.native["windows"])
         self.assertEqual(first.read_bytes(), second.read_bytes())
 
     def test_rejects_unknown_platform_and_missing_binary(self):
         with self.assertRaises(ReleaseError):
-            release.package("linux", "1.2.3", self.binary, self.dir)
+            release.package("linux", "1.2.3", self.binary, self.dir, self.dir)
         with self.assertRaises(ReleaseError):
-            release.package("windows", "1.2.3", self.dir / "missing", self.dir)
+            release.package(
+                "windows", "1.2.3", self.dir / "missing", self.dir, self.native["windows"]
+            )
 
     def test_checksums_and_verify(self):
         assets = self.dir / "assets"

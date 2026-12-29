@@ -1,0 +1,13 @@
+{
+  "tag": "native-0.42.0-1",
+  "assets": {
+    "windows": {
+      "name": "kinema-libmpv-0.42.0-1-windows-x86_64.zip",
+      "sha256": "583fbf912ed84154932a19f41d919d6fed3855fe673896e187dbad7a48c80cc6"
+    },
+    "macos": {
+      "name": "kinema-libmpv-0.42.0-1-macos-arm64.zip",
+      "sha256": "7e865942cfdbfa3c63eb8b42a99aa5fd98f8c5f433c6c85a22df1a0b8789ba7b"
+    }
+  }
+}

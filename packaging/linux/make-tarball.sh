@@ -8,7 +8,7 @@
 # VERSION is the bare version (no leading "v"), BINARY the release
 # `kinema-desktop` executable and OUT_DIR an existing or new directory that
 # receives `kinema-VERSION-linux-x86_64.tar.gz` and `SHA256SUMS`. The binary is
-# not rebuilt here. libmpv and FFmpeg are deliberately NOT bundled: the user
+# not rebuilt here. libmpv and FFmpeg are deliberately NOT bundled on Linux: the user
 # installs them (licence review pending, see docs/proposals/desktop-releases.md).
 #
 # Output is reproducible for the same inputs: entries are sorted, owned by

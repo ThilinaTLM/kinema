@@ -129,7 +129,7 @@ jobs:
       - name: Build kinema-desktop (release)
         run: cargo +1.100.1 build -p kinema-desktop --release --locked
       # libmpv, ANGLE and FFmpeg are loaded at run time and must never be a
-      # link-time dependency (nothing is bundled; see the licensing MUST).
+      # link-time dependency: the LGPL needs libmpv to stay replaceable.
       - name: Show and check dynamic dependencies
         run: |
           case "$RUNNER_OS" in
@@ -153,13 +153,20 @@ jobs:
           packaging/linux/make-tarball.sh "$VERSION" target/release/kinema-desktop dist
           rm dist/SHA256SUMS  # finalize writes one SHA256SUMS for every asset
           tar -tzvf dist/*.tar.gz
+      # The pinned LGPL libmpv (and ANGLE on Windows); see
+      # docs/architecture/development.md#bundled-libmpv.
+      - name: Fetch bundled native libraries
+        if: runner.os != 'Linux'
+        run: |
+          platform=$([ "$RUNNER_OS" = Windows ] && echo windows || echo macos)
+          ${{ matrix.python }} -B packaging/release.py native "$platform" native
       - name: Package (Windows zip)
         if: runner.os == 'Windows'
-        run: ${{ matrix.python }} -B packaging/release.py package windows "$VERSION" target/release/kinema-desktop.exe dist
+        run: ${{ matrix.python }} -B packaging/release.py package windows "$VERSION" target/release/kinema-desktop.exe dist native
       # Ad-hoc signs Kinema.app and verifies the signature before zipping.
       - name: Package (macOS app bundle zip)
         if: runner.os == 'macOS'
-        run: ${{ matrix.python }} -B packaging/release.py package macos "$VERSION" target/release/kinema-desktop dist
+        run: ${{ matrix.python }} -B packaging/release.py package macos "$VERSION" target/release/kinema-desktop dist native
       - name: Check archive
         run: |
           ls -l dist
@@ -264,11 +271,13 @@ jobs:
             echo "Release $TAG exists; refreshing its assets"
             gh release upload "$TAG" release-assets/* --clobber
           else
-            # --notes comes before the generated changelog. libmpv is never
-            # bundled (licence review); each archive's README.txt explains it.
+            # --notes comes before the generated changelog, which must start at
+            # the last Kinema release, not at a native-* library tag.
+            previous=$(gh release list --exclude-drafts --limit 100 --json tagName \
+              -q 'map(.tagName | select(startswith("v")))[0] // ""')
             gh release create "$TAG" release-assets/* --draft --verify-tag \
-              --title "Kinema $VERSION" --generate-notes --notes "$(cat <<EOF
-          Unsigned pre-release builds for Linux x86_64 (tar.gz), Windows x86_64 (zip) and macOS arm64 (Kinema.app zip). libmpv is not included: see README.txt in each archive. Only Linux is qualified; Windows and macOS are not. Verify downloads with SHA256SUMS.
+              ${previous:+--notes-start-tag "$previous"} --title "Kinema $VERSION" --generate-notes --notes "$(cat <<EOF
+          Unsigned pre-release builds for Linux x86_64 (tar.gz), Windows x86_64 (zip) and macOS arm64 (Kinema.app zip). Windows and macOS include libmpv; on Linux, install it from your distribution (see README.txt). Only Linux is qualified; Windows and macOS are not. Verify downloads with SHA256SUMS.
           EOF
           )"
           fi

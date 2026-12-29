@@ -132,9 +132,15 @@ fn candidates(explicit: Option<&Path>, environment: Option<PathBuf>) -> Vec<Path
         return vec![path];
     }
     let names = LIBRARY_NAMES;
-    let paths: Vec<PathBuf> = names.into_iter().map(PathBuf::from).collect();
+    let bundled = std::env::current_exe()
+        .ok()
+        .and_then(|executable| bundled_library(&executable));
+    let paths: Vec<PathBuf> = bundled
+        .into_iter()
+        .chain(names.into_iter().map(PathBuf::from))
+        .collect();
     // dyld's fallback search does not include Homebrew's Apple Silicon prefix.
-    // Keep normal loader lookup first and explicit/env overrides exclusive.
+    // Keep it after normal loader lookup; explicit/env overrides stay exclusive.
     #[cfg(target_os = "macos")]
     let paths = paths
         .into_iter()
@@ -153,6 +159,27 @@ fn candidates(explicit: Option<&Path>, environment: Option<PathBuf>) -> Vec<Path
         ))
         .collect();
     paths
+}
+
+/// Where a release keeps its own libmpv: beside the Windows executable, or in
+/// the macOS app's `Contents/Frameworks`. It goes before system libraries so a
+/// release plays with the build it was tested with. Linux releases use the
+/// system's libmpv, and builds run from `target/` have no bundled copy.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn bundled_library(executable: &Path) -> Option<PathBuf> {
+    let directory = executable.parent()?;
+    #[cfg(target_os = "windows")]
+    let library = directory.join("libmpv-2.dll");
+    #[cfg(target_os = "macos")]
+    let library = directory
+        .parent()?
+        .join("Frameworks")
+        .join("libmpv.2.dylib");
+    library.is_file().then_some(library)
+}
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn bundled_library(_executable: &Path) -> Option<PathBuf> {
+    None
 }
 
 /// Load a native library without changing process-wide search state. On Windows
@@ -234,6 +261,27 @@ mod tests {
             vec![root.join("mpv-2.dll"), root.join("libmpv-2.dll")]
         );
         assert!(windows_search_paths(&["mpv-2.dll"], None).is_empty());
+    }
+    #[test]
+    fn only_windows_and_macos_releases_carry_a_bundled_library() {
+        let root =
+            std::env::temp_dir().join(format!("kinema-bundled-libmpv-{}", std::process::id()));
+        let (executable, library) = if cfg!(target_os = "macos") {
+            (
+                root.join("Contents/MacOS/kinema-desktop"),
+                root.join("Contents/Frameworks/libmpv.2.dylib"),
+            )
+        } else {
+            (root.join("kinema-desktop.exe"), root.join("libmpv-2.dll"))
+        };
+        let absent = bundled_library(&executable);
+        std::fs::create_dir_all(library.parent().unwrap()).unwrap();
+        std::fs::write(&library, b"stub").unwrap();
+        let present = bundled_library(&executable);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(absent, None);
+        let bundles = cfg!(any(target_os = "windows", target_os = "macos"));
+        assert_eq!(present, bundles.then_some(library));
     }
     #[test]
     fn explicit_path_wins() {

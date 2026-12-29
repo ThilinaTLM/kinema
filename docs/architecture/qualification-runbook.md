@@ -30,10 +30,9 @@ keys or sleep inhibition, so a person runs these checks on real hardware.
 
 **Build under test.** Linux: the release tarball from the
 [release workflow](development.md#releases) (or a manual workflow run), unpacked
-and run as `./bin/kinema-desktop`. Windows and macOS have no published build yet:
-build with `cargo run -p kinema-desktop --release --locked` on the commit under
-test, with the [prerequisites](development.md#prerequisites) (Windows needs the
-ANGLE DLLs next to the executable and libmpv reachable).
+and run as `./bin/kinema-desktop`. Windows and macOS: the archive from the same
+workflow (a dry-run cut works too), on a machine without mpv, so the run tests
+the [bundled libmpv](development.md#bundled-libmpv).
 
 **Data locations** (release builds; rules in [data](data.md#locations)):
 

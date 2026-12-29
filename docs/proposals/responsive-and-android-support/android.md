@@ -162,12 +162,11 @@ HDR on Android is out of scope, as on desktop.
 
 - Android has no system libmpv, so the APK **must bundle** `libmpv.so` and
   FFmpeg, for example from mpv-android's build scripts.
-- The development rule says never to bundle libmpv until the licensing review
-  in [desktop releases](../desktop-releases.md) is done. Kinema is Apache-2.0,
-  and mpv is GPLv2+ (LGPLv2.1+ with `-Dgpl=false`, which turns some features
-  off).
+- The desktop [bundling rules](../../architecture/development.md#bundled-libmpv)
+  apply: LGPL builds only (mpv with `-Dgpl=false`), with published source.
+  The build in `packaging/native/` has no Android target yet.
 - **Phase 3 can build and test on devices without distributing anything.**
-  Publishing an APK waits for the review.
+  Publishing an APK needs an LGPL build with its source.
 
 ## Android TV
 
