@@ -1,0 +1,16 @@
+Build the Cocoa and Swift code without Vulkan (Kinema, 2026-12-29).
+
+MetalLayer is compiled only with Vulkan. It is a CAMetalLayer, and isOpaque
+comes from CALayer, so the parent class behaves the same here.
+
+--- a/video/out/mac/view.swift
++++ b/video/out/mac/view.swift
+@@ -29,7 +29,7 @@
+     override var acceptsFirstResponder: Bool { return true }
+ 
+     override var isOpaque: Bool {
+-        if let metalLayer = layer as? MetalLayer {
++        if let metalLayer = layer as? CAMetalLayer {
+             return !metalLayer.isOpaque
+         }
+ 

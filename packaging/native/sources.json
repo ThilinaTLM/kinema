@@ -1,0 +1,166 @@
+{
+  "revision": 1,
+  "libraries": {
+    "zlib": {
+      "version": "1.4",
+      "url": "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.xz",
+      "sha256": "4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c",
+      "license": "Zlib",
+      "license_files": [
+        "LICENSE"
+      ],
+      "targets": [
+        "windows-x86_64"
+      ]
+    },
+    "win-iconv": {
+      "version": "0.0.11",
+      "url": "https://github.com/win-iconv/win-iconv/archive/refs/tags/v0.0.11.tar.gz",
+      "sha256": "d42528544c8eb29d5711288efd8bd8838ac512f8942e37871203237597b5cb6d",
+      "license": "Public domain",
+      "license_files": [
+        "readme.txt"
+      ],
+      "targets": [
+        "windows-x86_64"
+      ]
+    },
+    "uchardet": {
+      "version": "0.0.8",
+      "url": "https://www.freedesktop.org/software/uchardet/releases/uchardet-0.0.8.tar.xz",
+      "sha256": "e97a60cfc00a1c147a674b097bb1422abd9fa78a2d9ce3f3fdcc2e78a34ac5f0",
+      "license": "MPL-1.1 OR GPL-2.0-or-later OR LGPL-2.1-or-later (used under LGPL)",
+      "license_files": [
+        "COPYING"
+      ]
+    },
+    "freetype": {
+      "version": "2.15.0",
+      "url": "https://downloads.sourceforge.net/project/freetype/freetype2/2.15.0/freetype-2.15.0.tar.xz",
+      "sha256": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
+      "license": "FTL",
+      "license_files": [
+        "LICENSE.TXT",
+        "docs/FTL.TXT"
+      ]
+    },
+    "fribidi": {
+      "version": "1.0.18",
+      "url": "https://github.com/fribidi/fribidi/releases/download/v1.0.18/fribidi-1.0.18.tar.xz",
+      "sha256": "1de5e8073d035388b71d0b2d452b1da1f8caeea8a7702997b401fe1b6250727f",
+      "license": "LGPL-2.1-or-later",
+      "license_files": [
+        "COPYING"
+      ]
+    },
+    "harfbuzz": {
+      "version": "15.2.0",
+      "url": "https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz",
+      "sha256": "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb",
+      "license": "MIT (Old Style)",
+      "license_files": [
+        "COPYING"
+      ]
+    },
+    "libass": {
+      "version": "0.17.5",
+      "url": "https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz",
+      "sha256": "2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc",
+      "license": "ISC",
+      "license_files": [
+        "COPYING"
+      ]
+    },
+    "dav1d": {
+      "version": "1.6.0",
+      "url": "https://downloads.videolan.org/pub/videolan/dav1d/1.6.0/dav1d-1.6.0.tar.xz",
+      "sha256": "bf6e056c1260cd0de03bacc41a49c738809750c7c3544ec2629070dc512562b7",
+      "license": "BSD-2-Clause",
+      "license_files": [
+        "COPYING"
+      ]
+    },
+    "ffmpeg": {
+      "version": "9.1",
+      "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+      "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433",
+      "license": "LGPL-2.1-or-later",
+      "license_files": [
+        "COPYING.LGPLv2.1",
+        "LICENSE.md"
+      ]
+    },
+    "fast_float": {
+      "version": "9.0.2",
+      "url": "https://github.com/fastfloat/fast_float/archive/refs/tags/v9.0.2.tar.gz",
+      "sha256": "9626c2e310e0ae2f96efb971ccfa612c92fe9a3a4b13620098bf95feaf9b25a6",
+      "license": "MIT OR Apache-2.0 OR BSL-1.0",
+      "license_files": [
+        "LICENSE-MIT"
+      ]
+    },
+    "vulkan-headers": {
+      "version": "1.4.372",
+      "url": "https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.372.tar.gz",
+      "sha256": "836b7b577972bbc7b263a0f42471dae3763f73b1c9936c07995abf53daaaa182",
+      "license": "Apache-2.0 OR MIT (headers only; Vulkan is not used)",
+      "license_files": [
+        "LICENSE.md"
+      ]
+    },
+    "libplacebo": {
+      "version": "7.387.0",
+      "url": "https://github.com/haasn/libplacebo/archive/refs/tags/v7.387.0.tar.gz",
+      "sha256": "f9e62d3774a9c4cfd198ec3abaa88294aaade2e31c04d5ab02bcf4abc98b1df5",
+      "license": "LGPL-2.1-or-later",
+      "license_files": [
+        "LICENSE"
+      ]
+    },
+    "mpv": {
+      "version": "0.42.0",
+      "url": "https://github.com/mpv-player/mpv/archive/refs/tags/v0.42.0.tar.gz",
+      "sha256": "bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd",
+      "license": "LGPL-2.1-or-later (built with -Dgpl=false)",
+      "license_files": [
+        "LICENSE.LGPL",
+        "Copyright"
+      ],
+      "patches": [
+        "patches/mpv-swift-without-vulkan.patch"
+      ]
+    }
+  },
+  "prebuilt": {
+    "angle": {
+      "version": "chrome-159.0.8154.59",
+      "url": "https://github.com/dsafdsaf132/angle-prebuilt/releases/download/angle-stable-chrome-159.0.8154.59-2ec7b6d/angle-2ec7b6d-win32-x64.zip",
+      "sha256": "3f63f6e6624679e6782876a9b89a58aa107cb9c54238191186764266d4511037",
+      "license": "BSD-3-Clause",
+      "license_files": [
+        "LICENSE"
+      ],
+      "targets": [
+        "windows-x86_64"
+      ],
+      "commit": "2ec7b6db14f29fe82a4e69f8037811717b9cd92f",
+      "upstream": "https://chromium.googlesource.com/angle/angle"
+    }
+  },
+  "tools": {
+    "llvm-mingw": {
+      "version": "20261215",
+      "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz",
+      "sha256": "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be",
+      "targets": [
+        "windows-x86_64"
+      ],
+      "license": "Apache-2.0 WITH LLVM-exception, and the MinGW-w64 runtime licenses (statically linked runtime)",
+      "license_files": [
+        "LICENSE.TXT",
+        "x86_64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt",
+        "x86_64-w64-mingw32/share/mingw32/COPYING.winpthreads.txt"
+      ]
+    }
+  }
+}

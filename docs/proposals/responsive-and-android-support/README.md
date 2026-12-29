@@ -83,7 +83,7 @@ Each one is discussed on its page. The recommendations are summarized here.
 | D8 | Embedded playback on Android | **Decided (2026-12-16):** libmpv renders into an Android `SurfaceView` under a transparent GPUI surface, with `hwdec=mediacodec`. Android only: Linux, Windows and macOS keep the GPU-surface renderer unchanged | [android](android.md#embedded-playback) |
 | D10 | `unsafe` in `gpui-android` | **Decided (2026-12-16):** allowed, with the same rules as `kinema-mpv` | [android](android.md#backend-location) |
 | D11 | Desktop main-window minimum | **Decided (2026-12-16):** lower it from 960×600 to about 360×480 | [responsive](../../architecture/ui.md#form-factors) |
-| D9 | Shipping libmpv | Android has no system libmpv, so the APK must bundle it. **Blocked on the licensing review** in [desktop releases](../desktop-releases.md) | [android](android.md#libmpv-and-licensing) |
+| D9 | Shipping libmpv | Android has no system libmpv, so the APK must bundle it. The licensing review is done: LGPL builds only, under the desktop [bundling rules](../../architecture/development.md#bundled-libmpv) | [android](android.md#libmpv-and-licensing) |
 
 ## Exit criteria per phase
 

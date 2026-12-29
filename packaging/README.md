@@ -10,7 +10,9 @@ application executable is **kinema-desktop** (the implicit `src/main.rs` binary)
 The separate `ui-probe` executable is not installed.
 See the [platform status](../docs/architecture/development.md#platform-status)
 and [desktop releases proposal](../docs/proposals/desktop-releases.md) for
-Windows ANGLE runtime requirements, open native checks and distribution gaps. Integration assets do not establish
+open native checks and distribution gaps. `native/` builds the libmpv that
+Windows and macOS releases include (see
+[bundled libmpv](../docs/architecture/development.md#bundled-libmpv)). Integration assets do not establish
 OS support or release qualification.
 
 ## Regenerate icons

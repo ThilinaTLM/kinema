@@ -23,7 +23,7 @@ Windows/macOS runtime behavior is unqualified.
 
 Install Rust **1.100.1** through rustup, the
 [platform prerequisites](docs/architecture/development.md#prerequisites) and a
-native libmpv. From the repository root:
+native libmpv (Windows and macOS releases include it). From the repository root:
 
 ```sh
 cargo run -p kinema-desktop --locked

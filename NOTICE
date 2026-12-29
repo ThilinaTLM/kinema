@@ -27,6 +27,16 @@ Cargo dependencies have their own licenses. This notice is not a complete
 transitive dependency or bundled-asset license audit; a release must review
 its actual dependency graph, assets, and distribution obligations.
 
+Bundled libmpv, FFmpeg and ANGLE (Windows and macOS releases)
+-------------------------------------------------------------
+Windows and macOS release archives include libmpv, which contains FFmpeg and
+other libraries, as a separate file loaded at run time. libmpv and FFmpeg are
+used under the GNU Lesser General Public License, version 2.1 or later, and can
+be replaced by the user. Windows archives also include ANGLE (BSD-3-Clause).
+Each archive's licenses folder has the full list, the license texts and the
+location of the complete source. Build scripts are in packaging/native/.
+Linux archives include none of these.
+
 TMDB attribution asset and API
 ------------------------------
 crates/kinema-desktop/assets/tmdb-logo.svg is the unmodified official TMDB
