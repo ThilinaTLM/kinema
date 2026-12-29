@@ -1327,6 +1327,64 @@ fn a_phone_header_opens_search_and_the_folded_panels(cx: &mut TestAppContext) {
     }
 }
 
+/// At the minimum width the header keeps every control inside the window, in
+/// every frame and density, with and without a filter count.
+#[cfg(feature = "ui-probe")]
+#[gpui::test]
+fn a_phone_header_fits_every_frame_and_density(cx: &mut TestAppContext) {
+    use crate::ui::blocks::window_frame::FrameOverride;
+    let (_, main) = fixture_window(cx);
+    type_in_search(main, "", cx);
+    let mut visual = VisualTestContext::from_window(main.into(), cx);
+    visual.simulate_resize(size(px(360.), px(780.)));
+    let browse = main.read_with(cx, |v, _| v.browse.clone()).unwrap();
+    for frame in [
+        "native",
+        "client",
+        "client-tiled",
+        "caption",
+        "traffic-lights",
+    ] {
+        for density in [
+            theme::Density::Pointer,
+            theme::Density::Touch,
+            theme::Density::Tv,
+        ] {
+            for sort in [Sort::default(), Sort::Title] {
+                cx.update(|cx| {
+                    cx.set_global(FrameOverride::parse(frame).unwrap());
+                    theme::set_density(density, cx);
+                });
+                browse.update(cx, |b, cx| {
+                    b.sort = sort;
+                    cx.notify();
+                });
+                draw(main, cx);
+                let case = format!("{frame} {density:?} {sort:?}");
+                let mut selectors = vec![
+                    "scope-chip",
+                    "kind-chip",
+                    "open-search",
+                    "browse-filters",
+                    "toolbar-global",
+                ];
+                if matches!(frame, "client" | "client-tiled" | "caption") {
+                    selectors.push("window-controls");
+                }
+                let mut previous = px(0.);
+                for selector in selectors {
+                    let bounds = visual.debug_bounds(selector).expect(selector);
+                    assert!(
+                        bounds.left() >= previous && bounds.right() <= px(360.),
+                        "{case}: {selector} {bounds:?} after {previous}"
+                    );
+                    previous = bounds.right();
+                }
+            }
+        }
+    }
+}
+
 #[gpui::test]
 fn scope_and_kind_menus_switch_the_page_on_a_phone(cx: &mut TestAppContext) {
     let (coordinator, main) = fixture_window(cx);

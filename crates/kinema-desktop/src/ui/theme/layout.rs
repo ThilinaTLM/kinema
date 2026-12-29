@@ -241,6 +241,11 @@ pub mod header {
     pub const FILTERS_LABEL_BUDGET: Pixels = px(100.);
     /// The transfer rate beside the Transfers glyph while downloading.
     pub const TRANSFER_RATE_BUDGET: Pixels = px(76.);
+    /// The phone header's page chip with its widest label ("My Kinema").
+    pub const SCOPE_CHIP_BUDGET: Pixels = px(102.);
+    /// What the active-filters count adds to the glyph-only Filters chip, at
+    /// most: the badge and its gap.
+    pub const FILTERS_BADGE_BUDGET: Pixels = px(22.);
     /// Header inset at phone width. The end buttons pad their glyphs, so
     /// the glyphs still line up with the page.
     pub const COMPACT_INSET: Pixels = super::super::space::S8;

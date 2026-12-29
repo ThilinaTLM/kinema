@@ -53,6 +53,7 @@ pub struct Toolbar {
     center_width: Pixels,
     center_min_width: Pixels,
     center_fills: bool,
+    tight: bool,
     controls: Option<WindowControls>,
     scrolled: Option<ScrollProbe>,
 }
@@ -71,6 +72,7 @@ impl Toolbar {
             center_width: SEARCH_WIDTH,
             center_min_width: SEARCH_MIN_WIDTH,
             center_fills: false,
+            tight: false,
             controls: None,
             scrolled: None,
         }
@@ -111,6 +113,12 @@ impl Toolbar {
         self.center_fills = true;
         self
     }
+    /// The smallest gaps and no rule before the window controls, for a phone
+    /// row whose controls would not fit otherwise.
+    pub fn tight(mut self, tight: bool) -> Self {
+        self.tight = tight;
+        self
+    }
     pub fn trailing(mut self, child: impl IntoElement) -> Self {
         self.trailing.push(child.into_any_element());
         self
@@ -136,7 +144,8 @@ impl RenderOnce for Toolbar {
         let leading_inset = frame.leading_inset(window);
         let controls = self.controls.filter(|_| frame.draws_controls());
         let has_controls = controls.is_some() && !window.is_fullscreen();
-        let rule_after_trailing = has_controls && !self.trailing.is_empty();
+        let tight = self.tight;
+        let rule_after_trailing = has_controls && !tight && !self.trailing.is_empty();
         // Sides never shrink below their controls: the center (search)
         // yields first, down to its minimum width.
         let fills = self.center_fills;
@@ -179,7 +188,13 @@ impl RenderOnce for Toolbar {
             .occlude()
             .flex()
             .items_center()
-            .gap(if fills { space::S8 } else { space::S16 })
+            .gap(if tight {
+                space::S4
+            } else if fills {
+                space::S8
+            } else {
+                space::S16
+            })
             .px(self.inset.unwrap_or(m.page_inset.x))
             .when(leading_inset > Pixels::ZERO, |el| el.pl(leading_inset))
             .when(frame.header_is_titlebar(), |el| {
@@ -189,7 +204,11 @@ impl RenderOnce for Toolbar {
             .when(!fills || !self.leading.is_empty(), |el| {
                 el.child(
                     side()
-                        .gap(header::LEADING_GAP)
+                        .gap(if tight {
+                            space::S4
+                        } else {
+                            header::LEADING_GAP
+                        })
                         .children(self.leading.into_iter().map(solid)),
                 )
             })
@@ -215,7 +234,7 @@ impl RenderOnce for Toolbar {
             })
             .child(
                 side()
-                    .gap(space::S8)
+                    .gap(if tight { space::S2 } else { space::S8 })
                     .justify_end()
                     .children(self.trailing.into_iter().map(solid))
                     .when(rule_after_trailing, |el| el.child(ControlsRule))
@@ -353,6 +372,7 @@ pub struct ToolbarChip {
     open: bool,
     compact: bool,
     chevron: bool,
+    glyph_caret: bool,
     text_only: bool,
 }
 impl ToolbarChip {
@@ -364,6 +384,7 @@ impl ToolbarChip {
             open: false,
             compact: false,
             chevron: false,
+            glyph_caret: false,
             text_only: false,
         }
     }
@@ -386,7 +407,15 @@ impl ToolbarChip {
         self.compact = compact;
         self
     }
-    /// A trailing caret (off by default).
+    /// Icon-only like [`compact`](Self::compact), but keeping the caret, for
+    /// a glyph that has to read as a menu.
+    pub fn compact_menu(mut self) -> Self {
+        self.compact = true;
+        self.chevron = true;
+        self.glyph_caret = true;
+        self
+    }
+    /// A trailing caret (off by default); an icon-only face drops it.
     pub fn chevron(mut self, chevron: bool) -> Self {
         self.chevron = chevron;
         self
@@ -403,6 +432,7 @@ impl RenderOnce for ToolbarChip {
         } else {
             StateFill::hover(p.surface_2, p.surface_3)
         };
+        let caret = self.chevron && (!self.compact || self.glyph_caret);
         let face = div()
             .id("toolbar-chip")
             .on_hover(on_hover)
@@ -450,7 +480,7 @@ impl RenderOnce for ToolbarChip {
                         .child(self.count.to_string()),
                 )
             })
-            .when(self.chevron && !self.compact, |el| {
+            .when(caret, |el| {
                 el.child(
                     Icon::new(if self.open {
                         IconName::ChevronUp

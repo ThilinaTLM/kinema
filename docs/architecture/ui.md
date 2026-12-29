@@ -85,7 +85,11 @@ metrics, frame)`; as room runs out it takes these steps in order:
    row, with a Close button. A non-empty search keeps the field open; leaving
    it empty closes it.
 4. **Phone** (below 600 px). Page and kind are chips that open menus, and
-   Close is the only window control drawn.
+   Close is the only window control drawn. If the row still doesn't fit
+   (touch or TV targets beside the window's own buttons, or a filter count),
+   the page chip becomes a glyph with its caret, the gaps shrink and the rule
+   before Close goes. At 360 px every control stays inside the window in every
+   frame and density.
 
 Detail, Streams and Settings keep the global tools until phone width. Every control keeps
 its accessible name in every form. There is no bottom bar.

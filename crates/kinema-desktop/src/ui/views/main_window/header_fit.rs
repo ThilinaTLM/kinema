@@ -3,7 +3,9 @@
 //!
 //! The header stays one row. As the width shrinks, it first drops labels,
 //! then folds the global tools into the ⋯ menu, then turns search into a
-//! button, and at phone width shows the page and the kind as menu chips.
+//! button, and at phone width shows the page and the kind as menu chips. A
+//! phone row that still doesn't fit (large targets beside the frame's own
+//! buttons) is drawn tight: the page chip is a glyph and the gaps shrink.
 use crate::ui::theme::{
     ControlSize, Metrics,
     layout::{
@@ -11,7 +13,7 @@ use crate::ui::theme::{
         browse::{SEARCH_MIN_WIDTH, SEARCH_MIN_WIDTH_FRAMED},
         header, thresholds,
     },
-    space,
+    size, space,
 };
 use gpui::Pixels;
 
@@ -23,6 +25,8 @@ pub(super) struct Chrome {
     pub width: Pixels,
     /// The header draws window controls, so search may shrink further.
     pub controls: bool,
+    /// Space at the start kept clear for native controls (traffic lights).
+    pub leading: Pixels,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,11 +39,40 @@ pub(super) struct HeaderFit {
     pub search_button: bool,
     /// Page and kind are menu chips.
     pub phone: bool,
+    /// The page chip is a glyph too, and the gaps are the smallest.
+    pub tight: bool,
+}
+
+/// Width of the labelled phone row with every control it can hold: page,
+/// kind, search, filters, ⋯ and, where the header draws it, Close.
+fn phone_row(m: &Metrics, chrome: Chrome, filtered: bool) -> Pixels {
+    let small = m.control(ControlSize::Sm);
+    let filters = if filtered {
+        small.max(m.icon_sm + space::S6 * 2. + header::FILTERS_BADGE_BUDGET)
+    } else {
+        small
+    };
+    let close = if chrome.controls {
+        space::S8 * 2. + header::CONTROLS_RULE_MARGIN * 2. + size::HAIRLINE + m.icon_target
+    } else {
+        Pixels::ZERO
+    };
+    chrome.leading.max(header::COMPACT_INSET)
+        + header::SCOPE_CHIP_BUDGET
+        + header::LEADING_GAP
+        + small
+        + space::S16
+        + m.toolbar_control() * 2.
+        + filters
+        + space::S8 * 2.
+        + close
+        + header::COMPACT_INSET
 }
 
 /// `width` is the header's width; the row is `labels`, else the first of the
-/// smaller forms whose groups fit beside each other.
-pub(super) fn header_fit(width: Pixels, m: &Metrics, chrome: Chrome) -> HeaderFit {
+/// smaller forms whose groups fit beside each other. `filtered`: the Filters
+/// chip shows a count.
+pub(super) fn header_fit(width: Pixels, m: &Metrics, chrome: Chrome, filtered: bool) -> HeaderFit {
     let control = m.toolbar_control();
     let tools = |count: f32| control * count + header::TRAILING_GAP * (count - 1.);
     let gap = header::LEADING_GAP;
@@ -71,12 +104,14 @@ pub(super) fn header_fit(width: Pixels, m: &Metrics, chrome: Chrome) -> HeaderFi
         folded: false,
         search_button: false,
         phone: false,
+        tight: false,
     };
     if WidthClass::for_width(width) == WidthClass::Compact {
         HeaderFit {
             folded: true,
             search_button: true,
             phone: true,
+            tight: phone_row(m, chrome, filtered) > width,
             ..fit
         }
     } else if width >= thresholds::HEADER_COMPACT_BELOW && labelled <= width {
@@ -110,16 +145,24 @@ mod tests {
     const NATIVE: Chrome = Chrome {
         width: px(0.),
         controls: false,
+        leading: px(0.),
     };
     const FRAMED: Chrome = Chrome {
         width: px(110.),
         controls: true,
+        leading: px(0.),
+    };
+    const LIGHTS: Chrome = Chrome {
+        width: px(56.),
+        controls: false,
+        leading: px(76.),
     };
     const FULL: HeaderFit = HeaderFit {
         labels: true,
         folded: false,
         search_button: false,
         phone: false,
+        tight: false,
     };
     const GLYPHS: HeaderFit = HeaderFit {
         labels: false,
@@ -139,11 +182,11 @@ mod tests {
     fn desktop_widths_keep_their_header() {
         let m = Metrics::pointer();
         for chrome in [NATIVE, FRAMED] {
-            assert_eq!(header_fit(px(1440.), &m, chrome), FULL);
-            assert_eq!(header_fit(px(1100.), &m, chrome), FULL);
-            assert_eq!(header_fit(px(1099.), &m, chrome), GLYPHS);
+            assert_eq!(header_fit(px(1440.), &m, chrome, false), FULL);
+            assert_eq!(header_fit(px(1100.), &m, chrome, false), FULL);
+            assert_eq!(header_fit(px(1099.), &m, chrome, false), GLYPHS);
             // The former window minimum, inside a client frame.
-            assert_eq!(header_fit(px(940.), &m, chrome), GLYPHS);
+            assert_eq!(header_fit(px(940.), &m, chrome, false), GLYPHS);
         }
     }
 
@@ -158,7 +201,30 @@ mod tests {
             (960., &tv, FOLDED),
             (1280., &tv, FULL),
         ] {
-            assert_eq!(header_fit(px(width), m, NATIVE), expected, "{width}");
+            assert_eq!(header_fit(px(width), m, NATIVE, false), expected, "{width}");
+        }
+    }
+
+    #[test]
+    fn a_phone_row_that_cannot_fit_is_tight() {
+        let (pointer, touch, tv) = (Metrics::pointer(), Metrics::touch(), Metrics::tv());
+        for (m, chrome, filtered, tight) in [
+            // A mouse has room, unless the frame and a filter count add up.
+            (&pointer, NATIVE, true, false),
+            (&pointer, FRAMED, false, false),
+            (&pointer, LIGHTS, false, false),
+            (&pointer, LIGHTS, true, true),
+            // Touch targets fit only without the frame's own buttons.
+            (&touch, NATIVE, false, false),
+            (&touch, FRAMED, false, true),
+            (&touch, LIGHTS, false, true),
+            (&tv, FRAMED, false, true),
+            (&tv, LIGHTS, false, true),
+        ] {
+            let fit = header_fit(px(360.), m, chrome, filtered);
+            assert_eq!(fit, HeaderFit { tight, ..PHONE }, "{chrome:?} {filtered}");
+            // Room comes back before the row stops being a phone's.
+            assert_eq!(header_fit(px(560.), m, chrome, filtered), PHONE);
         }
     }
 
@@ -169,11 +235,12 @@ mod tests {
                 + u8::from(fit.folded)
                 + u8::from(fit.search_button)
                 + u8::from(fit.phone)
+                + u8::from(fit.tight)
         };
         for m in [Metrics::pointer(), Metrics::touch(), Metrics::tv()] {
-            for chrome in [NATIVE, FRAMED] {
+            for chrome in [NATIVE, FRAMED, LIGHTS] {
                 let ranks: Vec<_> = (320..1600)
-                    .map(|w| rank(header_fit(px(w as f32), &m, chrome)))
+                    .map(|w| rank(header_fit(px(w as f32), &m, chrome, false)))
                     .collect();
                 assert!(ranks.windows(2).all(|pair| pair[0] >= pair[1]));
             }

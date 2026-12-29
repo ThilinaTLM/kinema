@@ -359,7 +359,11 @@ impl MainWindow {
     fn header_fit(&self, window: &Window, cx: &App) -> HeaderFit {
         let m = theme::metrics(cx);
         let width = window_frame::content_size(window, cx).width;
-        header_fit(width, &m, header_chrome(window, cx))
+        let scope = self.browse.read(cx).scope();
+        let filtered = self
+            .active_filters(scope, cx)
+            .is_some_and(|(_, active)| active > 0);
+        header_fit(width, &m, header_chrome(window, cx), filtered)
     }
 
     /// Focuses search, opening the field first where it is a button.
@@ -395,7 +399,8 @@ impl MainWindow {
 fn header_chrome(window: &Window, cx: &App) -> Chrome {
     let m = theme::metrics(cx);
     let frame = window_frame::frame_kind(window, cx);
-    let lights = (frame.leading_inset(window) - m.page_inset.x).max(Pixels::ZERO);
+    let leading = frame.leading_inset(window);
+    let lights = (leading - m.page_inset.x).max(Pixels::ZERO);
     let controls = frame.draws_controls() && !window.is_fullscreen();
     let drawn = if controls {
         use theme::layout::header::{CONTROLS_RULE_MARGIN, TRAILING_GAP};
@@ -411,6 +416,7 @@ fn header_chrome(window: &Window, cx: &App) -> Chrome {
     Chrome {
         width: lights + drawn,
         controls,
+        leading,
     }
 }
 
@@ -501,10 +507,11 @@ impl Render for MainWindow {
         } else if fit.search_button {
             Toolbar::new()
                 .inset(header_inset)
+                .tight(fit.tight)
                 .map(|toolbar| {
                     if fit.phone {
                         toolbar
-                            .leading(self.scope_chip(scope, cx))
+                            .leading(self.scope_chip(scope, fit.tight, cx))
                             .leading(self.kind_chip(scope, cx))
                     } else {
                         toolbar

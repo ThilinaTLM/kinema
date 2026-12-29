@@ -96,14 +96,25 @@ impl MainWindow {
         .into_any_element()
     }
 
-    /// Phone header: the page as a menu chip.
-    pub(super) fn scope_chip(&self, scope: Scope, cx: &mut Context<Self>) -> AnyElement {
+    /// Phone header: the page as a menu chip; a glyph with a caret in a tight
+    /// row, so it still reads as the page menu beside the kind glyph.
+    pub(super) fn scope_chip(
+        &self,
+        scope: Scope,
+        tight: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (icon, label) = scope_face(scope);
+        let face = ToolbarChip::new(icon, label);
         self.menu_chip(
             HeaderMenu::Scope,
             "scope-chip",
             format!("Page: {label}"),
-            ToolbarChip::new(icon, label).text_only().chevron(true),
+            if tight {
+                face.compact_menu()
+            } else {
+                face.text_only().chevron(true)
+            },
             cx,
         )
     }
@@ -184,6 +195,30 @@ impl MainWindow {
             .into_any_element()
     }
 
+    /// The scope's Filters popover and how many filters are active; `None`
+    /// where the rows are fixed (Discover, Overview).
+    pub(super) fn active_filters(&self, scope: Scope, cx: &App) -> Option<(&'static str, usize)> {
+        match scope {
+            Scope::Discover => None,
+            Scope::MyKinema if self.browse.read(cx).overview() => None,
+            Scope::MyKinema => Some((
+                "library-filters",
+                filters::library_active(&self.browse.read(cx).library_filters()),
+            )),
+            Scope::Browse => {
+                let c = self.coordinator.read(cx);
+                Some((
+                    "browse-filters",
+                    filters::browse_active(
+                        self.filter_mode(cx),
+                        c.browse_filters(),
+                        self.browse.read(cx).sort,
+                    ),
+                ))
+            }
+        }
+    }
+
     /// One Filters chip per filterable scope; its popover holds every advanced option.
     pub(super) fn filters_control(
         &self,
@@ -192,26 +227,7 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let weak = cx.entity().downgrade();
-        let (selector, active) = match scope {
-            // The rows of Discover and Overview are fixed; nothing to filter.
-            Scope::Discover => return None,
-            Scope::MyKinema if self.browse.read(cx).overview() => return None,
-            Scope::MyKinema => (
-                "library-filters",
-                filters::library_active(&self.browse.read(cx).library_filters()),
-            ),
-            Scope::Browse => {
-                let c = self.coordinator.read(cx);
-                (
-                    "browse-filters",
-                    filters::browse_active(
-                        self.filter_mode(cx),
-                        c.browse_filters(),
-                        self.browse.read(cx).sort,
-                    ),
-                )
-            }
-        };
+        let (selector, active) = self.active_filters(scope, cx)?;
         let browse = self.browse.clone();
         let coordinator = self.coordinator.clone();
         let mode = self.filter_mode(cx);
