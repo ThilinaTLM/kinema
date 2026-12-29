@@ -562,6 +562,7 @@ impl RenderOnce for WindowControls {
         let on_close = self.on_close;
         div()
             .id("window-controls")
+            .debug_selector(|| "window-controls".into())
             .flex_none()
             .flex()
             .items_center()
